@@ -4,6 +4,7 @@ from administration.api.router import router as administration_router
 from antiplagiarism.api.router import router as antiplagiarism_router
 from competition.api.router import router as competition_router
 from app.api.health import router as health_router
+from app.api.course_planner import router as course_planner_router
 from execution.api.router import router as execution_router
 from execution.api.remote_workers import router as remote_worker_router
 from game_catalog.api.router import progress_router as game_catalog_progress_router
@@ -15,6 +16,7 @@ from training_lobby.api.router import router as training_lobby_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
+api_router.include_router(course_planner_router)
 api_router.include_router(identity_router)
 api_router.include_router(administration_router)
 api_router.include_router(game_catalog_router)
