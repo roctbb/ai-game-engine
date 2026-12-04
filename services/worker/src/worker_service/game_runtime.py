@@ -8,7 +8,6 @@ from __future__ import annotations
 import builtins
 from contextlib import redirect_stdout
 import dis
-import io
 from itertools import islice
 import json
 import math
@@ -16,7 +15,35 @@ import os
 from pathlib import Path
 import runpy
 import sys
+import tempfile
 import types
+
+
+class BoundedOutput:
+    """Spool engine prints to disk, retaining the same final JSON-line protocol."""
+    def __init__(self):
+        self.stream = tempfile.TemporaryFile(mode='w+', encoding='utf-8')
+        self.limit = int(os.getenv('AGP_OUTPUT_LIMIT_BYTES', str(64 * 1024 * 1024)))
+        self.size = 0
+
+    def write(self, text):
+        self.size += len(text.encode('utf-8'))
+        if self.size > self.limit:
+            raise RuntimeError('Game engine output limit exceeded')
+        return self.stream.write(text)
+
+    def flush(self):
+        self.stream.flush()
+
+    def last_line(self):
+        self.stream.seek(0)
+        last = ''
+        for line in self.stream:
+            if line.strip():
+                last = line
+        if not last:
+            raise RuntimeError('Game engine did not print result payload')
+        return last
 
 
 def preview(value: object, depth: int = 0) -> object:
@@ -152,19 +179,17 @@ def execute(entrypoint: str) -> None:
                     limited = True
         return trace
 
-    output = io.StringIO()
+    output = BoundedOutput()
     builtins.exec = instrumented_exec
     sys.settrace(trace)
     try:
         with redirect_stdout(output):
             runpy.run_path(str(Path(entrypoint).resolve()), run_name="__main__")
+        payload = json.loads(output.last_line())
     finally:
         sys.settrace(None)
         builtins.exec = original_exec
-    lines = output.getvalue().splitlines()
-    if not lines:
-        raise RuntimeError("Game engine did not print result payload")
-    payload = json.loads(lines[-1])
+        output.stream.close()
     if events:
         payload.setdefault("events", []).extend(events)
     if errors:

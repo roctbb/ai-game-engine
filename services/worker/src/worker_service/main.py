@@ -25,6 +25,7 @@ import httpx
 
 from worker_service.settings import settings
 from worker_service import processes, remote
+from worker_service.package_cache import PackageCache
 from worker_service.processes import run_command as _run_engine_command
 
 app = FastAPI(title=settings.app_name)
@@ -34,8 +35,8 @@ _auto_poll_stop_event: asyncio.Event | None = None
 _worker_registration_expires_at: float = 0.0
 _worker_heartbeat_expires_at: float = 0.0
 _persistent_client: httpx.Client | None = None
-_package_archive_cache: dict[str, bytes] = {}
-_frozen_package_cache: dict[str, bytes] = {}
+_package_archive_cache = PackageCache(settings.package_cache_memory_bytes)
+_frozen_package_cache = PackageCache(settings.package_cache_memory_bytes)
 _last_worker_status: str | None = None
 _slot_lock = Lock()
 _active_slots = 0
@@ -410,8 +411,6 @@ def _get_execution_context(
         raw = package.content
         if len(raw) > 64 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != digest:
             raise RuntimeError("Game package digest mismatch or package too large")
-        if len(_frozen_package_cache) >= 32:
-            _frozen_package_cache.pop(next(iter(_frozen_package_cache)))
         _frozen_package_cache[digest] = raw
     return context
 
@@ -485,6 +484,7 @@ def _execute_manifest_game_locally(
 ) -> dict[str, object]:
     env = os.environ.copy()
     env["AGP_RUN_CONTEXT"] = json.dumps(context, ensure_ascii=False)
+    env["AGP_OUTPUT_LIMIT_BYTES"] = str(settings.engine_output_limit_bytes)
     completed = _run_engine_command(
         [
             sys.executable,
@@ -552,6 +552,8 @@ def _execute_manifest_game_in_docker(
         f"/workspace:size={settings.docker_tmpfs_size}",
         "-e",
         f"AGP_RUN_CONTEXT={context_json}",
+        "-e",
+        f"AGP_OUTPUT_LIMIT_BYTES={settings.engine_output_limit_bytes}",
         settings.docker_image,
         "/bin/sh",
         "-c",
@@ -584,6 +586,10 @@ def _execute_manifest_game_in_docker(
         raise RuntimeError(
             f"Game engine timed out after {timeout_seconds:.1f}s"
         ) from exc
+    except processes.EngineOutputLimitExceeded:
+        # Killing the Docker CLI does not stop its container.
+        _force_remove_docker_container(container_name)
+        raise
 
     stdout_text = completed.stdout.decode("utf-8", errors="replace")
     stderr_text = completed.stderr.decode("utf-8", errors="replace").strip()
@@ -676,8 +682,6 @@ def _build_package_archive(package_dir: Path) -> bytes:
     if cached is not None:
         return cached
     result = gzip.compress(raw, mtime=0)
-    if len(_package_archive_cache) >= 32:
-        _package_archive_cache.pop(next(iter(_package_archive_cache)))
     _package_archive_cache[cache_key] = result
     return result
 

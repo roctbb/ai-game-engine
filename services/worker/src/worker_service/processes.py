@@ -5,12 +5,19 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import tempfile
+import time
 from threading import Event, Lock
 from typing import Any
+from worker_service.settings import settings
 
 _lock = Lock()
 _processes: dict[str, subprocess.Popen[Any]] = {}
 _stops: dict[str, Event] = {}
+
+
+class EngineOutputLimitExceeded(RuntimeError):
+    pass
 
 
 def prepare(run_id: str) -> None:
@@ -53,27 +60,44 @@ def run_command(
     run_id = str(context.get("run_id", "offline"))
     kwargs.pop("capture_output", None)
     kwargs.pop("check", None)
-    with _lock:
-        if _stops.get(run_id, Event()).is_set():
-            raise RuntimeError("Execution canceled before process startup")
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=text,
-            start_new_session=True,
-            **kwargs,
-        )
-        _processes[run_id] = process
-    try:
-        try:
-            stdout, stderr = process.communicate(input=input, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            _kill(process)
-            process.communicate()
-            raise
-        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
-    finally:
+    # Spool stdin and output to files instead of unbounded PIPE buffers. Poll
+    # the output size as well as the deadline while the process runs.
+    with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        if input is not None:
+            source.write(input.encode('utf-8') if isinstance(input, str) else input)
+            source.seek(0)
         with _lock:
-            _processes.pop(run_id, None)
+            if _stops.get(run_id, Event()).is_set():
+                raise RuntimeError("Execution canceled before process startup")
+            process = subprocess.Popen(command, stdin=source if input is not None else subprocess.DEVNULL, stdout=output,
+                stderr=errors, text=text, start_new_session=True, **kwargs)
+            _processes[run_id] = process
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                if (os.fstat(output.fileno()).st_size > settings.engine_output_limit_bytes
+                        or os.fstat(errors.fileno()).st_size > settings.engine_stderr_limit_bytes):
+                    raise EngineOutputLimitExceeded("Game engine output limit exceeded")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    process.wait(timeout=min(.05, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+            if (os.fstat(output.fileno()).st_size > settings.engine_output_limit_bytes
+                    or os.fstat(errors.fileno()).st_size > settings.engine_stderr_limit_bytes):
+                raise EngineOutputLimitExceeded("Game engine output limit exceeded")
+            output.seek(0)
+            errors.seek(0)
+            stdout = output.read(settings.engine_output_limit_bytes + 1)
+            stderr = errors.read(settings.engine_stderr_limit_bytes + 1)
+            if text:
+                stdout, stderr = stdout.decode('utf-8'), stderr.decode('utf-8')
+            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        finally:
+            _kill(process)
+            process.wait()
+            with _lock:
+                _processes.pop(run_id, None)

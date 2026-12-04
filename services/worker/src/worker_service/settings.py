@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     execution_timeout_seconds: float = 5.0
     engine_timeout_cap_seconds: float = 60.0
     result_max_turns: int = 1200
+    package_cache_memory_bytes: int = 16 * 1024 * 1024
+    engine_output_limit_bytes: int = 64 * 1024 * 1024
+    engine_stderr_limit_bytes: int = 4 * 1024 * 1024
     request_timeout_seconds: float = 5.0
     request_max_attempts: int = 3
     retry_base_delay_ms: int = 100
