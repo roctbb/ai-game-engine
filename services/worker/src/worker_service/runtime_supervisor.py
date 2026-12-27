@@ -8,7 +8,7 @@ import sys
 def main() -> int:
     try:
         child = subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("entry.py")), sys.argv[1]],
+            [sys.executable, str(Path(__file__).with_name("entry.py")), sys.argv[1], "--sandbox"],
             timeout=max(0.1, float(sys.argv[2])),
             check=False,
         )

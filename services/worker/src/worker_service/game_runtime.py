@@ -1,6 +1,6 @@
 """Per-program CPU limits and bounded diagnostics around a game entrypoint.
 
-This file is also included in isolated game archives; it only needs the stdlib.
+This file is also included in isolated game archives; the Docker runner requires libseccomp.
 Player code keeps its existing signature, globals and restricted builtins.
 """
 from __future__ import annotations
@@ -20,8 +20,10 @@ import tempfile
 import types
 
 if __package__:
+    from .game_sandbox import check_player_code, restrict_game_process
     from .arena_bot_runtime import BudgetExceeded, TurnBudget
 else:
+    from game_sandbox import check_player_code, restrict_game_process
     from arena_bot_runtime import BudgetExceeded, TurnBudget
 
 
@@ -121,6 +123,10 @@ def execute(entrypoint: str) -> None:
         # Engines using TurnBudget directly compile with their own filename.
         if caller.f_code.co_filename != entrypoint or globals is not locals or globals is caller.f_globals:
             return original_exec(source, globals, locals, **kwargs)
+        if isinstance(source, types.CodeType) and not source.co_filename.startswith("<bot:"):
+            # Some engines compile their own code objects and enforce their own
+            # timeouts. They still use the same player language restrictions.
+            check_player_code(source)
         if isinstance(source, str):
             mapped = source_slots.get(source.strip())
             if mapped is None and "__builtins__" not in globals:
@@ -142,13 +148,14 @@ def execute(entrypoint: str) -> None:
 
         def load():
             code = compile(source, f"<bot:{slot}>", "exec") if isinstance(source, str) else source
+            check_player_code(code)
             original_exec(code, scope, scope, **kwargs)
 
         try:
             budget.invoke(load, timeout, loading=True)
-        except SyntaxError as exc:
+        except (SyntaxError, PermissionError) as exc:
             if single:
-                add_error(slot, 0, exc, exc.lineno)
+                add_error(slot, 0, exc, getattr(exc, "lineno", None))
             raise
         if budget.disabled:
             return
@@ -267,4 +274,6 @@ def execute(entrypoint: str) -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[2:] == ["--sandbox"]:
+        restrict_game_process()
     execute(sys.argv[1])

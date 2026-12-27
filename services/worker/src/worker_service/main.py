@@ -546,10 +546,13 @@ def _execute_manifest_game_in_docker(
         "--pids-limit",
         str(settings.docker_pids_limit),
         "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--user=65534:65534",
         "--tmpfs",
-        f"/tmp:size={settings.docker_tmpfs_size}",
+        f"/tmp:size={settings.docker_tmpfs_size},mode=1777,noexec,nosuid,nodev",
         "--tmpfs",
-        f"/workspace:size={settings.docker_tmpfs_size}",
+        f"/workspace:size={settings.docker_tmpfs_size},mode=1777,noexec,nosuid,nodev",
         "-e",
         "AGP_CONTEXT_PATH=.agp-runtime/context.json" if large else f"AGP_RUN_CONTEXT={context_json}",
         "-e",
@@ -673,6 +676,9 @@ def _build_package_archive(package_dir: Path, context_bytes: bytes | None = None
                 Path(__file__).with_name("runtime_supervisor.py"),
                 ".agp-runtime/supervisor.py",
             )
+        )
+        paths.append(
+            (Path(__file__).with_name("game_sandbox.py"), ".agp-runtime/game_sandbox.py")
         )
         for path, name in paths:
             data = path.read_bytes()

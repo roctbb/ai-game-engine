@@ -95,6 +95,9 @@ def test_execute_manifest_game_uses_docker_runner_with_limits(
     assert "--rm" in command
     assert "-i" in command
     assert "--read-only" in command
+    assert "--cap-drop=ALL" in command
+    assert "--security-opt=no-new-privileges" in command
+    assert "--user=65534:65534" in command
     assert "--log-driver" in command
     assert settings.docker_log_driver in command
     assert "--log-opt" in command

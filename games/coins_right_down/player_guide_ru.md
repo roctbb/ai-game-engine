@@ -53,6 +53,8 @@ def make_move(x, y, board):
 
 В программе игрока нельзя импортировать модули. Очередь `collections.deque` недоступна. Можно использовать список и индекс первого необработанного элемента.
 
+На сервере запрещены запуск системных команд, доступ к атрибутам с начальным подчёркиванием и вызовы `getattr`, `setattr`, `delattr`, `globals`, `locals` и `vars`.
+
 Доступны `abs`, `all`, `any`, `bool`, `dict`, `enumerate`, `float`, `int`, `len`, `list`, `max`, `min`, `print`, `range`, `set`, `str`, `sum`, `tuple`.
 
 <!-- DOCS-EXTENDED-START -->
