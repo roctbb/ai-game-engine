@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from app.auth import get_current_session, require_roles
 from app.dependencies import ServiceContainer, get_container, get_games_root
 from competition.application.service import CreateCompetitionInput
+from competition.domain.lineups import LineupRules
 from competition.domain.model import Competition, CompetitionCodePolicy, CompetitionFormat, CompetitionPresentationMode, CompetitionStatus, TieBreakPolicy
 from game_catalog.infrastructure.manifest_loader import find_game_manifest_path, load_game_manifest
 from identity.domain.model import AppSession, UserRole
@@ -19,6 +20,7 @@ from shared.config.settings import settings
 from shared.kernel import ForbiddenError, InvariantViolationError, NotFoundError
 from training_lobby.api.schemas import (
     CreateLobbyRequest,
+    FairModeRequest,
     DuelRequest,
     DuelResponse,
     JoinLobbyRequest,
@@ -35,7 +37,8 @@ from training_lobby.api.schemas import (
     SetLobbyStatusRequest,
     SwitchGameVersionRequest,
 )
-from training_lobby.application.service import CreateLobbyInput, LobbyLiveView, LobbyMatchGroupView, TrainingLobbyService
+from training_lobby.application.roster import RosterAction
+from training_lobby.application.service import CreateLobbyInput, LobbyLiveView, LobbyMatchGroupView, LobbyNotFoundError, TrainingLobbyService
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus
 
 router = APIRouter(prefix="/lobbies", tags=["training_lobby"])
@@ -69,7 +72,7 @@ def _ensure_can_control_team(container: ServiceContainer, session: AppSession, t
     if session.role in {UserRole.TEACHER, UserRole.ADMIN}:
         return
     team = container.team_workspace.get_team(team_id)
-    if team.captain_user_id != session.nickname:
+    if team.lobby_id or team.captain_user_id != session.nickname:
         raise ForbiddenError("Участник может управлять только своей командой")
 
 
@@ -78,6 +81,12 @@ def _to_response(live_view: LobbyLiveView, *, redact_private: bool = False) -> L
     bot_team_ids = {item.team_id for item in live_view.participant_stats if item.captain_user_id.startswith("bot:")}
     return LobbyResponse(
         lobby_id=typed.lobby_id,
+        team_play=typed.roster is not None,
+        fair_mode=typed.fair_mode,
+        tutor_mode=typed.tutor_mode,
+        tutor_model=typed.tutor_model,
+        guard_room_id=typed.guard_room_id,
+        guard_room_name=typed.guard_room_name,
         game_id=typed.game_id,
         game_version_id=typed.game_version_id,
         title=typed.title,
@@ -88,6 +97,7 @@ def _to_response(live_view: LobbyLiveView, *, redact_private: bool = False) -> L
         teams=[
             {
                 "team_id": team_state.team_id,
+                "training_only": team_state.training_only,
                 "ready": team_state.ready,
                 "blocker_reason": team_state.blocker_reason,
                 "online": TrainingLobbyService.is_team_online(team_state),
@@ -138,6 +148,7 @@ def _to_response(live_view: LobbyLiveView, *, redact_private: bool = False) -> L
 def _match_group_response(item: LobbyMatchGroupView) -> dict[str, object]:
     return {
         "group_id": item.group_id,
+        "kind": item.kind,
         "batch_id": item.batch_id,
         "run_ids": list(item.run_ids),
         "team_ids": list(item.team_ids),
@@ -160,15 +171,21 @@ def _to_summary_response(
 ) -> LobbyResponse:
     my_team_id = container.training_lobby.find_user_team_in_lobby(
         lobby_id=lobby.lobby_id,
-        user_id=session.nickname,
+        user_id=lobby.actor(session),
     )
-    my_status = "not_in_lobby"
+    my_status = "joined" if session.subject in (lobby.roster or {}).get("members", {}) else "not_in_lobby"
     if my_team_id is not None:
         team_state = lobby.teams.get(my_team_id)
         my_status = "queued" if team_state is not None and team_state.ready else "preparing"
 
     return LobbyResponse(
         lobby_id=lobby.lobby_id,
+        team_play=lobby.roster is not None,
+        fair_mode=lobby.fair_mode,
+        tutor_mode=lobby.tutor_mode,
+        tutor_model=lobby.tutor_model,
+        guard_room_id=lobby.guard_room_id,
+        guard_room_name=lobby.guard_room_name,
         game_id=lobby.game_id,
         game_version_id=lobby.game_version_id,
         title=lobby.title,
@@ -179,6 +196,7 @@ def _to_summary_response(
         teams=[
             {
                 "team_id": team_state.team_id,
+                "training_only": team_state.training_only,
                 "ready": team_state.ready,
                 "blocker_reason": team_state.blocker_reason,
                 "online": TrainingLobbyService.is_team_online(team_state),
@@ -342,6 +360,13 @@ def _has_lobby_detail_access(
     if session.role in {UserRole.TEACHER, UserRole.ADMIN}:
         return True
     lobby = container.training_lobby.get_lobby(lobby_id)
+    if lobby.fair_mode and lobby.status not in {LobbyStatus.STOPPED, LobbyStatus.CLOSED}:
+        from training_lobby.application.guard import team_has_network
+        binding = lobby.guard_bindings.get(lobby.actor(session), {})
+        if binding.get("app_session_id") != session.session_id or not team_has_network(lobby, lobby.actor(session)):
+            return False
+    if lobby.roster is not None:
+        return lobby.access is LobbyAccess.PUBLIC or session.subject in lobby.roster["members"]
     if lobby.access is not LobbyAccess.CODE:
         return True
     return (
@@ -363,30 +388,30 @@ def _ensure_lobby_detail_access(
         raise ForbiddenError("Для просмотра лобби нужен код входа или участие в лобби")
 
 
-@router.get("", response_model=list[LobbyResponse])
-def list_lobbies(
-    game_id: str | None = None,
-    session: AppSession = Depends(get_current_session),
-    container: ServiceContainer = Depends(get_container),
+def _lobby_summaries(
+    container: ServiceContainer, session: AppSession, game_id: str | None = None,
 ) -> list[LobbyResponse]:
     lobbies = container.training_lobby.list_lobbies()
     if game_id is not None and game_id.strip():
         lobbies = [item for item in lobbies if item.game_id == game_id.strip()]
     response: list[LobbyResponse] = []
     for item in lobbies:
-        response.append(
-            _to_summary_response(
-                item,
-                container=container,
-                session=session,
-                redact_private=not _has_lobby_detail_access(
-                    container=container,
-                    session=session,
-                    lobby_id=item.lobby_id,
-                ),
-            )
-        )
+        try:
+            visible = _has_lobby_detail_access(container=container, session=session, lobby_id=item.lobby_id)
+            response.append(_to_summary_response(item, container=container, session=session, redact_private=not visible))
+        except LobbyNotFoundError:
+            # A different user deleted this lobby after the list was read.
+            continue
     return response
+
+
+@router.get("", response_model=list[LobbyResponse])
+def list_lobbies(
+    game_id: str | None = None,
+    session: AppSession = Depends(get_current_session),
+    container: ServiceContainer = Depends(get_container),
+) -> list[LobbyResponse]:
+    return _lobby_summaries(container, session, game_id)
 
 
 @router.get("/stream")
@@ -405,20 +430,7 @@ def stream_lobbies(
         last_signature = ""
 
         def _build_payload() -> list[dict[str, object]]:
-            return [
-                _to_summary_response(
-                    item,
-                    container=container,
-                    session=session,
-                    redact_private=not _has_lobby_detail_access(
-                        container=container,
-                        session=session,
-                        lobby_id=item.lobby_id,
-                    ),
-                )
-                .model_dump(mode="json")
-                for item in container.training_lobby.list_lobbies()
-            ]
+            return [item.model_dump(mode="json") for item in _lobby_summaries(container, session)]
 
         while True:
             if await request.is_disconnected():
@@ -463,6 +475,10 @@ def create_lobby(
     session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
     container: ServiceContainer = Depends(get_container),
 ) -> LobbyResponse:
+    if request.fair_mode:
+        rooms = container.guard.rooms(session).get("items", [])
+        if not any(item.get("id") == request.guard_room_id for item in rooms):
+            raise ForbiddenError("Выберите доступный вам кабинет Guard")
     lobby = container.training_lobby.create_lobby(
         CreateLobbyInput(
             game_id=request.game_id,
@@ -473,6 +489,12 @@ def create_lobby(
             max_teams=request.max_teams,
         )
     )
+    if request.fair_mode:
+        try:
+            container.guard.configure(lobby.lobby_id, session, True, request.guard_room_id)
+        except Exception:
+            container.training_lobby.delete_lobby(lobby.lobby_id)
+            raise
     return _to_response(container.training_lobby.get_live_view(lobby_id=lobby.lobby_id, user_id=session.nickname))
 
 
@@ -488,6 +510,35 @@ def run_due_matchmaking_ticks(
     ]
 
 
+@router.get("/guard/rooms")
+def guard_rooms(session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
+                container: ServiceContainer = Depends(get_container)) -> dict:
+    return container.guard.rooms(session)
+
+
+@router.put("/{lobby_id}/guard/settings", response_model=LobbyResponse)
+def configure_guard(lobby_id: str, request: FairModeRequest,
+                    session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
+                    container: ServiceContainer = Depends(get_container)) -> LobbyResponse:
+    container.guard.configure(lobby_id, session, request.fair_mode, request.guard_room_id)
+    return _to_response(container.training_lobby.get_live_view(lobby_id, session.nickname))
+
+
+@router.get("/{lobby_id}/guard/presence")
+def guard_presence(lobby_id: str,
+                   session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
+                   container: ServiceContainer = Depends(get_container)) -> dict:
+    return container.guard.presence(lobby_id)
+
+
+@router.post("/{lobby_id}/guard/events/{event_id}/acknowledge", status_code=204)
+def acknowledge_guard_event(lobby_id: str, event_id: str,
+                            session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
+                            container: ServiceContainer = Depends(get_container)) -> Response:
+    container.guard.acknowledge(lobby_id, event_id)
+    return Response(status_code=204)
+
+
 @router.get("/{lobby_id}", response_model=LobbyResponse)
 def get_lobby(
     lobby_id: str,
@@ -497,12 +548,13 @@ def get_lobby(
     _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
     _reopen_lobby_after_finished_competition_if_needed(container=container, lobby_id=lobby_id)
     _cleanup_training_match_archive_if_possible(container=container, lobby_id=lobby_id)
-    container.training_lobby.mark_viewer_online(lobby_id=lobby_id, user_id=session.nickname)
-    live_view = container.training_lobby.get_live_view(lobby_id=lobby_id, user_id=session.nickname)
+    actor = container.training_lobby.get_lobby(lobby_id).actor(session)
+    container.training_lobby.mark_viewer_online(lobby_id=lobby_id, user_id=actor)
+    live_view = container.training_lobby.get_live_view(lobby_id=lobby_id, user_id=actor)
     live_view = _kick_training_matchmaking_from_live_view_if_needed(
         container=container,
         live_view=live_view,
-        viewer_user_id=session.nickname,
+        viewer_user_id=actor,
         requested_by="system",
     )
     return _to_response(live_view)
@@ -517,6 +569,8 @@ def patch_lobby(
 ) -> LobbyResponse:
     lobby = container.training_lobby.update_lobby_settings(
         lobby_id=lobby_id,
+        tutor_mode=request.tutor_mode,
+        tutor_model=request.tutor_model,
         title=request.title,
         access=request.access,
         access_code=request.access_code,
@@ -547,7 +601,8 @@ def stream_lobby(
     container: ServiceContainer = Depends(get_container),
 ) -> StreamingResponse:
     _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
-    container.training_lobby.mark_viewer_online(lobby_id=lobby_id, user_id=session.nickname)
+    actor = container.training_lobby.get_lobby(lobby_id).actor(session)
+    container.training_lobby.mark_viewer_online(lobby_id=lobby_id, user_id=actor)
     interval = max(50, min(poll_interval_ms, 10_000)) / 1000
     max_events_bounded = max(0, min(max_events, 10_000))
 
@@ -558,14 +613,15 @@ def stream_lobby(
 
         def _build_payload() -> dict[str, object]:
             nonlocal _matchmaking_kicked
-            container.training_lobby.mark_viewer_online(lobby_id=lobby_id, user_id=session.nickname)
-            live_view = container.training_lobby.get_live_view(lobby_id=lobby_id, user_id=session.nickname)
+            _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
+            container.training_lobby.mark_viewer_online(lobby_id=lobby_id, user_id=actor)
+            live_view = container.training_lobby.get_live_view(lobby_id=lobby_id, user_id=actor)
             # Only attempt matchmaking once per state change, not every tick
             if not _matchmaking_kicked:
                 live_view = _kick_training_matchmaking_from_live_view_if_needed(
                     container=container,
                     live_view=live_view,
-                    viewer_user_id=session.nickname,
+                    viewer_user_id=actor,
                     requested_by="system",
                 )
                 _matchmaking_kicked = True
@@ -574,7 +630,17 @@ def stream_lobby(
         while True:
             if await request.is_disconnected():
                 break
-            lobby_payload = await run_in_threadpool(_build_payload)
+            try:
+                lobby_payload = await run_in_threadpool(_build_payload)
+            except LobbyNotFoundError:
+                yield sse_event("agp.terminal", sse_envelope(
+                    channel="lobby", entity_id=lobby_id, kind="terminal", status="deleted",
+                ))
+                break
+            except ForbiddenError:
+                yield sse_event("agp.terminal", sse_envelope(channel="lobby", entity_id=lobby_id,
+                                                          kind="terminal", status="guard_required"))
+                break
             signature = sse_payload_hash(lobby_payload)
             if signature != last_signature:
                 last_signature = signature
@@ -630,6 +696,11 @@ def join_lobby_as_user(
     session: AppSession = Depends(get_current_session),
     container: ServiceContainer = Depends(get_container),
 ) -> LobbyResponse:
+    if container.training_lobby.get_lobby(lobby_id).roster is not None:
+        with container.training_lobby.mutation(lobby_id):
+            roster = container.training_lobby.roster(lobby_id, session)
+            roster.join(session, request.access_code)
+        return _to_response(container.training_lobby.get_live_view(lobby_id, session.subject))
     lobby, _team_id = container.training_lobby.ensure_user_joined(
         lobby_id=lobby_id,
         user_id=session.nickname,
@@ -666,9 +737,18 @@ def play_lobby_as_user(
 
 @router.post("/{lobby_id}/duels", response_model=DuelResponse)
 def create_duel(lobby_id: str, request: DuelRequest, session: AppSession = Depends(get_current_session), container: ServiceContainer = Depends(get_container)) -> DuelResponse:
-    if _has_lobby_locking_competition(container, lobby_id):
-        raise InvariantViolationError("Дуэль недоступна до завершения соревнования")
-    runs = container.training_lobby.create_duel(lobby_id, session.nickname, request.opponent_team_id)
+    with container.training_lobby.mutation(lobby_id):
+        if _has_lobby_locking_competition(container, lobby_id):
+            raise InvariantViolationError("Дуэль недоступна до завершения соревнования")
+        lobby = container.training_lobby.get_lobby(lobby_id)
+        if lobby.roster is not None:
+            own = lobby.member_team(session.subject)
+            if not own or (not request.practice and container.team_workspace.get_team(own).captain_user_id != session.subject):
+                raise ForbiddenError("На дуэль вызывает капитан")
+        runs = container.training_lobby.create_duel(
+            lobby_id, lobby.actor(session), request.opponent_team_id, practice=request.practice,
+            practice_character=request.practice_character,
+        )
     return DuelResponse(run_id=runs[0], run_ids=runs)
 
 
@@ -689,12 +769,23 @@ def get_lobby_current_run(
     container: ServiceContainer = Depends(get_container),
 ) -> LobbyCurrentRunResponse:
     _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
-    live_view = container.training_lobby.get_live_view(lobby_id=lobby_id, user_id=session.nickname)
+    live_view = container.training_lobby.get_live_view(lobby_id=lobby_id, user_id=container.training_lobby.get_lobby(lobby_id).actor(session))
     return LobbyCurrentRunResponse(
         lobby_id=lobby_id,
         team_id=live_view.my_team_id,
         run_id=live_view.current_run_id,
         status=live_view.my_status,
+    )
+
+
+def _competition_response(competition: Competition) -> LobbyCompetitionResponse:
+    return LobbyCompetitionResponse(
+        competition_id=competition.competition_id,
+        created_at=competition.created_at,
+        participant_count=len(competition.entrants),
+        title=competition.title,
+        status=competition.status.value,
+        winner_team_ids=list(competition.winner_team_ids),
     )
 
 
@@ -705,6 +796,15 @@ def start_lobby_competition(
     session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
     container: ServiceContainer = Depends(get_container),
 ) -> LobbyCompetitionResponse:
+    with container.training_lobby.mutation(lobby_id):
+        return _start_locked(lobby_id, request, session, container)
+
+
+def _start_locked(lobby_id, request, session, container):
+    if request.format == "balanced_series" and (
+        request.tie_break_policy != "shared_advancement" or request.code_policy != "locked_on_start"
+    ):
+        raise InvariantViolationError("Серия требует фиксации кода и разделения мест")
     container.training_lobby.mark_viewer_online(lobby_id, session.nickname)
     lobby = container.training_lobby.get_lobby(lobby_id=lobby_id)
     if lobby.kind.value != "training":
@@ -720,14 +820,15 @@ def start_lobby_competition(
     )
     if active_competition is not None:
         raise InvariantViolationError("В лобби уже есть активное соревнование")
+    available = {tid for tid, state in lobby.teams.items() if not state.training_only}
     if request.participant_selection == "selected":
         selected = set(request.team_ids)
-        if not selected or not selected.issubset(lobby.teams):
-            raise InvariantViolationError("Выберите участников этого лобби")
+        if not selected or not selected.issubset(available):
+            raise InvariantViolationError("Выберите команды этого лобби, допущенные к зачёту")
     elif request.participant_selection == "queue":
-        selected = {state.team_id for state in lobby.teams.values() if state.ready}
+        selected = {tid for tid in available if lobby.teams[tid].ready}
     else:
-        selected = set(lobby.teams)
+        selected = available
     ready_team_ids = [
         team_id
         for team_id in sorted(lobby.teams.keys())
@@ -739,6 +840,8 @@ def start_lobby_competition(
     ]
     if set(ready_team_ids) != selected:
         raise InvariantViolationError("У выбранных участников должен быть заполнен код")
+    if not all(container.training_lobby.team_has_network(lobby, team_id) for team_id in ready_team_ids):
+        raise InvariantViolationError("Все выбранные участники должны подтвердить учебную сеть")
     game = container.game_catalog.get_game(lobby.game_id)
     minimum, maximum = game.match_player_bounds
     if not minimum <= request.match_size <= maximum or request.advancement_top_k > request.match_size:
@@ -746,22 +849,34 @@ def start_lobby_competition(
     if len(ready_team_ids) < minimum:
         raise InvariantViolationError("Недостаточно участников с заполненным кодом для матча")
 
+    if request.closed_lineups:
+        LineupRules.from_version(
+            container.game_catalog.get_version(lobby.game_id, lobby.game_version_id),
+            hosted_series=request.presentation_mode == "hosted" and request.format == "balanced_series",
+        )
     lobby = container.training_lobby.stop_current_training_games_for_competition(lobby_id=lobby_id)
     competition = container.competition.create_competition(
         CreateCompetitionInput(
             game_id=lobby.game_id,
             lobby_id=lobby_id,
             title=request.title,
+            version_id=lobby.game_version_id,
             format=CompetitionFormat(request.format),
             tie_break_policy=TieBreakPolicy(request.tie_break_policy),
             code_policy=CompetitionCodePolicy(request.code_policy),
             advancement_top_k=request.advancement_top_k,
             match_size=request.match_size,
             presentation_mode=CompetitionPresentationMode(request.presentation_mode),
+            closed_lineups=request.closed_lineups,
         )
     )
     for team_id in ready_team_ids:
-        container.competition.register_team(competition_id=competition.competition_id, team_id=team_id)
+        members = (lobby.roster or {}).get("members", {}).values()
+        container.competition.register_team(
+            competition_id=competition.competition_id, team_id=team_id,
+            member_names=tuple(member["name"] for member in members if member.get("team_id") == team_id),
+            crest=lobby.teams[team_id].crest,
+        )
     competition = container.competition.start_competition(
         competition_id=competition.competition_id,
         requested_by=session.nickname,
@@ -770,12 +885,7 @@ def start_lobby_competition(
         container.training_lobby.set_status(lobby_id=lobby_id, status=LobbyStatus.PAUSED)
     except InvariantViolationError:
         pass
-    return LobbyCompetitionResponse(
-        competition_id=competition.competition_id,
-        title=competition.title,
-        status=competition.status.value,
-        winner_team_ids=list(competition.winner_team_ids),
-    )
+    return _competition_response(competition)
 
 
 @router.post("/{lobby_id}/presence", status_code=204)
@@ -785,7 +895,7 @@ def heartbeat_lobby(
     container: ServiceContainer = Depends(get_container),
 ) -> Response:
     _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
-    container.training_lobby.mark_viewer_online(lobby_id=lobby_id, user_id=session.nickname)
+    container.training_lobby.mark_viewer_online(lobby_id=lobby_id, user_id=container.training_lobby.get_lobby(lobby_id).actor(session))
     return Response(status_code=204)
 
 
@@ -804,12 +914,7 @@ def finish_lobby_competition(
         container.training_lobby.set_status(lobby_id=lobby_id, status=LobbyStatus.OPEN)
     except InvariantViolationError:
         pass
-    return LobbyCompetitionResponse(
-        competition_id=competition.competition_id,
-        title=competition.title,
-        status=competition.status.value,
-        winner_team_ids=list(competition.winner_team_ids),
-    )
+    return _competition_response(competition)
 
 
 @router.get("/{lobby_id}/competitions/archive", response_model=LobbyCompetitionArchiveResponse)
@@ -828,17 +933,7 @@ def list_lobby_competition_archive(
     competitions.sort(key=lambda item: item.updated_at, reverse=True)
     return LobbyCompetitionArchiveResponse(
         lobby_id=lobby_id,
-        items=[
-            LobbyCompetitionResponse(
-                competition_id=item.competition_id,
-                created_at=item.created_at,
-                participant_count=len(item.entrants),
-                title=item.title,
-                status=item.status.value,
-                winner_team_ids=list(item.winner_team_ids),
-            )
-            for item in competitions
-        ],
+        items=[_competition_response(item) for item in competitions],
     )
 
 
@@ -884,9 +979,12 @@ def add_admin_demo_bot(
         raise InvariantViolationError("Во время соревнования нельзя добавлять ботов")
     if lobby.status not in {LobbyStatus.DRAFT, LobbyStatus.OPEN, LobbyStatus.RUNNING}:
         raise InvariantViolationError("В текущем статусе нельзя добавлять ботов")
-    if len(lobby.teams) >= lobby.max_teams:
+    if lobby.occupied_places >= lobby.max_teams:
         raise InvariantViolationError("Лобби заполнено")
 
+    if lobby.roster is not None:
+        update_roster(lobby_id, RosterAction(action="demo"), session, container)
+        return _to_response(container.training_lobby.get_live_view(lobby_id, session.subject))
     slot_codes = _demo_bot_code_by_slot(container=container, lobby=lobby)
     bot_name = _next_demo_bot_name(container=container, lobby=lobby)
     captain_user_id = f"bot:{lobby.lobby_id}:{uuid4().hex}"
@@ -975,3 +1073,47 @@ def run_matchmaking_tick(
         requested_by=request.requested_by,
     )
     return _to_response(container.training_lobby.get_live_view(lobby_id=lobby.lobby_id, user_id=session.nickname))
+
+
+@router.get("/{lobby_id}/roster")
+def get_roster(lobby_id: str, session: AppSession = Depends(get_current_session),
+               container: ServiceContainer = Depends(get_container)):
+    service = container.training_lobby
+    _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
+    service.mark_viewer_online(lobby_id, session.subject)
+    roster = service.roster(lobby_id, session)
+    return roster.view(_has_lobby_locking_competition(container, lobby_id)
+                       or roster.lobby.status not in (LobbyStatus.DRAFT, LobbyStatus.OPEN, LobbyStatus.RUNNING))
+
+
+@router.get("/{lobby_id}/roster/teams/{team_id}/code/{slot}")
+def get_team_character_code(
+    lobby_id: str,
+    team_id: str,
+    slot: str,
+    response: Response,
+    session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
+    container: ServiceContainer = Depends(get_container),
+):
+    _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return container.training_lobby.roster(lobby_id, session).read_slot(team_id, slot)
+
+
+@router.post("/{lobby_id}/roster")
+def update_roster(lobby_id: str, request: RosterAction,
+                  session: AppSession = Depends(get_current_session),
+                  container: ServiceContainer = Depends(get_container)):
+    service = container.training_lobby
+    with service.mutation(lobby_id):
+        _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
+        roster = service.roster(lobby_id, session)
+        if (_has_lobby_locking_competition(container, lobby_id)
+                or roster.lobby.status not in (LobbyStatus.DRAFT, LobbyStatus.OPEN, LobbyStatus.RUNNING)):
+            raise InvariantViolationError("Состав и программы зафиксированы")
+        roster.apply(request, lambda: (_next_demo_bot_name(container, roster.lobby),
+                                      _demo_bot_code_by_slot(container, roster.lobby)))
+        result = roster.view(False)
+    if request.action == "queue":
+        _kick_training_matchmaking_if_possible(container, lobby_id)
+    return result

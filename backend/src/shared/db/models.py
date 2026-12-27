@@ -1,5 +1,6 @@
 """Import SQLAlchemy models here so Alembic can discover metadata later."""
 
+from arena_tutor.history import TutorJob, TutorTurn
 from administration.infrastructure.sqlalchemy_models import GameSourceOrm, GameSourceSyncOrm
 from competition.infrastructure.sqlalchemy_models import CompetitionOrm
 from execution.infrastructure.sqlalchemy_models import BuildOrm, MatchExecutionOrm, RunOrm, WorkerOrm
@@ -13,6 +14,8 @@ from training_lobby.infrastructure.sqlalchemy_models import LobbyOrm
 
 __all__ = [
     "Base",
+    "TutorJob",
+    "TutorTurn",
     "GameSourceOrm",
     "GameSourceSyncOrm",
     "RunOrm",

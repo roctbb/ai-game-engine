@@ -271,3 +271,28 @@ def _eval_int_constant(node: ast.AST, constants: dict[str, int]) -> int | None:
         if isinstance(node.op, ast.FloorDiv) and right != 0:
             return left // right
     return None
+
+
+def test_closed_lineups_need_more_than_one_possible_composition():
+    fixed = load_game_manifest(_repo_root() / "games/sleigh_chase/manifest.yaml")
+    assert fixed.team_play and not fixed.team_play.closed_lineups
+    data = fixed.model_dump()
+    data["team_play"]["closed_lineups"] = {"initiative": "Бонус первой готовой команде"}
+    with pytest.raises(ValueError, match="multiple valid team compositions"):
+        type(fixed).model_validate(data)
+
+
+def test_same_version_can_enable_closed_lineups_for_an_existing_catalog(container):
+    manifest = load_game_manifest(_repo_root() / "games/enchanted_forest/manifest.yaml")
+    catalog = container.game_catalog
+    game = catalog.get_game_by_slug(manifest.id)
+    version = game.active_version
+    version.team_play.pop("closed_lineups")
+    for role in version.team_play["character_types"]:
+        if role.get("maximum") is None:
+            role.pop("maximum", None)
+    catalog._repository.save(game)
+    catalog.sync_metadata_from_manifest(game.game_id, manifest.to_register_input())
+    current = catalog.get_game_by_slug(manifest.id).active_version
+    assert current.version_id == version.version_id
+    assert current.team_play["closed_lineups"]["initiative"] == manifest.team_play.closed_lineups.initiative

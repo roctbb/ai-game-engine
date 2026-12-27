@@ -10,9 +10,7 @@ _WIDTH = 22
 _HEIGHT = 18
 _MAX_TURNS = 360
 _START = (1, 1)
-_PLANKS_TOTAL = 7
 _RIVER_XS = (5, 10, 15)
-_WATER_TOTAL = len(_RIVER_XS) * (_HEIGHT - 2)
 _RANDOM_WALLS = 46
 _DELTAS = {
     "up": (0, -1),
@@ -41,6 +39,8 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     exit_cell = game_map["exit"]
     assert isinstance(walls, set) and isinstance(water, set) and isinstance(planks_on_map, set) and isinstance(exit_cell, tuple)
 
+    water_total = len(water)
+    planks_total = len(planks_on_map)
     position = _START
     planks = 0
     collected = 0
@@ -88,16 +88,16 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
             events.append({"type": "escaped", "tick": turns})
         frames.append(_frame(turns, "running", position, walls, water, planks_on_map, exit_cell, planks, collected, escaped, invalid_moves))
 
-    score = max(0, collected * 60 + crossed_water * 25 + (350 if escaped else 0) - turns * 2 - invalid_moves * 12)
+    score = max(0, 1000 - turns - crossed_water * 6 - invalid_moves * 12) if escaped else 0
     metrics: dict[str, object] = {
         "turns": turns,
         "escaped": escaped,
         "solved": escaped,
         "planks_collected": collected,
-        "planks_total": _PLANKS_TOTAL,
+        "planks_total": planks_total,
         "planks": planks,
         "water_crossed": crossed_water,
-        "water_total": _WATER_TOTAL,
+        "water_total": water_total,
         "walls_total": len(walls) - len(_BORDER_WALLS),
         "invalid_moves": invalid_moves,
         "score": score,
@@ -126,93 +126,37 @@ def _build_map(context: dict[str, Any]) -> dict[str, object]:
     if not isinstance(seed, str) or not seed:
         seed = "river_planks_offline"
     rng = random.Random(seed)
-    water = _river_cells()
-    land_cells = [
+    exit_cell = (_WIDTH - 2, _HEIGHT - 2)
+    water = set()
+    planks = {(2, 1)}
+    protected = set(planks)
+    # The fords alternate between the bottom and top of the map, so visiting all three requires a detour.
+    ford_rows = (rng.randint(12, 15), rng.randint(2, 4), rng.randint(12, 15))
+    bank_x, bank_y = _START
+    for river_x, ford_y in zip(_RIVER_XS, ford_rows):
+        direct_y = rng.randint(6, 10)
+        water.update((river_x, y) for y in range(1, _HEIGHT - 1))
+        water.update((river_x + 1, y) for y in range(1, _HEIGHT - 1) if y != ford_y)
+        planks.update({(river_x - 2, direct_y), (river_x - 1, direct_y)})
+
+        # Both routes meet at the two planks and rejoin on the far bank.
+        protected.update((bank_x, y) for y in range(min(bank_y, direct_y), max(bank_y, direct_y) + 1))
+        protected.update((x, direct_y) for x in range(bank_x, river_x + 3))
+        protected.update((x, ford_y) for x in range(river_x - 1, river_x + 3))
+        for x in (river_x - 1, river_x + 2):
+            protected.update((x, y) for y in range(min(ford_y, direct_y), max(ford_y, direct_y) + 1))
+        bank_x, bank_y = river_x + 2, direct_y
+
+    protected.update((x, bank_y) for x in range(bank_x, exit_cell[0] + 1))
+    protected.update((exit_cell[0], y) for y in range(bank_y, exit_cell[1] + 1))
+    candidates = [
         (x, y)
         for y in range(1, _HEIGHT - 1)
         for x in range(1, _WIDTH - 1)
-        if (x, y) not in water and (x, y) != _START
+        if (x, y) not in water and (x, y) not in protected
     ]
-    for _attempt in range(800):
-        route_y = rng.randint(3, _HEIGHT - 4)
-        exit_cell = (_WIDTH - 2, _HEIGHT - 2)
-        protected = _protected_route(route_y, exit_cell)
-        mandatory_planks = {(river_x - 1, route_y) for river_x in _RIVER_XS}
-        candidates = [cell for cell in land_cells if cell not in protected and cell not in mandatory_planks and cell != exit_cell]
-        rng.shuffle(candidates)
-        walls = set(_BORDER_WALLS) | set(candidates[:_RANDOM_WALLS])
-        open_land = [cell for cell in land_cells if cell not in walls and cell != exit_cell and cell not in mandatory_planks]
-        if len(open_land) < _PLANKS_TOTAL:
-            continue
-        rng.shuffle(open_land)
-        planks = set(mandatory_planks)
-        planks.update(open_land[: _PLANKS_TOTAL - len(planks)])
-        if _can_escape(walls, water, planks, exit_cell):
-            return {"walls": walls, "water": water, "planks": planks, "exit": exit_cell}
-    walls = set(_BORDER_WALLS)
-    return {
-        "walls": walls,
-        "water": water,
-        "planks": {(4, 6), (9, 6), (14, 6), (2, 2), (7, 4), (12, 8), (18, 10)},
-        "exit": (_WIDTH - 2, _HEIGHT - 2),
-    }
-
-
-def _river_cells() -> set[tuple[int, int]]:
-    return {(x, y) for x in _RIVER_XS for y in range(1, _HEIGHT - 1)}
-
-
-def _protected_route(route_y: int, exit_cell: tuple[int, int]) -> set[tuple[int, int]]:
-    route = {(1, y) for y in range(1, route_y + 1)}
-    route.update({(x, route_y) for x in range(1, _WIDTH - 1)})
-    route.update({(exit_cell[0], y) for y in range(route_y, exit_cell[1] + 1)})
-    return route - _river_cells()
-
-
-def _can_escape(walls: set[tuple[int, int]], water: set[tuple[int, int]], planks: set[tuple[int, int]], exit_cell: tuple[int, int]) -> bool:
-    queue = [(_START[0], _START[1], 0, frozenset(planks))]
-    seen = {(_START[0], _START[1], 0, frozenset(planks))}
-    head = 0
-    while head < len(queue):
-        x, y, count, left_planks = queue[head]
-        head += 1
-        if (x, y) == exit_cell:
-            return True
-        for action in ("up", "down", "left", "right"):
-            nx, ny = _move((x, y), action)
-            if (nx, ny) in walls:
-                continue
-            new_count = count
-            new_planks = set(left_planks)
-            if (nx, ny) in water:
-                if new_count <= 0:
-                    continue
-                new_count -= 1
-            if (nx, ny) in new_planks:
-                new_count += 1
-                new_planks.remove((nx, ny))
-            state = (nx, ny, new_count, frozenset(new_planks))
-            if state in seen:
-                continue
-            seen.add(state)
-            queue.append(state)
-    return False
-
-
-def _reachable_plain(start: tuple[int, int], blocked: set[tuple[int, int]]) -> set[tuple[int, int]]:
-    queue = [start]
-    seen = {start}
-    head = 0
-    while head < len(queue):
-        current = queue[head]
-        head += 1
-        for action in ("up", "down", "left", "right"):
-            nxt = _move(current, action)
-            if nxt in blocked or nxt in seen:
-                continue
-            seen.add(nxt)
-            queue.append(nxt)
-    return seen
+    walls = _BORDER_WALLS | set(rng.sample(candidates, _RANDOM_WALLS))
+    return {"walls": walls, "water": water, "planks": planks, "exit": exit_cell}
 
 
 def _build_player_fn(context: dict[str, Any], events: list[dict[str, object]], print_context: dict[str, int]) -> tuple[Callable[..., object], str | None]:

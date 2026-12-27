@@ -42,12 +42,12 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
             x, y = positions[slot]
             board = _board(cars, stars, positions, slot)
             action = _safe_call(fn, x, y, board, collected[slot], slot)
-            if action not in _DELTAS:
+            if not isinstance(action, str) or action not in _DELTAS:
                 invalid[slot] += 1
                 action = "stay"
                 events.append({"type": "invalid_action", "message": "Недопустимое действие: верните одну из разрешенных команд.", "tick": turn, "slot": slot})
             target = _move((x, y), str(action))
-            blocked = set(positions.values()) | cars
+            blocked = (set(positions.values()) - {(x, y)}) | cars
             if not _inside(target) or target in blocked:
                 invalid[slot] += 1
                 target = (x, y)
@@ -74,11 +74,12 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     slot_scores = {slot: collected[slot] * 100 - car_hits[slot] * 35 - invalid[slot] * 8 for slot in _SLOTS}
     scores = {role_team[slot]: max(0, slot_scores[slot]) for slot in _SLOTS}
     placements = _placements(role_team, slot_scores)
+    winners = _winner_slots(slot_scores)
     metrics: dict[str, object] = {
         "turns": turns,
-        "winner_slot": max(_SLOTS, key=lambda slot: (slot_scores[slot], collected[slot])),
-        "winner_slots": _winner_slots(slot_scores),
-        "is_tie": _is_tie(slot_scores),
+        "winner_slot": winners[0] if len(winners) == 1 else None,
+        "winner_slots": winners,
+        "is_tie": len(winners) > 1,
         "stars_left": len(stars),
         "stars_total": _STARS_TOTAL,
         "cars_total": len(cars),
@@ -95,6 +96,8 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     frames.append(_frame(len(frames), "finished", positions, cars, stars, collected, car_hits, invalid, slot_scores, labels=role_name))
     payload: dict[str, object] = {"status": "finished", "metrics": metrics, "frames": frames, "events": events, "scores": scores}
     payload["placements"] = placements
+    if len(winners) > 1:
+        payload["tie_resolution"] = "explicit_tie"
     return payload
 
 
@@ -291,21 +294,12 @@ def _winner_slots(slot_scores: dict[str, int]) -> list[str]:
     best = max(slot_scores.values()) if slot_scores else 0
     return [slot for slot in _SLOTS if slot_scores.get(slot, 0) == best]
 
-def _is_tie(slot_scores: dict[str, int]) -> bool:
-    return len(_winner_slots(slot_scores)) > 1
 
 def _placements(role_team: dict[str, str], slot_scores: dict[str, int]) -> dict[str, int]:
-    ordered = sorted(_SLOTS, key=lambda slot: slot_scores[slot], reverse=True)
-    result: dict[str, int] = {}
-    last_score: int | None = None
-    last_place = 0
-    for index, slot in enumerate(ordered, start=1):
-        score = slot_scores[slot]
-        if score != last_score:
-            last_place = index
-            last_score = score
-        result[role_team[slot]] = last_place
-    return result
+    return {
+        role_team[slot]: 1 + sum(score > slot_scores[slot] for score in slot_scores.values())
+        for slot in _SLOTS
+    }
 
 
 def _frame(

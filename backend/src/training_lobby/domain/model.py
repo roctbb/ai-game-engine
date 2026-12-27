@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal, get_args
 
 from shared.kernel import InvariantViolationError, NotFoundError, new_id, utc_now
 
@@ -27,6 +28,30 @@ class LobbyStatus(StrEnum):
     CLOSED = "closed"
 
 
+# Stable ids for the shields in the Arena client. The display order is independent.
+CrestId = Literal[
+    "horse", "tower", "ship", "falcon", "orange",
+    "oak", "bee", "squirrel", "anchor", "sun",
+    "sword", "mountains", "owl", "comet", "star",
+    "stag", "fox", "bear", "pine", "snowflake",
+]
+_DEFAULT_CRESTS = get_args(CrestId)
+
+
+def _available_crest(team_id: str, taken: set[str]) -> str:
+    # Old rosters had no crests. Start at a stable offset and skip symbols in
+    # use, so reading a legacy room never depends on which team is viewing it.
+    start = sum(team_id.encode()) % len(_DEFAULT_CRESTS)
+    for symbol in _DEFAULT_CRESTS[start:] + _DEFAULT_CRESTS[:start]:
+        if symbol not in taken:
+            return symbol
+    # The catalog size must not become a limit on the number of teams.
+    number = 1
+    while f"shield-{number}" in taken:
+        number += 1
+    return f"shield-{number}"
+
+
 @dataclass(slots=True)
 class LobbyTeamState:
     team_id: str
@@ -34,6 +59,8 @@ class LobbyTeamState:
     blocker_reason: str | None = None
     last_seen_at: datetime | None = None
     queued_at: datetime | None = None
+    training_only: bool = False
+    crest: str | None = None
 
 
 @dataclass(slots=True)
@@ -52,6 +79,39 @@ class Lobby:
     last_scheduled_match_groups: tuple[tuple[str, ...], ...] = ()
     cumulative_stats_by_team: dict[str, dict[str, float | int]] = field(default_factory=dict)
     created_at: object = field(default_factory=utc_now)
+    tutor_mode: str | None = None
+    tutor_model: str | None = None
+    fair_mode: bool = False
+    guard_room_id: str | None = None
+    guard_room_name: str | None = None
+    guard_actor_id: int | None = None
+    guard_version: int = 0
+    guard_bindings: dict[str, dict] = field(default_factory=dict)
+    guard_events: list[dict] = field(default_factory=list)
+    roster: dict | None = None
+
+    @property
+    def effective_tutor_mode(self) -> str:
+        return self.tutor_mode or ("off" if self.fair_mode else "learn")
+
+    def __post_init__(self) -> None:
+        if self.roster is not None:
+            taken = {state.crest for state in self.teams.values() if state.crest}
+            for team_id, state in sorted(self.teams.items()):
+                if state.crest is None:
+                    state.crest = _available_crest(team_id, taken)
+                    taken.add(state.crest)
+
+    def set_crest(self, team_id: str, crest: CrestId) -> None:
+        if any(s.crest == crest and tid != team_id for tid, s in self.teams.items()):
+            raise InvariantViolationError("Этот герб уже занят другой командой. Выберите свободный герб.")
+        self.teams[team_id].crest = crest
+
+    def actor(self, session) -> str:
+        return session.subject if self.roster is not None else session.nickname
+
+    def member_team(self, subject: str) -> str | None:
+        return (self.roster or {}).get("members", {}).get(subject, {}).get("team_id")
 
     @staticmethod
     def create(
@@ -78,7 +138,12 @@ class Lobby:
             status=status,
         )
 
-    def join_team(self, team_id: str, access_code: str | None = None, *, bypass_access_code: bool = False) -> None:
+    @property
+    def occupied_places(self) -> int:
+        return sum(not state.training_only for state in self.teams.values())
+
+    def join_team(self, team_id: str, access_code: str | None = None, *, bypass_access_code: bool = False,
+                  training_only: bool = False) -> None:
         joinable_statuses = {LobbyStatus.OPEN, LobbyStatus.DRAFT}
         if self.kind is LobbyKind.TRAINING:
             joinable_statuses.add(LobbyStatus.RUNNING)
@@ -86,11 +151,16 @@ class Lobby:
             raise InvariantViolationError("В текущем статусе нельзя присоединиться к лобби")
         if team_id in self.teams:
             raise InvariantViolationError("Команда уже в лобби")
-        if len(self.teams) >= self.max_teams:
+        if training_only and (self.kind is not LobbyKind.TRAINING or self.roster is None):
+            raise InvariantViolationError("Нужно командное тренировочное лобби")
+        if not training_only and self.occupied_places >= self.max_teams:
             raise InvariantViolationError("Лобби заполнено")
         if not bypass_access_code and self.access == LobbyAccess.CODE and self.access_code != access_code:
             raise InvariantViolationError("Неверный код доступа к лобби")
-        self.teams[team_id] = LobbyTeamState(team_id=team_id, ready=False)
+        state = LobbyTeamState(team_id=team_id, training_only=training_only)
+        if self.roster is not None:
+            state.crest = _available_crest(team_id, {s.crest for s in self.teams.values() if s.crest})
+        self.teams[team_id] = state
 
     def leave_team(self, team_id: str) -> None:
         if team_id not in self.teams:
@@ -198,7 +268,7 @@ class Lobby:
                 raise InvariantViolationError("Название лобби должно быть не короче 2 символов")
             self.title = normalized_title
         if max_teams is not None:
-            if max_teams < len(self.teams):
+            if max_teams < self.occupied_places:
                 raise InvariantViolationError("Лимит игроков не может быть меньше текущего числа участников")
             self.max_teams = max_teams
         if access is not None:

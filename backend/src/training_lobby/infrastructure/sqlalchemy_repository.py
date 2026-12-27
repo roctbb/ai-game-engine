@@ -6,7 +6,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus, LobbyTeamState
-from training_lobby.infrastructure.sqlalchemy_models import LobbyOrm
+from training_lobby.infrastructure.sqlalchemy_models import LobbyOrm, LobbyDraftOrm
 
 
 class SqlAlchemyLobbyRepository:
@@ -16,6 +16,29 @@ class SqlAlchemyLobbyRepository:
     def save(self, lobby: Lobby) -> None:
         with self._session_factory.begin() as session:
             session.merge(_map_lobby_to_orm(lobby))
+
+    def save_roster(self, lobby, team=None):
+        from team_workspace.infrastructure.sqlalchemy_repository import _map_team_to_orm
+        with self._session_factory.begin() as session:
+            session.merge(_map_lobby_to_orm(lobby))
+            if team:
+                session.merge(_map_team_to_orm(team))
+
+    def draft_revisions(self, lobby_id):
+        with self._session_factory() as session:
+            rows = session.execute(select(LobbyDraftOrm.subject, LobbyDraftOrm.character, LobbyDraftOrm.slot_key, LobbyDraftOrm.revision)
+                                   .where(LobbyDraftOrm.lobby_id == lobby_id))
+            return {(uid, role, slot): revision for uid, role, slot, revision in rows}
+
+    def draft(self, lobby_id, subject, character, slot_key=""):
+        with self._session_factory() as session:
+            row = session.get(LobbyDraftOrm, (lobby_id, subject, character, slot_key))
+            return (row.revision, row.code) if row else (0, "")
+
+    def save_draft(self, lobby_id, subject, character, revision, code, slot_key=""):
+        with self._session_factory.begin() as session:
+            session.merge(LobbyDraftOrm(lobby_id=lobby_id, subject=subject, character=character, slot_key=slot_key,
+                                        revision=revision, code=code))
 
     def get(self, lobby_id: str) -> Lobby | None:
         with self._session_factory() as session:
@@ -31,6 +54,7 @@ class SqlAlchemyLobbyRepository:
         with self._session_factory.begin() as session:
             row = session.get(LobbyOrm, lobby_id)
             if row is not None:
+                session.query(LobbyDraftOrm).filter_by(lobby_id=lobby_id).delete()
                 session.delete(row)
 
 
@@ -39,6 +63,8 @@ def _map_lobby_to_orm(lobby: Lobby) -> LobbyOrm:
     for team_id, state in lobby.teams.items():
         teams_json[team_id] = {
             "ready": state.ready,
+            "training_only": state.training_only,
+            "crest": state.crest,
             "blocker_reason": state.blocker_reason,
             "last_seen_at": state.last_seen_at.isoformat() if state.last_seen_at else None,
             "queued_at": state.queued_at.isoformat() if state.queued_at else None,
@@ -62,6 +88,13 @@ def _map_lobby_to_orm(lobby: Lobby) -> LobbyOrm:
             for team_id, stats in lobby.cumulative_stats_by_team.items()
         },
         created_at=lobby.created_at,
+        roster_json=lobby.roster,
+        tutor_mode=lobby.tutor_mode,
+        tutor_model=lobby.tutor_model,
+        guard_json={"fair_mode": lobby.fair_mode, "room_id": lobby.guard_room_id,
+                    "room_name": lobby.guard_room_name, "actor_id": lobby.guard_actor_id,
+                    "version": lobby.guard_version, "bindings": lobby.guard_bindings,
+                    "events": lobby.guard_events},
     )
 
 
@@ -71,6 +104,8 @@ def _map_lobby_from_orm(row: LobbyOrm) -> Lobby:
         teams[team_id] = LobbyTeamState(
             team_id=team_id,
             ready=bool(raw.get("ready", False)),
+            training_only=bool(raw.get("training_only", False)),
+            crest=raw.get("crest"),
             blocker_reason=(str(raw["blocker_reason"]) if raw.get("blocker_reason") else None),
             last_seen_at=datetime.fromisoformat(str(raw["last_seen_at"])) if raw.get("last_seen_at") else None,
             queued_at=datetime.fromisoformat(str(raw["queued_at"])) if raw.get("queued_at") else None,
@@ -100,6 +135,16 @@ def _map_lobby_from_orm(row: LobbyOrm) -> Lobby:
         last_scheduled_match_groups=tuple(match_groups),
         cumulative_stats_by_team=_normalize_cumulative_stats(row.cumulative_stats_by_team_json or {}),
         created_at=row.created_at,
+        roster=row.roster_json,
+        tutor_mode=row.tutor_mode,
+        tutor_model=row.tutor_model,
+        fair_mode=bool((row.guard_json or {}).get("fair_mode", False)),
+        guard_room_id=(row.guard_json or {}).get("room_id"),
+        guard_room_name=(row.guard_json or {}).get("room_name"),
+        guard_actor_id=(row.guard_json or {}).get("actor_id"),
+        guard_version=int((row.guard_json or {}).get("version", 0)),
+        guard_bindings=(row.guard_json or {}).get("bindings", {}),
+        guard_events=(row.guard_json or {}).get("events", []),
     )
 
 

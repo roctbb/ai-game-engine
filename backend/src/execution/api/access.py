@@ -10,6 +10,34 @@ _PRIVATE_EVENTS = {"bot_print", "print", "stdout", "bot_stdout", "console", "bot
                    "compile_error", "runtime_error", "debug_snapshot", "debug_limit", "bot_crash", "bot_timeout"}
 
 
+def player_names(container: ServiceContainer, lobby_id: str | None, lineup: dict) -> dict[str, str]:
+    """Public labels only. Legacy snapshots still identify the original author of each slot."""
+    authors = lineup.get("authors", {})
+    if "names_by_slot" in lineup:
+        return {slot: name for slot, name in lineup["names_by_slot"].items() if slot in authors}
+    if not lobby_id or not authors:
+        return {}
+    try:
+        lobby = container.training_lobby.get_lobby(lobby_id)
+    except NotFoundError:
+        return {}
+    members = (lobby.roster or {}).get("members", {})
+    return {slot: members[uid]["name"] for slot, uid in authors.items() if uid in members}
+
+
+def public_frame(value: object) -> object:
+    """A projector has no diagnostic privileges, even when opened by a teacher."""
+    if isinstance(value, list):
+        return [public_frame(item) for item in value
+                if not (isinstance(item, dict) and item.get("type") in _PRIVATE_EVENTS)]
+    if not isinstance(value, dict):
+        return value
+    return {key: public_frame(item) for key, item in value.items() if key not in {
+        "codes_by_slot", "source_code", "compile_error", "opponent_compile_error",
+        "compile_errors", "traceback", "prints", "logs", "stdout", "console",
+    }}
+
+
 def visible_result_payload(
     container: ServiceContainer, session: AppSession, run: Run, payload: dict[str, object],
 ) -> dict[str, object]:
@@ -20,8 +48,8 @@ def visible_result_payload(
         game_id=run.game_id, captain_user_id=session.nickname,
     )}
     aliases = set(own_teams)
-    match = container.execution.get_match_execution_for_run(run)
-    ordered_teams = [container.execution.get_run(run_id).team_id for run_id in match.run_ids] if match else []
+    match = container.execution.get_match_execution_for_run(run, include_result_payload=False)
+    ordered_teams = [container.execution.get_run(run_id, include_result_payload=False).team_id for run_id in match.run_ids] if match else []
     metrics = payload.get("metrics")
     slots = metrics.get("active_slots") if isinstance(metrics, dict) else None
     if not isinstance(slots, list) and isinstance(metrics, dict) and isinstance(metrics.get("slot_scores"), dict):
@@ -48,7 +76,17 @@ def visible_result_payload(
             if isinstance(player, dict) and player.get("team_id") in own_teams:
                 aliases.update(str(player[key]) for key in ("id", "key", "role") if player.get(key) is not None)
 
+    authors = {}
+    if payload.get("events") and container.game_catalog.get_version(run.game_id, run.snapshot_version_id or run.target_version_id).team_play:
+        for rid in match.run_ids if match else (run.run_id,):
+            participant = container.execution.get_run(rid, include_result_payload=False)
+            if participant.snapshot_id:
+                snapshot = container.team_workspace.get_snapshot(participant.snapshot_id)
+                authors[participant.team_id] = snapshot.lineup.get("authors", {})
+
     def owned(item: dict[str, object]) -> bool:
+        if authors:
+            return authors.get(item.get("team_id"), {}).get(item.get("slot_key")) == session.subject
         actor = item.get("team_id") or item.get("role") or item.get("slot") or item.get("slot_key")
         return str(actor) in aliases or (not actor and item.get("type") == "compile_error" and str(item.get("message")) in legacy_errors)
 
@@ -87,14 +125,20 @@ def visible_result_payload(
     return result
 
 
+def ensure_run_published(container: ServiceContainer, run: Run) -> None:
+    if not container.competition.published_runs([run]):
+        raise ForbiddenError("Повтор откроется после показа матча ведущим")
+
+
 def ensure_can_view_run(container: ServiceContainer, session: AppSession, run: Run) -> None:
+    ensure_run_published(container, run)
     if session.role in {UserRole.TEACHER, UserRole.ADMIN}:
         return
     if run.requested_by == session.nickname:
         return
     try:
         team = container.team_workspace.get_team(run.team_id)
-        if team.captain_user_id == session.nickname:
+        if not team.lobby_id and team.captain_user_id == session.nickname:
             return
     except NotFoundError:
         pass
@@ -102,7 +146,7 @@ def ensure_can_view_run(container: ServiceContainer, session: AppSession, run: R
     if run.run_kind is RunKind.TRAINING_MATCH and run.lobby_id:
         try:
             lobby = container.training_lobby.get_lobby(run.lobby_id)
-            if lobby.access is LobbyAccess.PUBLIC:
+            if lobby.access is LobbyAccess.PUBLIC or session.subject in (lobby.roster or {}).get("members", {}):
                 return
             if container.training_lobby.find_user_team_in_lobby(
                 lobby_id=run.lobby_id,
@@ -117,7 +161,7 @@ def ensure_can_view_run(container: ServiceContainer, session: AppSession, run: R
             competition = container.competition.get_competition(run.lobby_id)
             if competition.lobby_id:
                 lobby = container.training_lobby.get_lobby(competition.lobby_id)
-                if lobby.access is LobbyAccess.PUBLIC:
+                if lobby.access is LobbyAccess.PUBLIC or session.subject in (lobby.roster or {}).get("members", {}):
                     return
             user_teams = container.team_workspace.list_teams_by_game_and_captain(
                 game_id=run.game_id,

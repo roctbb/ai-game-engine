@@ -1,0 +1,3222 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Погоня за санями</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html {
+      background: #102842;
+    }
+    body {
+      margin: 0;
+      height: 100dvh;
+      overflow: hidden;
+      color: #fff;
+      font: 650 clamp(10px, 2.4vmin, 22px) system-ui;
+      display: grid;
+      place-items: center;
+    }
+    main {
+      width: min(99cqw, 86cqh);
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.5cqh;
+    }
+    #board {
+      display: block;
+      width: 100%;
+      border-radius: 2%;
+      box-shadow:
+        0 0 0 2px #c7f7ffcc,
+        0 6px 26px #04142788;
+    }
+    #sky,
+    #weather {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    #sky {
+      z-index: -1;
+    }
+    header {
+      height: min(6cqh, 7cqw);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 0 1%;
+      font-size: clamp(9px, 2.25vmin, 20px);
+    }
+    #event {
+      font-size: clamp(10px, 2.8vmin, 26px);
+      font-weight: 750;
+      text-shadow: 0 2px 6px #081630;
+    }
+    #bell {
+      color: #ffdc91;
+    }
+    #turn {
+      color: #daf6ff;
+      font-variant-numeric: tabular-nums;
+    }
+    #tip {
+      position: fixed;
+      pointer-events: none;
+      background: #071e35ee;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      white-space: pre-line;
+    }
+    header,
+    #teams,
+    #tip {
+      position: relative;
+      z-index: 2;
+    }
+    #tip {
+      position: fixed;
+      z-index: 3;
+    }
+    #teams {
+      display: flex;
+      align-items: center;
+      gap: 1%;
+      justify-content: space-between;
+    }
+    article {
+      min-width: 0;
+      flex: 1;
+      background: #0e2742ee;
+      border-radius: 8px;
+      padding: 0.4cqh 1%;
+      border-top: 3px solid var(--tint);
+      box-shadow: 0 6px 12px #11213544;
+      font-size: clamp(9px, 2vmin, 16px);
+    }
+    strong {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    small {
+      display: block;
+      color: #c5e1f4;
+    }
+    b {
+      color: #fff2ad;
+      float: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .inventory {
+      display: none;
+      color: inherit;
+      width: 100%;
+      background: transparent;
+      border: none;
+      border-radius: 0.6cqh;
+      padding: 0;
+      font: inherit;
+      cursor: pointer;
+      gap: 0.55cqh;
+      white-space: nowrap;
+    }
+    .inventory canvas {
+      width: 3.35cqh;
+      height: 3.35cqh;
+    }
+    .inventory > span:first-of-type {
+      margin-right: auto;
+    }
+    .inventory.highlight,
+    .inventory:focus-visible {
+      background: #ffffff25;
+      outline: 1px solid var(--tint);
+    }
+    .inventory .gift-count {
+      color: #ffcf43;
+    }
+    .inventory > span:last-of-type {
+      color: #c4e7fd;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (min-aspect-ratio: 23/20) {
+      main {
+        width: min(98cqw, 160cqh);
+        grid-template-columns: min(105cqh, 67cqw) minmax(0, 1fr);
+        grid-template-rows: 6cqh 94cqh;
+        column-gap: 3cqh;
+        row-gap: 0;
+        padding-bottom: 0;
+      }
+      header {
+        grid-column: 1/3;
+        height: auto;
+        font-size: 2.65cqh;
+      }
+      #board {
+        align-self: center;
+        width: min(104cqh, 67cqw);
+      }
+      #teams {
+        height: 93cqh;
+        flex-direction: column;
+        justify-content: center;
+        align-items: stretch;
+        gap: 2cqh;
+        min-width: 0;
+      }
+      article {
+        padding: 1.55cqh 2cqh;
+        flex: none;
+        border-radius: 2cqh;
+        box-shadow: 0 6px 12px #11213544;
+        border: 1px solid #ffffff25;
+        border-left: 1cqh solid var(--tint);
+        background: linear-gradient(115deg, #15415af7, #132e49ef);
+      }
+      strong,
+      b {
+        font-size: 2.9cqh;
+      }
+      small {
+        font-size: 2.35cqh;
+        color: #d1edff;
+      }
+      .inventory {
+        display: flex;
+        justify-content: space-between;
+        font-size: 2.2cqh;
+        align-items: center;
+        font-weight: 500;
+        line-height: 1.6;
+      }
+      .inventory:first-of-type {
+        margin-top: 0.6cqh;
+        border-top: 1px solid #ffffff24;
+        padding-top: 0.45cqh;
+      }
+    }
+    @container (aspect-ratio < 23/20) and (min-height: 580px) {
+      #teams {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+      }
+      article {
+        padding: 4px 6px;
+      }
+      .inventory {
+        display: flex;
+        align-items: center;
+        font-size: clamp(9px, min(2.9cqw, 1.77cqh), 13px);
+        line-height: 1.55;
+      }
+      .inventory canvas {
+        width: 1.5em;
+        height: 1.5em;
+      }
+      main {
+        width: min(98cqw, 94cqh - min(230px, 36cqh));
+      }
+      main:has(article:last-child:nth-child(2)) {
+        width: min(98cqw, 94cqh - min(120px, 19cqh));
+      }
+      #teams article {
+        font-size: clamp(9px, 1.8cqh, 15px);
+      }
+      header {
+        font-size: clamp(9px, 1.9cqh, 16px);
+      }
+      #event {
+        font-size: clamp(10px, 2.1cqh, 18px);
+      }
+    }
+    @media (min-aspect-ratio: 23/20) and (max-aspect-ratio: 29/20) {
+      .inventory {
+        font-size: min(1.95cqh, 1.48cqw);
+      }
+      small {
+        font-size: min(1.95cqh, 1.4cqw);
+      }
+      strong,
+      b {
+        font-size: 2.15cqh;
+      }
+    }
+    body {
+      container-type: size;
+    }
+    body[data-controls='overlay'] {
+      height: calc(100dvh - 57px);
+      padding-top: max(0px, 60px - 6dvh);
+    }
+    body[data-controls='overlay'] header {
+      width: min(100%, 100cqw - 476px);
+      justify-self: center;
+    }
+    body[data-controls='compact'] header {
+      width: min(100%, 100cqw - 100px);
+      justify-self: center;
+    }
+    @media (max-width: 960px) {
+      body[data-controls='overlay'] header {
+        width: min(100%, 100cqw - 300px);
+        justify-self: start;
+        margin-left: max(0px, 50% - 50cqw + 66px);
+        font-size: min(2.4cqh, 1.65cqw);
+      }
+      body[data-controls='overlay'] #event {
+        font-size: min(2.6cqh, 1.75cqw);
+      }
+    }
+    @media (max-width: 720px), (max-height: 640px), (aspect-ratio < 23/20) {
+      body[data-controls='overlay'] {
+        padding-top: 0;
+        margin-top: 51px;
+        height: calc(100dvh - 108px);
+      }
+      body[data-controls='overlay'] header {
+        width: 100%;
+        margin-left: 0;
+        font-size: min(2.6cqh, 2.7cqw);
+      }
+      body[data-controls='overlay'] #event {
+        font-size: min(2.9cqh, 3cqw);
+      }
+    }
+
+    #cover {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 2vmin;
+      z-index: 4;
+      font-size: 6vmin;
+      font-weight: 900;
+      background: #0d2347;
+    }
+    #cover img {
+      width: 100%;
+      mask-image: linear-gradient(transparent, black 16%, black 85%, transparent);
+    }
+    #cover[hidden] {
+      display: none;
+    }
+    #board {
+      cursor: crosshair;
+      touch-action: manipulation;
+    }
+    #event {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    #turn,
+    #slow {
+      white-space: nowrap;
+    }
+    #slow {
+      background: #12304cde;
+      font: inherit;
+      color: #ffe19b;
+      border: 1px solid #ffdc9180;
+      border-radius: 20px;
+      cursor: pointer;
+      padding: 0.35em 0.65em;
+      font-size: min(2.4cqh, 2.4cqw);
+    }
+    #slow:hover {
+      background: #215074;
+    }
+    .inventory {
+      min-height: 4.7cqh;
+    }
+    @media (aspect-ratio < 23/20) {
+      .inventory {
+        min-height: 0;
+      }
+      small {
+        font-size: 0.9em;
+      }
+    }
+    .inventory > span:first-of-type {
+      overflow: hidden;
+      min-width: 0;
+      text-overflow: ellipsis;
+    }
+    .inventory > :not(.player-name) {
+      flex-shrink: 0;
+    }
+    .inventory.scoring {
+      background: #ffce4d42;
+      box-shadow: inset 3px 0 #ffda64;
+      color: #fff6cf;
+    }
+    .inventory.firing {
+      background: #ffc54724;
+      box-shadow: inset 3px 0 #ffc547;
+    }
+    .inventory.struck {
+      background: #68e0ff35;
+      box-shadow: inset 3px 0 #8eebff;
+    }
+    .inventory.guarding {
+      background: #45ebbe28;
+      box-shadow: inset 3px 0 #63ffe1;
+    }
+    .inventory .shield-id {
+      color: #82ffda;
+    }
+    .inventory.escorted {
+      background: #ffcd5226;
+      box-shadow: inset 3px 0 #ffce58;
+    }
+    .inventory .escort-id {
+      color: #ffda7c;
+    }
+    .shield-id::before {
+      content: ' · ';
+    }
+    .inventory .freeze {
+      color: #b4edff;
+    }
+    .inventory.frozen {
+      background: linear-gradient(90deg, #72dcff25, #87dcff10);
+    }
+    .inventory.frozen canvas {
+      filter: saturate(0.65) drop-shadow(0 0 2px #8df7ff);
+    }
+    @media (min-aspect-ratio: 23/20) and (min-width: 1150px) {
+      .inventory .freeze.cannon::before {
+        content: 'Пушка ';
+      }
+    }
+    .inventory .freeze:empty {
+      display: none;
+    }
+    .stock {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.26em;
+      vertical-align: middle;
+    }
+    .stock > i {
+      width: 0.96em;
+      height: 0.96em;
+      border-radius: 50%;
+      background: #102941;
+      box-shadow: inset 0 0 0 1px #91caf2a6;
+    }
+    .stock .full {
+      background: radial-gradient(circle at 34% 26%, #fff 22%, #d2f6ff 52%, #70c4ec 76%);
+      box-shadow: 0 0 0.34em #80e3ff70;
+    }
+    .stock .packing {
+      background:
+        radial-gradient(circle, #15324b 44%, transparent 48%),
+        conic-gradient(#ffdb74 var(--done), #45617a 0);
+      box-shadow: none;
+    }
+    .stock > span {
+      margin-left: 0.18em;
+    }
+    .stock .packing ~ span {
+      color: #ffe198;
+    }
+    @container (max-width: 720px) {
+      .stock .verb, .inventory .freeze.cannon::before {
+        display: none;
+      }
+    }
+    #forecast:not([hidden]) {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      padding: 1.2cqh 1.8cqh;
+      gap: 0 1.5cqh;
+      background: linear-gradient(120deg, #0d2743ef, #154462ed);
+      border: 1px solid #ace9ff4f;
+      border-radius: 1.8cqh;
+      font-size: clamp(10px, 2.1cqh, 16px);
+      order: -1;
+      color: #d5eeff;
+    }
+    #conditions {
+      color: #fff;
+      font-size: 1.14em;
+    }
+    #notice {
+      grid-column: 2/4;
+      font-weight: 500;
+      line-height: 1.45;
+    }
+    #symbol {
+      grid-row: 1/3;
+      font-size: 1.6em;
+      color: #ffdd85;
+    }
+    #remaining {
+      color: #ffdc91;
+      font-variant-numeric: tabular-nums;
+    }
+    #forecast[data-soon='yes'] #notice {
+      color: #ffdc91;
+    }
+    #forecast[data-kind='thaw'] {
+      background: linear-gradient(120deg, #645137f7, #4d3144eb);
+    }
+    #forecast[data-kind='blizzard'] {
+      background: linear-gradient(120deg, #135278f7, #313666ef);
+    }
+    #forecast[data-kind='wind'] {
+      background: linear-gradient(120deg, #18495bf7, #125456ed);
+    }
+    #forecast[data-kind='snowfall'] {
+      background: linear-gradient(120deg, #225986f7, #213b59ed);
+    }
+    #forecast[data-kind='finish'] {
+      background: linear-gradient(115deg, #53402d, #162e4b);
+      border-color: #ffda7a;
+    }
+    article.winner {
+      box-shadow: inset 0 0 0 2px #ffd575, 0 0 16px #f4ba4544;
+    }
+    article.winner strong,
+    .near-goal {
+      color: #ffdf86;
+    }
+    @media (aspect-ratio < 23/20) {
+      #forecast:not([hidden]) {
+        grid-column: 1/-1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3em 0.65em;
+        padding: 3px 8px;
+        font-size: clamp(10px, 1.8cqh, 14px);
+      }
+      #symbol {
+        font-size: 1.2em;
+      }
+      #teams {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+      }
+      #teams article {
+        font-size: clamp(9px, 1.7cqh, 14px);
+      }
+      main:has(#forecast:not([hidden])) {
+        width: min(98cqw, 85cqh);
+      }
+      #bell {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+    @media (min-aspect-ratio: 23/20) {
+      main {
+        width: min(98cqw, 166cqh);
+        grid-template-columns: min(112cqh, 67cqw) minmax(0, 1fr);
+        column-gap: 2.4cqh;
+      }
+      #board {
+        width: min(112cqh, 67cqw);
+      }
+      #teams {
+        gap: 1.6cqh;
+      }
+    }
+    @media (min-aspect-ratio: 23/20) and (max-aspect-ratio: 29/20) {
+      #forecast:not([hidden]) {
+        font-size: 1.8cqh;
+      }
+    }
+    @media (min-aspect-ratio: 19/10) and (max-height: 480px) {
+      main {
+        width: min(96cqw, 197cqh);
+      }
+      .inventory {
+        font-size: 2.95cqh;
+      }
+      .inventory canvas {
+        width: 4.1cqh;
+        height: 4.1cqh;
+      }
+      strong,
+      b {
+        font-size: 3.4cqh;
+      }
+      small,
+      #forecast:not([hidden]) {
+        font-size: 2.9cqh;
+      }
+      header,
+      #slow {
+        font-size: 3.2cqh;
+      }
+    }
+    @container (max-width: 575px) {
+      #bell,
+      #event .saved {
+        display: none;
+      }
+      header,
+      #event {
+        font-size: clamp(10px, 3.3cqw, 15px);
+      }
+      #slow {
+        font-size: clamp(9px, 2.8cqw, 13px);
+      }
+      #teams {
+        align-items: stretch;
+      }
+      #teams article {
+        font-size: clamp(10px, 2.85cqw, 14px);
+      }
+      #notice {
+        margin-left: auto;
+      }
+    }
+    @container (max-aspect-ratio: 9/10) and (min-height: 464px) and (max-height: 579px) {
+      .inventory {
+        display: flex;
+        align-items: center;
+        font-size: clamp(9px, 2.65cqw, 12px);
+        line-height: 1.5;
+      }
+      .inventory canvas {
+        width: 1.4em;
+        height: 1.4em;
+      }
+      main:has(#forecast:not([hidden])) {
+        width: min(98cqw, 82cqh);
+      }
+    }
+    @container (max-aspect-ratio: 31/50) and (min-height: 580px) {
+      #teams {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.9cqh;
+      }
+      #teams article {
+        padding: 0.8cqh 1.5cqh;
+        font-size: min(4cqw, 1.95cqh);
+        border-top: 0;
+        border-left: 5px solid var(--tint);
+      }
+      .inventory {
+        font-size: min(3.6cqw, 1.85cqh);
+        gap: 1.2cqh;
+        line-height: 1.8;
+      }
+      .inventory:first-of-type {
+        border-top: 1px solid #ffffff24;
+        margin-top: 0.5cqh;
+      }
+      #notice {
+        flex-basis: 100%;
+        margin-left: 0;
+      }
+      #remaining {
+        margin-left: auto;
+      }
+      #forecast:not([hidden]) {
+        padding: 0.85cqh 1.4cqh;
+        font-size: min(3.6cqw, 1.85cqh);
+      }
+    }
+    @container (max-width: 575px) and ((aspect-ratio > 31/50) or (height < 580px)) {
+      .inventory .gift-count:has(+ .shield-id) {
+        display: none;
+      }
+      .shield-id::before {
+        content: '🎁 ';
+      }
+    }
+    #melt:not([hidden]) {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      gap: .45em;
+      color: #a4f6ff;
+      font-size: min(1em, 2.65cqh);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    #melt.urgent {
+      color: #ff998b;
+    }
+    @container (min-width: 1000px) {
+      body:not([data-controls="overlay"]) #melt:not([hidden]) #melt-count::before { content: 'До таяния · '; }
+    }
+    #melt svg {
+      width: 1.18em;
+      height: 1.18em;
+    }
+    #ice-track {
+      display: flex;
+      gap: 1px;
+      width: clamp(52px, 13cqw, 9em);
+      height: .7em;
+      border-radius: .24em;
+      overflow: hidden;
+      transform: skewX(-10deg);
+    }
+    #ice-track i {
+      flex: 1;
+      background: linear-gradient(160deg, white, currentColor 45%, #1563ad 145%);
+    }
+    #melt.urgent i {
+      background: linear-gradient(160deg, #ffe2b7, currentColor 45%, #f63748);
+    }
+    #ice-track i.spent {
+      background: #98cdeb38;
+    }
+    header:has(#melt:not([hidden])) #bell { display: none; }
+    @container (max-width: 575px) {
+      #melt:not([hidden]) { gap: .3em; }
+      #melt svg { display: none; }
+    }
+  </style>
+  <div id="cover"><img src="splash.webp" alt="" />Погоня за санями</div>
+  <canvas id="sky"></canvas>
+  <main>
+    <header>
+      <span id="bell"></span>
+      <span id="melt" hidden role="meter" aria-label="Ходов до таяния подарка" aria-valuemin="0">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path id="ray" d="M12 12V2M9 4l3 3 3-3"/>
+          <use href="#ray" transform="rotate(60 12 12)"/><use href="#ray" transform="rotate(120 12 12)"/>
+          <use href="#ray" transform="rotate(180 12 12)"/><use href="#ray" transform="rotate(240 12 12)"/>
+          <use href="#ray" transform="rotate(300 12 12)"/>
+        </svg>
+        <span id="ice-track" aria-hidden="true"></span>
+        <span id="melt-count"></span>
+      </span>
+      <button hidden id="slow" type="button">↺ Попадание</button
+      ><span id="event" aria-live="polite"></span><span id="turn"></span>
+    </header>
+    <canvas id="board" width="1428" height="1260" aria-label="Поле игры с санями и двумя берегами"></canvas>
+    <section id="teams">
+      <div id="forecast" hidden>
+        <span id="symbol" aria-hidden="true"></span><strong id="conditions"></strong>
+        <span id="remaining"></span><span id="notice"></span>
+      </div>
+    </section>
+  </main>
+  <canvas id="weather"></canvas>
+  <div id="tip" hidden></div>
+  <script>
+    const $ = (q) => document.querySelector(q),
+      board = $('#board'),
+      ctx = board.getContext('2d');
+    const palette = ['#ed4267', '#3466e4', '#a348d1', '#f48724'],
+      ink = '#173653',
+      white = '#f6ffff';
+
+    const roles = { elf: 'Эльф', gunner: 'Гринч', snowman: 'Снеговик' };
+    const forecast = $('#forecast');
+    const weatherTitle = {
+      calm: 'Штиль',
+      wind: 'Ветер',
+      blizzard: 'Метель',
+      snowfall: 'Снегопад',
+      thaw: 'Оттепель',
+    };
+    const weatherGlyph = { calm: '✦', wind: '➤', blizzard: '❆', snowfall: '❄', thaw: '☀' };
+    function weatherPanel(w, reserve) {
+      forecast.hidden = !w;
+      if (!w) return;
+      const arrow = w.wind === 'up' ? '↑' : '↓';
+      const next = w.next
+        ? weatherTitle[w.next] + (w.next_wind ? (w.next_wind === 'up' ? ' ↑' : ' ↓') : '')
+        : '';
+      const countdown = w.left + (w.left === 1 ? ' ход' : w.left < 5 ? ' хода' : ' ходов');
+      const detail = {
+        calm: next ? next + ' через ' + countdown : 'Обычные правила',
+        snowfall: reserve ? 'Лепка вдвое быстрее' : 'Снежки появляются сами',
+        blizzard: 'Броски временно недоступны',
+        thaw: 'Один удар разрушает стену',
+        wind: w.gust
+          ? w.wind === 'up'
+            ? 'Вверх два шага · вниз нельзя'
+            : 'Вниз два шага · вверх нельзя'
+          : 'Эльфы ходят как обычно',
+      };
+      const title = weatherTitle[w.kind] + (w.wind ? ' ' + arrow + (w.gust ? ' · порыв' : '') : '');
+      forecast.dataset.kind = w.kind;
+      forecast.dataset.soon = w.kind === 'calm' && w.left <= 5 ? 'yes' : 'no';
+      $('#symbol').textContent = w.wind ? arrow : weatherGlyph[w.kind];
+      $('#conditions').textContent = title;
+      $('#notice').textContent = detail[w.kind];
+      $('#remaining').textContent = w.kind === 'calm' ? '' : countdown;
+    }
+
+    let playerNames = {};
+    function playerName(p) {
+      const bySlot = playerNames[p.team_id] || {};
+      const name = bySlot[p.slot]?.trim();
+      if (!name) return roles[p.role];
+      const peers = model.players.filter((q) => q.team_id === p.team_id && bySlot[q.slot]?.trim() === name);
+      return name + (peers.length > 1 ? ' ' + (1 + peers.findIndex((q) => q.slot === p.slot)) : '');
+    }
+    function identity(p) {
+      return playerName(p) + (playerNames[p.team_id]?.[p.slot] ? ' · ' + roles[p.role] : '');
+    }
+
+    const cell = 28,
+      coord = (v) => cell * (v + 0.5);
+    let model, prev, start, duration, colors, animation;
+    // Geometry belongs to the recording. Keep the 17 × 15 rehearsals playable.
+    let cols, rows, width, height;
+    function fitBoard(f) {
+      const w = f.width || f.river.length,
+        h = f.height || 15;
+      if (cols === w && rows === h) return;
+      cols = w;
+      rows = h;
+      width = w * cell;
+      height = h * cell;
+      board.width = ground.width = width * 3;
+      board.height = ground.height = height * 3;
+      signature = '';
+    }
+    const ground = document.createElement('canvas');
+
+    let c = ctx,
+      signature = '';
+    function dot(x, y, r, color, ry = r) {
+      c.beginPath();
+      c.ellipse(x, y, r, ry, 0, 0, Math.PI * 2);
+      c.fillStyle = color;
+      c.fill();
+    }
+    function rect(x, y, w, h, r, color) {
+      c.beginPath();
+      c.roundRect(x, y, w, h, r);
+      c.fillStyle = color;
+      c.fill();
+    }
+    function shape(points, color, line = 0) {
+      c.beginPath();
+      points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      if (line) {
+        c.lineWidth = line;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.strokeStyle = color;
+        c.stroke();
+      } else {
+        c.closePath();
+        c.fillStyle = color;
+        c.fill();
+      }
+    }
+    function local(pos, fn, scale = 1) {
+      c.save();
+      c.translate(coord(pos[0]), coord(pos[1]));
+      c.scale(scale, scale);
+      fn();
+      c.restore();
+    }
+    function star(x, y, r) {
+      shape(
+        Array.from({ length: 10 }, (_, i) => [
+          x + Math.sin((i * Math.PI) / 5) * r * (i % 2 ? 0.46 : 1),
+          y - Math.cos((i * Math.PI) / 5) * r * (i % 2 ? 0.46 : 1),
+        ]),
+        '#ffd85b',
+      );
+    }
+    function pine(seed, big = false) {
+      dot(1, 8, 13, '#355d8955', 5);
+      rect(-2, 1, 5, 9, 2, '#765047');
+      for (let i = 0; i < 3; i++) {
+        const w = 13 - i * 2.7,
+          b = 8 - i * 6;
+        shape(
+          [
+            [-w, b - 1],
+            [0, b - 16],
+            [w, b - 1],
+            [w * 0.48, b + 1],
+            [0, b + 2],
+            [-w * 0.48, b + 1],
+          ],
+          ['#125061', '#176775', '#23847e'][i],
+        );
+        shape(
+          [
+            [-w * 0.8, b - 4],
+            [0, b - 16],
+            [w * 0.8, b - 4],
+            [w * 0.36, b - 6],
+            [0, b - 3],
+            [-w * 0.25, b - 5],
+          ],
+          i === 2 ? white : '#bae4ed',
+        );
+        if (big) {
+          for (let j = -1; j <= 1; j++)
+            dot(
+              j * w * 0.56,
+              b - 2 - Math.abs(j) * 1.5,
+              1.35,
+              ['#ffee8b', '#f96261', '#79f3ff'][(j + i + 1) % 3],
+            );
+        } else if ((seed + i) % 9 === 0) dot(1, b - 2, 1.5, '#ffde87');
+      }
+      if (big) star(0, -21, 5);
+    }
+    function parcel(i) {
+      const tint = ['#c33353', '#8250bf', '#d34b35'][i % 3];
+      dot(1, 7, 10, '#355a8144', 3);
+      rect(-7, -5, 14, 13, 2, tint);
+      rect(-8, -6, 16, 5, 1, tint);
+      rect(-7, -2, 14, 2, 0, '#74244566');
+      rect(-1.5, -6, 3, 14, 0, '#ffcf51');
+      for (const n of [-1, 1]) {
+        dot(3 * n, -7, 3.8, '#ffba33', 3);
+        dot(3 * n, -7, 1.8, tint, 1.3);
+      }
+    }
+    // The colour ring identifies the team; the silhouette identifies the role.
+    const grinch = {
+      face: new Path2D(
+        'M0 -11 Q5 -10 7.7 -4 L10.6 -3 L9.5 -1.6 L12 .3 L10.6 1.2 L11.6 3.2 L9.3 3 Q7 7 3 8.5 L0 10.1 Q-7 7 -9.5 3.4 L-11.5 4 L-10.6 1.5 L-12 0 L-9 -1.6 L-10.4 -3.1 L-7.7 -3.6 Q-5 -9 0 -11Z',
+      ),
+      tuft: new Path2D(
+        'M-1 -8 C-1 -11 -5 -12 -3 -16 Q-2 -13 0 -12 Q0 -16 4 -17 Q1 -14 2 -12 Q4 -14 6 -13 Q2 -11 2 -8Z',
+      ),
+      brows: new Path2D(
+        'M-8.3 -5.8 Q-5 -5.5 -.2 -2.5 L-.6 -.65 Q-4.1 -2.9 -6 -3.1 Z M8.7 -5.8 Q5.4 -5.3 .2 -2.5 L.6 -.65 Q4 -2.7 6.7 -3.4 Z',
+      ),
+      frown: new Path2D('M-3.1 5.3 Q-.3 3.5 3.1 6'),
+    };
+    function grinchPortrait() {
+      const shadow = '#264715';
+      c.strokeStyle = shadow;
+      c.lineWidth = 1.6;
+      c.lineJoin = 'round';
+      c.stroke(grinch.tuft);
+      c.fillStyle = '#92dc27';
+      c.fill(grinch.tuft);
+      const fur = c.createRadialGradient(2, -2, 2, 0, 0, 11);
+      fur.addColorStop(0, '#c6fb4a');
+      fur.addColorStop(0.65, '#8bd621');
+      fur.addColorStop(1, '#57a51b');
+      c.stroke(grinch.face);
+      c.fillStyle = fur;
+      c.fill(grinch.face);
+      for (const s of [-1, 1]) {
+        dot(s * 3.4, -1.2, 3.0, '#fff6bb', 1.78);
+        dot(s * 2.9, -1.2, 1.22, '#1c2a15', 1.46);
+        dot(s * 2.6, -1.55, 0.4, white);
+      }
+      c.fillStyle = '#203513';
+      c.fill(grinch.brows);
+      dot(0, 1.36, 1.68, '#35680e', 1.16);
+      dot(0.32, 1, 1.1, '#68ac19', 0.55);
+      c.strokeStyle = '#38520e';
+      c.lineWidth = 1.3;
+      c.lineCap = 'round';
+      c.stroke(grinch.frown);
+    }
+    function portrait(role, color) {
+      const brown = '#53291b',
+        amber = '#e28b3a';
+      dot(0, 1, 13.4, ink);
+      dot(0, 1, 12, color);
+      if (role === 'deer') {
+        for (const s of [-1, 1]) {
+          shape(
+            [
+              [s * 4, -5],
+              [s * 9, -11],
+              [s * 8, -16],
+            ],
+            brown,
+            3.4,
+          );
+          shape(
+            [
+              [s * 8, -10],
+              [s * 13, -12],
+              [s * 13, -15],
+            ],
+            brown,
+            2.7,
+          );
+          dot(s * 9, -4, 4.1, brown, 3.8);
+          dot(s * 9, -4, 2.9, amber, 2.3);
+        }
+        dot(0, 0, 9, brown, 9.5);
+        dot(0, 0, 8, amber, 8.5);
+        dot(0, 4, 6.6, '#ffe6b4', 4.4);
+        for (const s of [-1, 1]) dot(s * 4, -1.7, 1.65, brown, 1.9);
+        dot(0, 3.4, 3.6, '#941431', 3.1);
+        dot(0, 2.9, 3, '#ff3142', 2.4);
+        dot(-1.1, 2.2, 1, white);
+      } else if (role === 'elf') {
+        for (const s of [-1, 1]) {
+          shape(
+            [
+              [s * 6, 7],
+              [s * 13, -2],
+              [s * 6, 0],
+            ],
+            brown,
+          );
+          shape(
+            [
+              [s * 6, 5],
+              [s * 11.5, -1],
+              [s * 6, 1],
+            ],
+            '#ffa782',
+          );
+        }
+        dot(0, 1.5, 8.6, '#692c1c');
+        dot(0, 2, 7.6, '#ffd3a0');
+        shape(
+          [
+            [-10, -2],
+            [1, -16],
+            [7, -14],
+            [10, -3],
+          ],
+          '#064231',
+        );
+        shape(
+          [
+            [-8, -4],
+            [2, -15],
+            [6, -13],
+            [9, -4],
+          ],
+          '#00a263',
+        );
+        rect(-10, -5, 20, 4, 2, '#fff6de');
+        dot(6.7, -14, 3.2, '#895921');
+        dot(6.7, -14, 2.4, '#ffe052');
+        for (const s of [-1, 1]) {
+          dot(s * 3.4, 1, 1.45, ink, 1.8);
+          dot(s * 5, 4, 1.6, '#ff8971', 1.1);
+        }
+        shape(
+          [
+            [-2, 5],
+            [0, 6],
+            [2, 5],
+          ],
+          '#8b2930',
+          1.35,
+        );
+      } else if (role === 'snowman') {
+        dot(0, 0, 10, white);
+        rect(-7, -13, 14, 6, 2, ink);
+        rect(-10, -8, 20, 3, 1, ink);
+        rect(-7, -10, 14, 2, 1, '#29c8e0');
+        for (const n of [-1, 1]) dot(n * 4, -1, 1.3, ink);
+        shape(
+          [
+            [-1, 0],
+            [9, 3],
+            [-1, 4],
+          ],
+          '#ed6b15',
+        );
+        rect(-9, 6, 18, 4, 2, '#d32e55');
+        rect(-7, 7, 4, 6, 1, '#ffb450');
+      } else {
+        grinchPortrait();
+      }
+    }
+    // The bevel sits behind the hero. A transparent, cracked face fits over
+    // the portrait, so a frozen hero is distinct from an opaque brick wall.
+    const frostEdge = [
+      [-15, -9],
+      [-10, -15],
+      [9, -15],
+      [15, -10],
+      [15, 10],
+      [10, 15],
+      [-10, 15],
+      [-15, 10],
+    ];
+    const frostFront = [
+      [-13, -8],
+      [-9, -12],
+      [9, -12],
+      [12, -9],
+      [12, 9],
+      [9, 12],
+      [-9, 12],
+      [-13, 8],
+    ];
+    function icedPortrait(p, color, strength = 1) {
+      const remaining = p.stun;
+      if (!strength) return portrait(p.role, color);
+      c.save();
+      c.globalAlpha *= strength;
+      shape(frostEdge, '#28b7ee');
+      shape([...frostEdge, frostEdge[0]], '#0c548a', 1.5);
+      shape(
+        [
+          [-14, -9],
+          [-10, -14],
+          [9, -14],
+          [14, -9],
+          [8, -10],
+          [-10, -10],
+        ],
+        '#dcffff',
+      );
+      shape(
+        [
+          [-14, -8],
+          [-10, -12],
+          [-9, 11],
+          [-14, 9],
+        ],
+        '#adf5ff',
+      );
+      shape(
+        [
+          [-14, 9],
+          [7, 10],
+          [13, 7],
+          [9, 14],
+          [-9, 14],
+        ],
+        '#096cae',
+      );
+      c.restore();
+      c.save();
+      c.scale(1 - strength * 0.16, 1 - strength * 0.16);
+      portrait(p.role, color);
+      c.restore();
+      c.save();
+      c.globalAlpha *= strength;
+      const glaze = c.createLinearGradient(-7, -12, 7, 12);
+      for (const [stop, tint] of [
+        [0, '#eaffffdb'],
+        [0.29, '#57dfff7a'],
+        [0.5, '#9adeff45'],
+        [0.76, '#359cf28c'],
+        [1, '#a2fcffe6'],
+      ])
+        glaze.addColorStop(stop, tint);
+      shape(frostFront, glaze);
+      shape([...frostFront, frostFront[0]], '#edffffdc', 1.05);
+      shape(
+        [
+          [-12, -7],
+          [-8, -11],
+          [1, -11],
+          [-12, 2],
+        ],
+        '#ffffff9c',
+      );
+      shape(
+        [
+          [-11, 4],
+          [4, -11],
+          [6, -11],
+          [-11, 6],
+        ],
+        '#f7ffff76',
+      );
+      shape(
+        [
+          [3, 11],
+          [11, 1],
+          [11, 6],
+          [7, 11],
+        ],
+        '#a7f5ffab',
+      );
+      shape(
+        [
+          [12, -5],
+          [8, -1],
+          [9, 2],
+          [5, 4],
+        ],
+        '#ebffff',
+        0.95,
+      );
+      shape(
+        [
+          [8, -1],
+          [5, -2],
+        ],
+        '#defaff',
+        0.72,
+      );
+      if (remaining <= 2) {
+        shape(
+          [
+            [-11, 9],
+            [-6, 6],
+            [-7, 2],
+            [-3, 0],
+          ],
+          '#f0ffff',
+          1,
+        );
+        shape(
+          [
+            [-6, 6],
+            [-3, 7],
+          ],
+          '#dfffff',
+          0.9,
+        );
+      }
+      if (remaining === 1)
+        shape(
+          [
+            [3, -11],
+            [1, -6],
+            [4, -4],
+            [2, 1],
+          ],
+          '#f5ffff',
+          0.95,
+        );
+      // A tiny reflected glint and a dark counter keep their contrast on snow.
+      shape(
+        [
+          [-10, -15],
+          [-9, -11],
+          [-5, -10],
+          [-9, -9],
+          [-10, -5],
+          [-11, -9],
+          [-15, -10],
+          [-11, -11],
+        ],
+        white,
+      );
+      dot(10, 9, 6.6, white);
+      dot(10, 9, 5.7, '#063d73');
+      label(String(remaining), 10, 9.3, white, 9);
+      c.restore();
+    }
+    function hero(p, color, jump, thaw) {
+      dot(1, 10, 13, '#06264555', 5);
+      c.translate(0, -jump);
+      if (p.stun) icedPortrait(p, color);
+      else if (thaw > 0) icedPortrait({ ...p, stun: 1 }, color, thaw);
+      else portrait(p.role, color);
+    }
+    function between(a, b, u) {
+      return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+    }
+    // Keep the reserve visible on the rail even when the cards are collapsed.
+    function snowballs(p, old, at, t) {
+      const side = at[0] < cols / 2 ? 1 : -1;
+      const from = old.ammo + old.packing / 4;
+      const to = p.ammo + p.packing / 4;
+      const amount = from + (to - from) * t;
+      local(at, () => {
+        c.translate(23 * side, 1);
+        rect(-10.6, -6.1, 21.2, 12.2, 6, '#062544d9');
+        for (let i = 0; i < 2; i++) {
+          const x = i ? 4.65 : -4.65;
+          const fill = bounded(amount - i);
+          dot(x, 0, 3.9, '#638ca8');
+          dot(x, 0, 3.15, '#062544');
+          if (!fill) continue;
+          const packing = p.packing && p.ammo === i;
+          const pop = !reduced && p.ammo > old.ammo && i === old.ammo ? Math.sin(t * Math.PI) : 0;
+          const radius = 3.75 * Math.sqrt(fill) + 1.15 * pop;
+          dot(x, 0, radius, '#6dd5ff');
+          dot(x, -0.15 * radius, 0.81 * radius, '#f4fdff');
+          if (packing) {
+            c.beginPath();
+            c.arc(x, 0, 4, -Math.PI / 2, Math.PI * (2 * fill - 0.5));
+            c.strokeStyle = '#ffdb69';
+            c.lineWidth = 1.3;
+            c.stroke();
+          }
+        }
+      });
+    }
+    function missile(pos, delta, team, scale) {
+      local(pos, () => {
+        c.rotate(Math.atan2(delta[1], delta[0]));
+        c.scale(scale, scale);
+        const tail = c.createLinearGradient(-34, 0, 0, 0);
+        tail.addColorStop(0, team + '00');
+        tail.addColorStop(0.64, team);
+        tail.addColorStop(1, '#1ad9ff');
+        shape(
+          [
+            [-34, 0],
+            [-2, -7],
+            [2, 0],
+            [-2, 7],
+          ],
+          tail,
+        );
+        shape(
+          [
+            [-22, 0],
+            [0, 0],
+          ],
+          white,
+          2.4,
+        );
+        for (const s of [-1, 1]) {
+          dot(-12, s * 6, 1.9, '#048ece');
+          dot(-19, s * 5, 1.3, white);
+        }
+        c.shadowColor = '#08caff';
+        c.shadowBlur = 15;
+        dot(0, 0, 8, '#075192');
+        c.shadowBlur = 0;
+        dot(0, 0, 6.6, '#42dfff');
+        dot(0, -1.2, 5.1, white);
+        dot(-2, -3, 1.8, '#fff');
+      });
+    }
+    // Apparent height is projected towards the middle of the screen.
+    // The snowball is back in its target column before the first enemy cell.
+    function flight(e, u) {
+      // The arc keeps the original aim. Only the last, reflected leg
+      // goes to the block or snowman that takes the hit.
+      if (e.protected) {
+        const [x, y] = e.protected;
+        const contact = [x, y + Math.sign(e.start[1] - y) * 0.47];
+        if (u > 0.72) {
+          const t = (u - 0.72) / 0.28;
+          const pos = between(contact, e.end, t);
+          pos[1] -= 0.27 * Math.sin(Math.PI * t);
+          return { pos, height: 0, groundX: pos[0] };
+        }
+        u /= 0.72;
+        e = { x, side: e.side, start: e.start, end: contact };
+      }
+      const bank = Math.floor(rows / 2) + (e.side ? -1 : 1);
+      const y = e.start[1] + (e.end[1] - e.start[1]) * u;
+      const k = bounded(Math.abs(y - e.start[1]) / Math.abs(bank - e.start[1]));
+      const height = 4 * k * (1 - k);
+      const mid = Math.floor(cols / 2);
+      const bend = e.x === mid ? (e.side ? 1 : -1) : Math.sign(mid - e.x);
+      const groundX = e.x + (e.start[0] - e.x) * (1 - k) ** 2;
+      return { pos: [groundX + bend * height * 1.65, y], height, groundX };
+    }
+    function snowball(e, progress, fade, color) {
+      const samples = Array.from({ length: 37 }, (_, j) => flight(e, (progress * j) / 36).pos.map(coord));
+      c.save();
+      c.globalAlpha = 0.68 * fade;
+      c.setLineDash([3, 4]);
+      shape(samples, color, 1.8);
+      c.restore();
+      if (progress >= 1 || !progress) return;
+      const { pos, height, groundX } = flight(e, progress);
+      local([groundX, pos[1]], () => dot(0, 2, 6 + height * 2, '#10395948', 3));
+      const [x, y] = flight(e, Math.max(0, progress - 0.015)).pos;
+      missile(pos, [pos[0] - x, pos[1] - y], color, 1 + height * 0.68);
+    }
+    function homeArc({ start, pos }, t) {
+      // Project a parabolic arc onto the board. Bend towards the centre near
+      // the top edge, where an upwards arc would clip the portrait.
+      const dx = pos[0] - start[0],
+        dy = pos[1] - start[1];
+      const lift = 4 * t * (1 - t);
+      const height = Math.min(5, 0.9 + Math.hypot(dx, dy) * 0.13);
+      const [x, y] = between(start, pos, t);
+      const side = start[0] + pos[0] < cols ? 1 : -1;
+      const bend = side * Math.min(2.4, Math.abs(dy) * 0.14);
+      const middle = (start[1] + pos[1]) / 2;
+      const rise = middle < height + 1 ? -height : Math.min(height, (middle - 0.75) / 2);
+      return [x + bend * lift, y - rise * lift];
+    }
+    function homeTrail(cue, t, fade = 1) {
+      const color = colors[cue.team_id];
+      const tail = Array.from({ length: 14 }, (_, i) =>
+        homeArc(cue, Math.max(0, t - (13 - i) * 0.04 * fade)).map(coord),
+      );
+      c.save();
+      for (let i = 1; i < tail.length; i++) {
+        const [x, y] = tail[i];
+        const weight = i / 13;
+        const path = [tail[i - 1], tail[i]];
+        c.globalAlpha = weight * fade;
+        shape(path, color, 3 + weight * 11);
+        shape(path, white, 1 + weight * 4);
+        const side = i % 2 ? 1 : -1;
+        dot(x + side * 6, y + side * (19 - i * 0.6), 3.2, color);
+        dot(x + side * 6, y + side * (19 - i * 0.6), 2.2, white);
+      }
+      c.restore();
+    }
+    function flyHome(cue, player, now, focused) {
+      const t = 1 - (cue.at - now) / cue.travel;
+      const color = colors[player.team_id];
+      const pos = homeArc(cue, t);
+      const lift = 4 * t * (1 - t);
+      const tilt = cue.pos[0] > cue.start[0] ? 1 : -1;
+      local(between(cue.start, cue.pos, t), () => dot(0, 10, 12 - lift * 4, '#082c5280', 4));
+      homeTrail(cue, t);
+      if (focused) mark(pos, color);
+      local(
+        pos,
+        () => {
+          c.rotate(tilt * lift * 0.58);
+          c.shadowBlur = 12;
+          c.shadowColor = color;
+          dot(0, 0, 16, white);
+          c.shadowBlur = 0;
+          icedPortrait(player, color, smooth((t - 0.18) / 0.55));
+        },
+        0.96 + 0.55 * lift,
+      );
+    }
+    function snowWall(hp, grow, number, tint) {
+      // A damaged fort keeps its full tile. The lower rail remains visible under a hero.
+      c.translate(0, 14);
+      c.scale(1, grow + 0.2 * Math.sin(Math.PI * grow));
+      c.translate(0, -14);
+      rect(-14, -14, 28, 28, 3, ink);
+      rect(-13, -13, 26, 26, 2, '#427faf');
+      for (let j = 0; j < 3; j++) {
+        const widths = j % 2 ? [6, 12, 6] : [12.5, 12.5];
+        let x = -12.8;
+        for (const w of widths) {
+          rect(x, -12 + j * 6.2, w - 0.45, 5.6, 1.1, '#73cdf2');
+          rect(x, -12 + j * 6.2, w - 0.45, 3, 1.2, '#c4f4ff');
+          x += w + 0.2;
+        }
+      }
+      rect(-13, -13, 26, 4, 2, white);
+      for (const x of [-10, -4, 4, 10]) dot(x, -10, 3.2, white, 1.9);
+      if (hp === 1)
+        shape(
+          [
+            [-5, -12],
+            [0, -6],
+            [-3, -3],
+            [3, 0],
+            [1, 6],
+          ],
+          ink,
+          1.4,
+        );
+      rect(-13, 6, 26, 7, 1, tint);
+      label(number, -8, 9.5, white, 7);
+      for (let j = 0; j < 2; j++) dot(2 + j * 6, 9.5, 2.1, j < hp ? white : ink);
+    }
+    const rowByPlayer = new Map(),
+      cards = new Map();
+    const keyOf = (p) => p.team_id + ':' + p.slot;
+    let planningWalls = false,
+      cardSet = '',
+      tracked = '',
+      hovering = '',
+      pointing = '',
+      cursor = null;
+    function highlightRows() {
+      const current = pointing || hovering || tracked;
+      for (const [key, row] of rowByPlayer) {
+        row.button.classList.toggle('highlight', current === key);
+        row.button.setAttribute('aria-pressed', String(tracked === key));
+      }
+    }
+    function markPlayer() {
+      highlightRows();
+      repaint();
+    }
+    function repaint() {
+      cancelAnimationFrame(animation);
+      paint(performance.now());
+    }
+    function makeRow(p, tint) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'inventory';
+      button.title = 'Показать на поле';
+      const portraitCanvas = document.createElement('canvas');
+      portraitCanvas.width = portraitCanvas.height = 80;
+      portraitCanvas.setAttribute('aria-hidden', 'true');
+      c = portraitCanvas.getContext('2d');
+      c.setTransform(2.4, 0, 0, 2.4, 40, 43);
+      portrait(p.role, tint);
+      c = ctx;
+      const label = document.createElement('span'),
+        load = document.createElement('span');
+      const gifts = document.createElement('span'),
+        snow = document.createElement('span');
+      gifts.className = 'gift-count';
+      label.className = 'player-name';
+      const freeze = document.createElement('span');
+      freeze.className = 'freeze';
+      load.append(gifts, snow);
+      button.append(portraitCanvas, label, freeze, load);
+      const key = keyOf(p);
+      button.onpointerenter = button.onfocus = () => {
+        hovering = key;
+        markPlayer();
+      };
+      button.onpointerleave = button.onblur = () => {
+        hovering = '';
+        markPlayer();
+      };
+      button.onclick = () => {
+        tracked = tracked === key ? '' : key;
+        markPlayer();
+      };
+      button.setAttribute('aria-pressed', 'false');
+      rowByPlayer.set(key, { button, label, gifts, snow, freeze });
+      return button;
+    }
+    function stockDescription(p) {
+      return 'Снежки ' + p.ammo + ' из 2' + (p.packing ? ' · Лепка ' + p.packing + ' из 4' : '');
+    }
+    function showStock(node, p) {
+      if (!node.classList.contains('stock')) {
+        node.classList.add('stock');
+        node.replaceChildren(document.createElement('i'), document.createElement('i'), document.createElement('span'));
+      }
+      const [first, second, caption] = node.children;
+      [first, second].forEach((ball, i) => {
+        ball.className = i < p.ammo ? 'full' : i === p.ammo && p.packing ? 'packing' : '';
+        ball.style.setProperty('--done', p.packing * 25 + '%');
+      });
+      const text = p.remaining ? '→ ' + p.jump : p.packing ? p.packing + '/4' : p.ammo + '/2';
+      const verb = document.createElement('span');
+      verb.className = 'verb';
+      verb.textContent = p.packing ? 'Лепка ' : p.remaining ? 'Прыжок ' : '';
+      caption.replaceChildren(verb, text);
+    }
+    // Older Arena recordings predate the limit in frame metadata.
+    const turnLimit = (frame) => frame.turn_limit ?? 180;
+    function finalResult(f) {
+      const first = f.gift_target && f.teams.find((team) => team.gifts >= f.gift_target);
+      if (first) return { winner: first, reason: 'Победа по доставкам' };
+      if (f.tick !== turnLimit(f)) return null;
+      const [a, b] = f.teams;
+      const diff = f.scores[a.id] - f.scores[b.id];
+      return diff ? { winner: diff > 0 ? a : b, reason: 'Победа по очкам' } : { winner: null, reason: 'Ничья' };
+    }
+    function scoreboard(f, result = null) {
+      const signature = JSON.stringify(f.players.map((p) => [p.team_id, p.slot, p.role]));
+      if (signature !== cardSet) {
+        cardSet = signature;
+        rowByPlayer.clear();
+        cards.clear();
+        tracked = hovering = pointing = '';
+        $('#teams').replaceChildren(forecast);
+        for (const [id, team] of f.teams.map((t) => [t.id, t]).reverse()) {
+          const article = document.createElement('article');
+          article.style.setProperty('--tint', colors[id]);
+          const title = document.createElement('strong'),
+            score = document.createElement('b'),
+            line = document.createElement('small');
+          article.append(score, title, line);
+          const members = f.players.filter((p) => p.team_id === id);
+          for (const p of members) article.append(makeRow(p, colors[id]));
+          cards.set(id, { title, score, line });
+          $('#teams').append(article);
+        }
+      }
+      for (const [id, team] of f.teams.map((t) => [t.id, t]).reverse()) {
+        const { title, score, line } = cards.get(id);
+        const won = result?.winner?.id === id;
+        title.parentElement.classList.toggle('winner', won);
+        title.textContent = (won ? '★ ' : '') + team.name;
+        title.title = team.name;
+        score.textContent = f.scores[id];
+
+        if (team.pickups !== undefined) {
+          const progress = document.createElement('span');
+          progress.textContent = 'Доставки ' + team.gifts + (f.gift_target ? '/' + f.gift_target : ' × 10');
+          progress.classList.toggle('near-goal', team.gifts >= f.gift_target - 1);
+          line.replaceChildren('Подборы ' + team.pickups + ' · ', progress);
+          line.append(document.createElement('br'), 'Попадания ' + team.hits + ' · Разбито ' + team.broken + ' × 2');
+        } else {
+          line.textContent = 'Доставки ' + team.gifts + ' × 10 · Попадания ' + team.hits;
+          if (team.broken !== undefined) {
+            line.append(document.createElement('br'), 'Разбито подарков ' + team.broken + ' × 2');
+          }
+        }
+      }
+      for (const p of f.players) {
+        const { button, label, snow, gifts, freeze } = rowByPlayer.get(keyOf(p)),
+          team = f.teams[p.side];
+        label.textContent = playerName(p);
+        freeze.textContent = p.stun ? '❄ ' + p.stun : '';
+        button.classList.toggle('frozen', !!p.stun);
+        if (p.stun && p.role === 'gunner') freeze.classList.add('cannon');
+        else freeze.classList.remove('cannon');
+        button.title = identity(p);
+        if (p.stun)
+          button.title +=
+            (p.role === 'gunner' ? ' · Пушка замёрзла' : ' · Заморозка') +
+            ' · Осталось ходов — ' +
+            p.stun;
+
+        const carrying = p.role === 'elf' && p.side === f.carrier;
+        const guard = carrying && guardingWall(f, p.side, p.pos);
+        const buddy = carrying && !guard && guardingSnowman(f, p.side, p.pos);
+        snow.classList.toggle('shield-id', !!(guard || buddy));
+        snow.classList.toggle('escort-id', !!buddy);
+        if (carrying && f.gift_turns_left) button.title += ' · Ходов до таяния — ' + f.gift_turns_left;
+        if (guard) button.title += ' · Защищает блок №' + guard.id;
+        if (buddy) button.title += ' · Прикрывает снеговик ' + playerName(buddy);
+        gifts.textContent =
+          p.role === 'elf' && p.side === f.carrier
+            ? '✦ Подарок'
+            : f.safe_bases && (p.pos[1] === rows - 2 || p.pos[1] === 1) && p.role === 'elf' && !p.stun
+              ? 'На базе'
+              : '';
+        if (p.ammo !== undefined) {
+          showStock(snow, p);
+          button.title += ' · ' + stockDescription(p) + (p.remaining ? ' · Прыжок → ' + p.jump : '');
+        } else {
+          // Keep the original status on recordings made before the two-ball reserve.
+          snow.classList.remove('stock');
+          snow.textContent =
+            p.role === 'gunner'
+              ? p.remaining
+                ? 'Прыжок → ' + p.jump
+                : (p.loaded === false ? 'Нет снежка' : p.loaded ? '● Снежок' : 'Готов') +
+                  (p.reload && !p.stun ? ' · ' + p.reload : '')
+              : p.role === 'snowman'
+                ? team.snow + '/16 · Стен ' + team.walls.length
+                : guard ? 'Щит №' + guard.id : buddy ? 'Снеговик' : '';
+        }
+        button.setAttribute(
+          'aria-label',
+          [team.name, button.title, gifts.textContent, p.ammo === undefined ? snow.textContent : '']
+            .filter(Boolean)
+            .join(' · '),
+        );
+      }
+    }
+    function mark(target, color) {
+      if (!target) return;
+      local(target, () => {
+        for (const [width, stroke] of [
+          [6, ink],
+          [4, white],
+          [2.4, color],
+        ]) {
+          c.beginPath();
+          c.arc(0, 0, 17, 0, Math.PI * 2);
+          c.lineWidth = width;
+          c.strokeStyle = stroke;
+          c.stroke();
+        }
+      });
+    }
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const sky = $('#sky'),
+      weather = $('#weather');
+    function landscape() {
+      const w = innerWidth,
+        h = innerHeight,
+        ratio = Math.min(2, devicePixelRatio);
+      for (const canvas of [sky, weather]) {
+        canvas.width = w * ratio;
+        canvas.height = h * ratio;
+        canvas.getContext('2d').setTransform(ratio, 0, 0, ratio, 0, 0);
+      }
+      c = sky.getContext('2d');
+      const twilight = c.createLinearGradient(0, 0, 0, h);
+      [
+        [0, '#0c2245'],
+        [0.45, '#20628a'],
+        [0.69, '#84b9cc'],
+        [1, '#183756'],
+      ].forEach(([stop, color]) => twilight.addColorStop(stop, color));
+      c.fillStyle = twilight;
+      c.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 2) {
+        const k = x / h,
+          end = h * (0.22 + 0.1 * Math.sin(7 * k) + 0.035 * Math.cos(19 * k));
+        const ray = c.createLinearGradient(0, 0, 0, end);
+        ray.addColorStop(0, '#3fe8bd00');
+        ray.addColorStop(0.83, '#49f6c6');
+        ray.addColorStop(1, '#9bffea00');
+        c.globalAlpha = 0.22 + 0.055 * Math.sin(x * 0.45) + 0.06 * Math.sin(x * 0.081);
+        c.fillStyle = ray;
+        c.fillRect(x, 0, 2, end);
+      }
+      c.globalAlpha = 1;
+      for (let i = 1; i < 280; i++)
+        dot((i * 359.3) % w, (i * 133.7) % (h * 0.62), 0.45 + (i % 5) * 0.2, '#d7f0ff9a');
+      c.save();
+      c.shadowColor = '#fffbe7';
+      c.shadowBlur = h * 0.08;
+      dot(0.13 * w, 0.24 * h, 0.046 * h, '#fff6d8');
+      c.restore();
+      for (let layer = 0; layer < 3; layer++) {
+        const color = ['#416c94', '#274f78', '#163760'][layer];
+        for (let i = -1; i < (w / h) * 4 + 2; i++) {
+          const x = i * h * 0.26 + layer * h * 0.12,
+            y = h * (0.4 + layer * 0.106 + 0.092 * Math.cos(i * 13.9 + layer));
+          shape(
+            [
+              [x - h * 0.36, h],
+              [x - h * 0.18, y + h * 0.145],
+              [x - h * 0.085, y + h * 0.085],
+              [x, y],
+              [x + h * 0.32, h],
+            ],
+            color,
+          );
+          shape(
+            [
+              [x - h * 0.085, y + h * 0.085],
+              [x, y],
+              [x + h * 0.066, y + h * 0.083],
+              [x + 0.014 * h, y + 0.047 * h],
+              [x - 0.025 * h, y + 0.058 * h],
+              [x - 0.04 * h, y + 0.052 * h],
+            ],
+            '#b8def244',
+          );
+        }
+      }
+      for (let layer = 0; layer < 4; layer++) {
+        const size = h * (0.025 + layer * 0.013);
+        for (let x = 0, i = 0; x < w + size; x += size * 0.67, i++) {
+          const y =
+            h * (0.6 + 0.12 * layer + 0.075 * Math.cos((x / h) * 5 + layer) + 0.044 * Math.sin(i * 37));
+          const shade = ['#2a5870', '#153c5b', '#102f4f', '#0a203d'][layer];
+          rect(x - size, y, size * 2, h, 0, shade);
+          for (let j = 0; j < 4; j++) {
+            const r = size * (0.36 + j * 0.18),
+              b = y - size * (2.15 - 0.72 * j);
+            shape(
+              [
+                [x - r, b],
+                [x, b - 1.42 * size],
+                [x + r, b],
+              ],
+              shade,
+            );
+            shape(
+              [
+                [x - r * 0.74, b - 0.34 * size],
+                [x, b - 1.42 * size],
+                [x + r * 0.5, b - 0.68 * size],
+                [x, b - 0.92 * size],
+              ],
+              '#96bed93b',
+            );
+          }
+        }
+      }
+      c = ctx;
+    }
+    let lastWeather = 0,
+      driftX = 0,
+      driftY = 0,
+      shownWeather;
+    function showConditions(f, planning) {
+      // During manual practice the player needs the forecast for the choice
+      // ahead. The motion itself always uses the conditions of the actual turn.
+      const ahead = planning && f.nextTurnWeather && !slowUntil;
+      shownWeather = ahead ? f.nextTurnWeather : f.weather;
+      weatherPanel(shownWeather, f.players.some((p) => p.ammo !== undefined));
+      $('#turn').textContent = 'Ход ' + (f.tick + (ahead ? 1 : 0)) + ' / ' + turnLimit(f);
+    }
+    function effects(now) {
+      if (!reduced) requestAnimationFrame(effects);
+      if (!model || now - lastWeather < 32) return;
+      const elapsed = Math.min(0.1, (now - lastWeather) / 1000);
+      lastWeather = now;
+      const w = innerWidth,
+        h = innerHeight,
+        t = now / 1000;
+      c = weather.getContext('2d');
+      c.clearRect(0, 0, w, h);
+
+      const wth = shownWeather;
+      const flurry = wth?.kind === 'blizzard',
+        snow = wth?.kind === 'snowfall',
+        wind = wth?.wind;
+      const count = flurry ? 275 : snow ? 165 : wth?.kind === 'thaw' ? 24 : 88;
+      const speed = wind ? (wind === 'up' ? -1 : 1) * (wth.gust ? 140 : 46) : flurry ? 67 : snow ? 32 : 14;
+      driftY += elapsed * speed;
+      if (flurry) driftX += elapsed * 176;
+      for (let i = 1; i <= count; i++) {
+        const r = 0.7 + (i % 7) * 0.26;
+        const x = (i * 167.71 + 24 * Math.sin(t + i) + driftX + w) % w;
+        const y = (((i * 137.1 + r * driftY) % h) + h) % h;
+        if (wind || flurry)
+          shape(
+            [
+              [x, y],
+              [x + (flurry ? 10 : 1), y + Math.sign(speed) * r * (wth.gust ? 9 : 4)],
+            ],
+            '#ffffff75',
+            1.25,
+          );
+        else dot(x, y, r * (snow ? 1.37 : 1), '#ffffffa8');
+      }
+      c = ctx;
+    }
+    addEventListener('resize', landscape);
+    landscape();
+    if (!reduced) requestAnimationFrame(effects);
+    function ready() {
+      parent.postMessage(
+        { type: 'agp.renderer.ready', payload: { version: '1.0.0', overlayControls: true } },
+        '*',
+      );
+    }
+    function terrain(f) {
+      fitBoard(f);
+      const key = JSON.stringify([f.river, f.trees, f.safe_bases]);
+      if (signature === key) return;
+      signature = key;
+      c = ground.getContext('2d');
+      c.setTransform(3, 0, 0, 3, 0, 0);
+      const ice = c.createRadialGradient(width / 2, height / 2, 25, width / 2, height / 2, width * 0.7);
+      ['#fff5cf', '#edfaff', '#c4e3f2', '#8bbeec'].forEach((col, i) =>
+        ice.addColorStop([0, 0.24, 0.64, 1][i], col),
+      );
+      rect(0, 0, width, height, 0, ice);
+      for (let y = 0; y < rows; y++)
+        for (let x = 0; x < cols; x++) {
+          rect(x * 28 + 1, y * 28 + 1, 26, 26, 5, (x + y) % 2 ? '#ffffff30' : '#ffffff1d');
+          if ((x * 31 + y * 73) % 7 === 0) star(coord(x) + 5, coord(y) - 5, 1.9);
+        }
+      for (const i of [0, 1]) {
+        const y = i ? cell : height - 2 * cell,
+          rail = i ? 0 : height - cell,
+          color = colors[f.teams[i].id];
+        rect(0, y, width, 28, 8, color + 'dd');
+        rect(2, y + 2, width - 4, 24, 6, '#ffffffbd');
+        rect(0, rail, width, 28, 4, color + '45');
+        for (let x = 0; x < cols; x++) {
+          rect(x * 28 + 2, y + 3, 24, 22, 4, color + '36');
+          dot(coord(x), y + (i ? 26 : 2), 1.6, '#fff09a');
+          if (f.safe_bases && x % 4 === 0) {
+            local([x, i ? 1 : rows - 2], () => {
+              c.beginPath();
+              c.moveTo(-6, -5);
+              c.lineTo(0, -7);
+              c.lineTo(6, -5);
+              c.quadraticCurveTo(6, 5, 0, 8);
+              c.quadraticCurveTo(-6, 5, -6, -5);
+              c.fillStyle = '#ffffff88';
+              c.fill();
+            });
+          }
+          // A frosted rail keeps the cannon lane clear. Coordinates are in the tooltip.
+          rect(x * cell + 1.5, rail + 2, cell - 3, cell - 4, 5, '#ffffff20');
+        }
+      }
+      const river = f.channel || f.river.map((y, x) => [x, y]);
+      for (const [x, y] of river) {
+        const u = x * cell,
+          v = y * cell;
+        rect(u, v, 28, 28, 0, '#1c8bbb');
+        rect(u + 1, v + 1, 26, 26, 3, '#4fc4df');
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const a = u + 14 + dx * 13,
+            b = v + 14 + dy * 13;
+          if (!river.some(([i, j]) => i === x + dx && j === y + dy))
+            shape(
+              [
+                [a - dy * 12, b - dx * 12],
+                [a + dy * 12, b + dx * 12],
+              ],
+              white,
+              2,
+            );
+        }
+        local([x, y], () => {
+          for (let j = 0; j < 3; j++)
+            shape(
+              [
+                [-10 + 4 * j, j * 4 - 4],
+                [-3 + 4 * j, j * 4 - 4],
+              ],
+              '#ceffff93',
+              1,
+            );
+        });
+      }
+      for (const q of f.trees) local(q, () => pine(q[0] * 9 + q[1]), 0.95);
+      c = ctx;
+    }
+    function label(value, x, y, color, size = 10) {
+      c.font = '800 ' + size + 'px system-ui';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = color;
+      c.fillText(value, x, y);
+    }
+    const bounded = (t) => Math.max(0, Math.min(1, t));
+    // The sleigh takes two cells and the runner takes the third. Keep the
+    // shafts flexible at the two right angles in the middle of the river.
+    function art(d, fill, stroke, weight = 1) {
+      const path = new Path2D(d);
+      if (fill) {
+        c.fillStyle = fill;
+        c.fill(path);
+      }
+      if (stroke) {
+        c.lineCap = c.lineJoin = 'round';
+        c.lineWidth = weight;
+        c.strokeStyle = stroke;
+        c.stroke(path);
+      }
+    }
+    function runner(gait) {
+      const dark = '#512834',
+        fur = '#be592b',
+        cream = '#fff1c8';
+      dot(0, 12, 13, '#0b486475', 2.2);
+      c.translate(-1, 1.3 - Math.abs(gait) * 1.3);
+      // The legs extend alternately while the harness stays under tension.
+      for (const side of [-1, 1]) {
+        for (const end of [-1, 1]) {
+          const foot = end * (8 + gait * side * 3.5);
+          const height = 10 + end * side * 1.6;
+          const leg = [
+            [end * 5 - 2, 3],
+            [end * 6 - 2, 7 + side],
+            [foot - 2, height],
+          ];
+          shape(leg, dark, 3.1);
+          shape(leg, side < 0 ? '#874127' : '#e89242', 1.8);
+          dot(foot - 2, height, 1.95, dark, 1.3);
+        }
+        if (side < 0) {
+          art('M-10 2Q-17 -1 -14 -5L-9 -2', cream, dark, 1.1);
+          dot(-2, 1.5, 10, dark, 6.7);
+          dot(-2, 1.3, 9, fur, 5.6);
+          art('M-9 4Q0 12 6 3L6 -3Q2 3 -9 4', cream);
+          for (let k = 0; k < 3; k++) dot(-8 + k * 2.9, -1 + (k % 2), 0.9, cream);
+        }
+      }
+      art('M2 -1Q3 -10 8 -8L10 0Q10 7 3 6', fur, dark, 1);
+      for (const path of [
+        'M6 -8Q-1 -11 0 -18M2 -13L-4 -15L-5 -18M1 -15L4 -17',
+        'M10 -8L13 -15L12 -18M12 -14L16 -16L16 -18',
+      ]) {
+        art(path, null, dark, 2.4);
+        art(path, null, '#ffb366', 1);
+      }
+      art('M4 -7Q-4 -7 0 -11Q4 -11 6 -8', '#ffb46e', dark, 1.4);
+      dot(8, -5, 7, dark, 6.9);
+      dot(8, -5, 6.1, '#e78a3e', 6);
+      dot(11, -2.7, 5.8, cream, 3.8);
+      dot(8.7, -6.1, 1.7, dark, 2.1);
+      dot(9.1, -6.7, 0.6, white);
+      dot(15.2, -4, 2.65, dark);
+      dot(15.2, -4, 2.05, '#ff3355');
+      dot(15, -4.75, 0.65, white);
+      shape(
+        [
+          [3, -1],
+          [6, 1],
+          [10, 1],
+        ],
+        '#9c1231',
+        3.3,
+      );
+      shape(
+        [
+          [3, -1],
+          [6, 1],
+          [10, 1],
+        ],
+        '#fe3455',
+        1.95,
+      );
+      dot(7, 3.1, 1.9, '#ffdd4d');
+      dot(7.5, 2.5, 0.7, white);
+    }
+    function carriage(hasGift) {
+      const gold = '#ffc646',
+        outline = '#68233a';
+      dot(0, 11, 26, '#13456866', 3);
+      for (const x of [-14, 12]) {
+        shape(
+          [
+            [x - 1, 4],
+            [x + 2, 10],
+          ],
+          outline,
+          3.4,
+        );
+        shape(
+          [
+            [x - 1, 4],
+            [x + 2, 10],
+          ],
+          gold,
+          1.7,
+        );
+      }
+      const skate = 'M-24 8Q-21 11 -16 11H17Q26 10 25 4Q24 1 21 3';
+      art(skate, null, outline, 3.7);
+      art(skate, null, gold, 2.4);
+      art('M-20 10.5H16Q23 10 24 6', null, '#fff6b8', 1);
+      // Velvet sack with a drawstring, holly and a rolled blanket.
+      art('M-19 0Q-22 -8 -12 -10L-15 -14L-7 -14L-9 -10Q0 -7 -1 0Z', '#ae1743', outline, 1.3);
+      dot(-12, -4, 6.4, '#f0384c', 5.2);
+      shape(
+        [
+          [-14, -10],
+          [-8, -10],
+        ],
+        gold,
+        1.8,
+      );
+      rect(-3, -8, 14, 9, 4, '#09434c');
+      rect(-2, -7, 12, 7, 3, '#049573');
+      for (const x of [1, 6]) rect(x, -7, 1.7, 7, 0.6, gold);
+      const body = 'M-24 -8Q-15 -6 -11 -3H10Q15 -4 17 -9Q24 -10 23 -4L18 4Q16 7 10 7H-14Q-20 7 -21 1Z';
+      art(body, '#a3113c', outline, 1.65);
+      art('M-21 -6Q0 3 21 -6L17 2Q15 4 9 4H-13Q-18 4 -21 -6', '#ed2745');
+      art('M-24 -8Q-10 -2 0 -3Q14 -2 18 -8Q22 -11 22 -6', null, gold, 2.3);
+      art('M-19 3Q-14 8 12 6Q16 5 18 2', null, gold, 1.45);
+      art('M-24 -8L-26 -11H-22L-21 -8', '#fff5b6', outline, 1);
+      star(0, 1.3, 4);
+      for (const x of [-11, 11]) star(x, 1, 2.35);
+      if (hasGift) {
+        c.translate(1, -9);
+        parcel(2);
+      }
+    }
+    function sleigh(f, old, u, direction) {
+      const from = old?.sleigh || f.sleigh;
+      const previousDirection = old?.direction || direction;
+      const flip = previousDirection !== direction;
+      const points = f.sleigh.map((v, j) => between(from[j], v, u));
+      const [rear, front, deer] = direction < 0 ? points.reverse() : points;
+      const running = old && (old.sleigh[1].join() !== f.sleigh[1].join() || flip);
+      const gait = running ? Math.sin(Math.PI * 2 * u) : 0;
+      const mid = between(rear, front, 0.5);
+      const sprite = (pos, a, b, fn, scale = 1) => {
+        const angle = Math.atan2((b[1] - a[1]) * direction, Math.abs(b[0] - a[0]));
+        local(
+          pos,
+          () => {
+            c.rotate(angle);
+            c.scale(direction, 1);
+            fn();
+          },
+          scale,
+        );
+      };
+      // A turning team swings around the midpoint at the end of the run.
+      if (flip && u < 1) {
+        const d = direction * 2;
+        deer[0] -= d * (1 - u);
+        mid[0] += d * 0.5 * (1 - u);
+        deer[1] -= 0.37 * Math.sin(Math.PI * u);
+        mid[1] += 0.25 * Math.sin(Math.PI * u);
+      }
+      const link = [mid, front, deer].map((q) => q.map(coord));
+      shape(link, '#672535', 2.8);
+      shape(link, '#ffc946', 1.3);
+      sprite(mid, rear, front, () => carriage(!f.gift_target && f.carrier === null && !f.drop && !f.ice), 0.96);
+      sprite(deer, front, deer, () => runner(gait), 0.79);
+    }
+
+    function sparkle(pos, u, col) {
+      local(pos, () => {
+        c.globalAlpha = 1 - u;
+        const radius = 7 + 22 * u;
+        c.beginPath();
+        c.arc(0, 0, radius, 0, Math.PI * 2);
+        c.lineWidth = 3 * (1 - u) + 0.5;
+        c.strokeStyle = white;
+        c.stroke();
+        for (let n = 0; n < 21; n++) {
+          const a = 2.4 * n,
+            r = (12 + (n % 6) * 5) * Math.sqrt(u);
+          const x = r * Math.cos(a),
+            y = r * Math.sin(a) + u * u * 12;
+          if (n % 4 === 0) star(x, y, 4.3);
+          else dot(x, y, 3.8 - u * 2, n % 2 ? white : col);
+        }
+      });
+    }
+    function parcelFlight(origin, dest, u) {
+      const span = Math.abs(origin[0] - dest[0]);
+      const rise = 0.8 + Math.max(0, span - 2) * 0.11;
+      function position(t) {
+        const [x, y] = between(origin, dest, t);
+        return [x, y - rise * 4 * t * (1 - t)];
+      }
+      // The next short approach may be on the other side of the bend.
+      // Keep the trail on the same arc, with no particles on a paused frame.
+      if (span > 3 && u > 0 && u < 1) {
+        const points = [position(u)];
+        for (let n = 1; n <= 14; n++) {
+          const t = u - n * 0.019;
+          if (t <= 0) break;
+          points.push(position(t));
+        }
+        c.save();
+        c.lineCap = 'round';
+        for (let n = 1; n < points.length; n++) {
+          const weight = 1 - n / 15;
+          const [a, b] = points[n - 1].map(coord);
+          const [x, y] = points[n].map(coord);
+          c.globalAlpha = weight * Math.min(1, (1 - u) * 8);
+          c.beginPath();
+          c.moveTo(a, b);
+          c.lineTo(x, y);
+          c.lineWidth = 9 * weight;
+          c.strokeStyle = '#ee8719';
+          c.stroke();
+          c.lineWidth = 5 * weight;
+          c.strokeStyle = '#fff5ad';
+          c.stroke();
+          if (n % 3 === 0) star(x, y + (n % 2 ? -7 : 7), 3 + 3 * weight);
+        }
+        c.restore();
+      }
+      return position(u);
+    }
+    function bankY(f, side, x) {
+      return f.banks ? f.banks[side][x] : f.river[x] + (side ? -1 : 1);
+    }
+    function wallPos(f, side, w) {
+      return [w.x, w.y ?? bankY(f, side, w.x)];
+    }
+    function coverCell(f, side, x, y) {
+      if (x < 0 || x >= f.width || y <= 1 || y >= f.height - 2) return false;
+      const bank = bankY(f, side, x);
+      return (side ? y <= bank : y >= bank) && !f.trees.some(([u, v]) => u === x && v === y);
+    }
+    function guardingWall(f, side, [x, y]) {
+      if (!f.cover_radius || !coverCell(f, side, x, y)) return null;
+      let first = null;
+      for (const w of f.teams[side].walls) {
+        const distance = Math.max(Math.abs(x - w.x), Math.abs(y - w.y));
+        if (distance <= f.cover_radius && (!first || w.id < first.id)) first = w;
+      }
+      return first;
+    }
+    // The feature flag belongs to the recording. Earlier matches only had walls.
+    function guardingSnowman(f, side, [x, y]) {
+      if (!f.snowman_cover || !coverCell(f, side, x, y)) return null;
+      const buddy = f.players[3 * side + 2];
+      const [u, v] = buddy.pos;
+      if (buddy.stun || v === 1 || v === f.height - 2) return null;
+      return Math.abs(x - u) + Math.abs(y - v) === 1 ? buddy : null;
+    }
+    const intercepted = (e) => e.impact === 'hit' && !!e.protected;
+    const shattered = (e) => e.hp_before === 1 || model.weather?.kind === 'thaw';
+    const coverResult = (e) => intercepted(e)
+      ? 'Снеговик принял удар'
+      : 'Блок №' + e.wall_id + (shattered(e) ? ' разбит' : ' · 1/2');
+    // The host allocates one interval for the entire volley. The close-ups
+    // are consecutive, while the actual moves and return flights happen once.
+    const impactAt = 0.49;
+    const wide = { scale: 1, x: 0, y: 0 };
+    let camera = wide,
+      shots = [],
+      movementEnd = 0.8,
+      returnAt = 0.58,
+      pickup = null,
+      expiry = null,
+      delivery = null,
+      deliveryStart = 1,
+      shownScore = '';
+    const smooth = (t) => {
+      const x = bounded(t);
+      return x * x * (3 - 2 * x);
+    };
+    const lerp = (a, b, u) => a + (b - a) * u;
+    const shotDuration = (e) => (e.protected ? 1500 : e.impact === 'hit' ? 1200 : 680);
+    const shotEvents = (f) => f.effects.filter((e) => e.kind === 'shot');
+    function prepareShots(f) {
+      const events = shotEvents(f);
+      const total = events.reduce((ms, e) => ms + shotDuration(e), 0);
+      pickup = f.effects.find((e) => e.kind === 'pickup');
+      delivery = f.effects.find((e) => e.kind === 'deliver');
+      expiry = f.effects.find((e) => e.kind === 'expire');
+      const mainTime = Math.max(220, total);
+      deliveryStart = delivery ? mainTime / (mainTime + deliveryDuration) : 1;
+      let offset = 0;
+      shots = events.map((e, index) => {
+        const begin = offset / total;
+        offset += shotDuration(e);
+        const endAt = offset / total;
+        const shooter = f.players.find(
+          (p) => p.side === e.side && (e.slot ? p.slot === e.slot : p.role === 'gunner'),
+        );
+        const target =
+          e.impact === 'hit' &&
+          f.players.find(
+            (p) => p.side !== e.side && (e.target_slot ? p.slot === e.target_slot : p.role === e.role),
+          );
+        const saved = e.protected && f.players.find((p) => p.side !== e.side && p.role === 'elf');
+        return { ...e, index, shooter, target, saved, begin, endAt, land: lerp(begin, endAt, impactAt) };
+      });
+      movementEnd = shots.length ? shots[0].endAt * 0.18 : pickup?.points ? 0.42 : 0.8;
+      returnAt = shots.length ? lerp(shots.at(-1).begin, 1, 0.63) : 0.58;
+      shownScore = '';
+    }
+    function currentShot(t) {
+      if (!duration || t >= 1) return null;
+      const shot = shots.find((e) => e.endAt > t);
+      if (!shot) return null;
+      const u = bounded((t - shot.begin) / (shot.endAt - shot.begin));
+      const flightTime = bounded((u - 0.17) / (impactAt - 0.17));
+      return {
+        shot,
+        u,
+        flightTime,
+        blast: bounded((u - impactAt) / (1 - impactAt)),
+        detailed: duration * (shot.endAt - shot.begin) >= 160 && !reduced,
+      };
+    }
+    const deliveryDuration = 1150;
+    function baseParcels(f, arrival) {
+      for (const [side, team] of f.teams.entries()) {
+        // Earlier recordings allowed several deliveries to the same cell.
+        if (!team.delivered) continue;
+        const y = side ? 1 : rows - 2;
+        for (const x of team.delivered) {
+          if (delivery?.side === side && delivery.end[0] === x && arrival < 0.21) continue;
+          local([x, y], () => {
+            rect(-12, -11, 24, 22, 5, '#183e62');
+            rect(-11, -10, 22, 20, 4, '#ffe4a0');
+            c.translate(-1, 0.5);
+            c.scale(0.82, 0.82);
+            parcel(1);
+          });
+        }
+        if (f.carrier === side) {
+          const x = f.players.find((p) => p.side === side && p.role === 'elf').pos[0];
+          const filled = team.delivered.includes(x);
+          local([x, y], () => {
+            c.strokeStyle = filled ? '#bb293a' : '#00835d';
+            c.lineWidth = 2;
+            c.beginPath();
+            c.roundRect(-12, -11.5, 24, 23, 5);
+            c.stroke();
+            if (!filled) {
+              const dy = side ? -1 : 1;
+              shape(
+                [
+                  [-5, -2 * dy],
+                  [0, 3 * dy],
+                  [5, -2 * dy],
+                ],
+                '#00835d',
+                2.7,
+              );
+            }
+          });
+        }
+      }
+    }
+    function baseChecks(f, arrival) {
+      // The check remains visible when an empty-handed hero crosses a used slot.
+      for (const [side, team] of f.teams.entries()) {
+        for (const x of team.delivered || []) {
+          const fresh = delivery?.side === side && delivery.end[0] === x;
+          if (fresh && arrival < 0.21) continue;
+          local([x, side ? 1 : rows - 2], () => {
+            c.translate(8, 6);
+            const size = fresh ? 1 + 0.5 * Math.sin(smooth((arrival - 0.21) / 0.25) * Math.PI) : 1;
+            c.scale(size, size);
+            dot(0, 0, 5.2, white);
+            dot(0, 0, 4.4, '#007056');
+            shape(
+              [
+                [-2.2, 0],
+                [-0.5, 1.8],
+                [2.4, -1.6],
+              ],
+              white,
+              1.5,
+            );
+          });
+        }
+      }
+    }
+    function deliveryCamera(e, u) {
+      const k = smooth(u / 0.26) * (1 - smooth((u - 0.69) / 0.31));
+      const scale = 1 + 0.23 * k;
+      return { scale, x: (1 - scale) * coord(e.end[0]), y: (1 - scale) * (e.side ? 0 : height) };
+    }
+    function victoryWave(e, u) {
+      const [x, y] = e.end.map(coord);
+      const edge = Math.max(x, width - x);
+      c.save();
+      const wave = bounded(u / 0.82);
+      const radius = edge * (1 - (1 - wave) ** 2);
+      for (let j = 0; j < cols; j++) {
+        const d = Math.abs(coord(j) - x);
+        const intensity = bounded(1 - Math.abs(d - radius) / 74);
+        c.globalAlpha = (intensity * 0.8 + (d <= radius ? 0.32 : 0)) * (1 - smooth((u - 0.65) / 0.35));
+        rect(j * cell + 1, y - 12, cell - 2, 24, 5, '#ffc037');
+        rect(j * cell + 4, y - 9, cell - 8, 18, 3, '#fff5a4');
+        if (d > 12 && intensity > 0) star(coord(j), y, 6 * intensity);
+      }
+      c.globalAlpha = Math.sin(Math.PI * u);
+      const light = c.createRadialGradient(x, y, 6, x, y, 69);
+      light.addColorStop(0, '#fffa87');
+      light.addColorStop(1, '#ffcb2900');
+      dot(x, y, 69, light);
+      c.restore();
+    }
+    function celebrate(e, u) {
+      const team = model.teams[e.side];
+      const courier = model.players.find((p) => p.side === e.side && p.role === 'elf');
+      const [x, y] = e.end.map(coord);
+      const sign = e.side ? 1 : -1;
+      const tint = colors[team.id];
+      const fade = 1 - smooth((u - 0.76) / 0.24);
+      c.save();
+      // The parcel lifts out of the player's hands. The two sprays use
+      // independent ballistic paths in the space facing the river.
+      const rise = bounded(u / 0.49);
+      const launch = 1 - (1 - rise) ** 2;
+      const ox = x + (x < width / 2 ? 1 : -1) * 10 * launch;
+      const oy = y + sign * (10 + 48 * launch);
+      if (rise < 1) {
+        c.save();
+        c.translate(ox, oy);
+        c.rotate(Math.sin(rise * Math.PI * 2) * 0.2);
+        const scale = (0.8 + 1.05 * launch) * (1 - smooth((rise - 0.84) / 0.16));
+        c.scale(scale, scale);
+        c.shadowBlur = 18;
+        c.shadowColor = '#ffc236';
+        parcel(2);
+        c.restore();
+      }
+      for (let k = 0; k < 3; k++) {
+        const v = bounded((u - [0.09, 0.22, 0.38][k]) / [0.73, 0.67, 0.59][k]);
+        if (v <= 0 || v >= 1) continue;
+        const ax = k === 2 ? ox : x,
+          ay = k === 2 ? oy : y;
+        c.globalAlpha = fade * (1 - smooth((v - 0.62) / 0.38));
+        for (let i = 0; i < 20; i++) {
+          const a = k === 2 ? (i * 2 * Math.PI) / 20 : (k ? 1 : -1) * (0.12 + (((i * 23) % 20) / 20) * 1.25);
+          const power = (k === 2 ? 30 : 64) + ((i * 37) % 52);
+          const px = ax + Math.sin(a) * power * v;
+          const py = ay + sign * (Math.cos(a) * power * v - 38 * v * v);
+          const col = ['#ffba21', '#fff7a7', tint, '#ffffff', '#ff7748'][i % 5];
+          c.save();
+          c.translate(px, py);
+          c.rotate(i * 0.68 + v * 5);
+          if (i % 4 === 0) star(0, 0, 3.8);
+          else rect(-1.6, -3.3, 3.2, 6.6, 1, col);
+          c.restore();
+        }
+      }
+      c.restore();
+      // Leave both the scoring cell and the next parcel's arc visible.
+      c.save();
+      c.setTransform(3, 0, 0, 3, 0, 0);
+      const pop = smooth((u - 0.07) / 0.2);
+      c.globalAlpha = pop * fade;
+      const xx = Math.min(width - 157, Math.max(157, x * camera.scale + camera.x));
+      c.translate(xx, e.side ? 124 : height - 124);
+      const size = 0.82 + pop * 0.18 + 0.052 * Math.sin(Math.PI * bounded((u - 0.17) / 0.23));
+      c.scale(size, size);
+      c.shadowColor = '#142a4f66';
+      c.shadowBlur = 18;
+      c.shadowOffsetY = 5;
+      rect(-143, -32, 286, 64, 16, '#ffde71');
+      c.shadowColor = 'transparent';
+      rect(-141, -30, 282, 60, 14, '#102d50');
+      rect(-136, -25, 45, 50, 11, tint);
+      c.save();
+      c.translate(-113, -1);
+      c.scale(1.43, 1.43);
+      parcel(2);
+      c.restore();
+      label(team.gifts === model.gift_target ? 'Победный подарок!' : 'Подарок на базе!', -9, -10, '#fff6ca', 16);
+      c.font = '700 12px system-ui';
+      c.fillStyle = '#ddf2ff';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(playerName(courier) + ' · ' + team.name, -9, 12, 149);
+      rect(72, -25, 63, 50, 11, '#ffdb68');
+      label('+10', 103.5, 0, '#352613', 25);
+      c.restore();
+    }
+    function shotCamera(active) {
+      if (!active?.detailed) return wide;
+      const { shot, u } = active;
+      if (shot.impact === 'miss') return wide;
+      const hit = shot.impact === 'hit';
+      const approach = smooth(u / 0.18);
+      const focus = smooth((u - 0.26) / 0.34);
+      const release = 1 - smooth((u - 0.74) / 0.26);
+      const span = Math.abs(shot.start[1] - shot.end[1]);
+      const framing = Math.max(1, Math.min(1.36, rows / (span + 1)));
+      const scale = 1 + (lerp(framing, hit || shot.saved ? 1.79 : 1.32, focus) - 1) * approach * release;
+      const anchor = shot.saved ? between(shot.protected, shot.end, 0.5) : shot.end;
+      const [x, y] = between(shot.start, anchor, 0.5 + 0.41 * focus).map(coord);
+      const center = (v, limit) => Math.max(limit * (1 - scale), Math.min(0, limit / 2 - v * scale));
+      return { scale, x: center(x, width), y: center(y, height) };
+    }
+
+    // Labels are in screen space. A long cross-river shot may move the
+    // thrower off camera, so pin that name to the corresponding edge.
+    function shotOverlay(active) {
+      if (!active?.detailed) return;
+      const { shot, u, blast } = active;
+      const hit = shot.impact === 'hit';
+      const landed = u >= impactAt;
+      const accent = hit ? '#ffdc69' : shot.saved ? '#7affda' : '#bef7ff';
+      const { scale, x, y } = camera;
+      const screen = ([i, j]) => [coord(i) * scale + x, coord(j) * scale + y];
+      const [px, py] = screen(shot.start),
+        [ax, ay] = screen(shot.end);
+      const size = cell * scale;
+      const occupied = [];
+      function reserve(x, y, w, h) {
+        occupied.push({ x, y, w, h });
+      }
+      reserve(px, py, size, size);
+      reserve(ax, ay, size * 1.1, size * 1.1);
+      if (shot.saved) reserve(...screen(shot.protected), size * 1.25, size * 1.25);
+      for (let j = 1; j < 24; j++) reserve(...screen(flight(shot, j / 24).pos), 12, 12);
+      function place(x, y, w, h, sign, result = false) {
+        const clamp = (v, n, limit) => Math.max(n / 2 + 6, Math.min(limit - n / 2 - 6, v));
+        const dx = (w + size) / 2 + 9,
+          dy = (h + size) / 2 + 10;
+        let best;
+        const order = y < height / 2 ? 1 : -1;
+        const candidates = result
+          ? [
+              [0, order * (dy + 12)],
+              [0, -order * (dy + 12)],
+              [dx * sign, 0],
+              [-dx * sign, 0],
+            ]
+          : [
+              [dx * sign, 0],
+              [-dx * sign, 0],
+              [0, dy],
+              [0, -dy],
+            ];
+        for (const dir of [1, -1])
+          for (const v of [1, -1]) candidates.push([dir * dx, dy * v], [dir * (dx - 14), dy * v * 1.6]);
+        for (const [j, [ox, oy]] of candidates.entries()) {
+          const a = clamp(x + ox, w, width),
+            b = clamp(y + oy, h, height);
+          const overlap = occupied.filter(
+            (q) => Math.abs(a - q.x) < (q.w + w) / 2 + 5 && Math.abs(b - q.y) < (q.h + h) / 2 + 5,
+          ).length;
+          const cost = overlap * width + j * 4 + Math.hypot(a - x, b - y) * 0.08;
+          if (!best || best.cost > cost) best = { x: a, y: b, cost };
+        }
+        reserve(best.x, best.y, w, h);
+        return best;
+      }
+      function tag(hero, px, py, sign) {
+        if (!hero) return;
+        c.save();
+        const color = colors[hero.team_id];
+        c.font = '750 15px system-ui';
+        const raw = playerName(hero);
+        const chars = Array.from(raw).slice(0, 30);
+        while (chars.length > 1 && c.measureText(chars.join('')).width > 143) chars.pop();
+        let name = chars.join('') + (chars.length < Array.from(raw).length ? '…' : '');
+        const clipped = py < 0 || py > height;
+        if (clipped) name = (py < 0 ? '↑ ' : '↓ ') + name;
+        const w = Math.ceil(c.measureText(name).width) + 22;
+        const h = 26;
+        const pos = place(px, py, w, h, sign);
+        if (!clipped) {
+          const d = Math.hypot(px - pos.x, py - pos.y);
+          const link = [
+            [pos.x, pos.y],
+            [px + ((pos.x - px) * size * 0.48) / d, py + ((pos.y - py) * size * 0.48) / d],
+          ];
+          shape(link, '#071e3a', 5);
+          shape(link, color, 2.7);
+        }
+        rect(pos.x - w / 2, pos.y - h / 2, w, h, 9, color);
+        rect(pos.x - w / 2 + 2, pos.y - h / 2 + 2, w - 4, h - 4, 7, '#0c203f');
+        label(name, pos.x, pos.y + 0.4, white, 15);
+        c.restore();
+      }
+      c.save();
+      c.setTransform(3, 0, 0, 3, 0, 0);
+      c.globalAlpha = bounded(Math.min(u / 0.14, (1 - u) / 0.14));
+      const shade = c.createRadialGradient(ax, ay, 0, ax, ay, Math.max(width, height) * 0.9);
+      shade.addColorStop(0.24, '#0c345100');
+      shade.addColorStop(1, '#0216348c');
+      c.fillStyle = shade;
+      c.fillRect(0, 0, width, height);
+      const r = size * (landed ? 0.62 + blast * 0.5 : 0.94 - 0.48 * u);
+      c.save();
+      c.translate(ax, ay);
+      for (let i = 0; i < 4; i++) {
+        c.rotate(Math.PI / 2);
+        const corner = [
+          [-r, -r * 0.6],
+          [-r, -r],
+          [-r * 0.6, -r],
+        ];
+        shape(corner, '#0a2853a8', 4.5);
+        shape(corner, landed ? accent : white, 2.5);
+        if (landed && hit) star(r * 1.13, 0, 5 * (1 - blast));
+      }
+      c.restore();
+      const direction = px < width / 2 ? 1 : -1;
+      tag(shot.shooter, px, py, direction);
+      if (landed && shot.target) tag(shot.target, ax, ay, -direction);
+      if (shot.saved && u > 0.32) tag(shot.saved, ...screen(shot.protected), -direction);
+      if (landed) {
+        const titles = {
+          hit: shot.saved ? 'Снеговик спас эльфа · +1 Гринчу' : 'Попадание! +1',
+          wall: shot.saved ? 'Эльф спасён · ' + coverResult(shot) : shattered(shot) ? 'Блок разбит' : 'Укрытие',
+          tree: 'Ёлка',
+          gift: shot.points ? 'Подарок разбит! +' + shot.points : 'Подарок разбит',
+          miss: 'Промах',
+        };
+        const title = titles[shot.impact] || 'Промах';
+        const num = shots.length > 1 ? shot.index + 1 + '/' + shots.length : '';
+        const extra = num ? 36 : 0;
+        c.font = '800 16px system-ui';
+        const w = Math.ceil(c.measureText(title).width) + 22 + extra;
+        const pos = place(ax, ay, w, 32, -direction, true);
+        const pop = 1 + 0.07 * Math.sin(blast * Math.PI) * (1 - blast);
+        c.translate(pos.x, pos.y);
+        c.scale(pop, pop);
+        rect(-w / 2, -16, w, 32, 11, accent);
+        rect(-w / 2 + 2, -14, w - 4, 28, 9, '#0d2b4d');
+        if (num) {
+          rect(-w / 2 + 5, -11, 32, 22, 6, colors[shot.shooter.team_id]);
+          label(num, -w / 2 + 21, 0, white, 13);
+        }
+        label(title, extra / 2, 0.5, accent, 16);
+      }
+      c.restore();
+    }
+
+    function showGiftTime(f) {
+      const meter = $('#melt');
+      const left = f.gift_turns_left;
+      const limit = f.gift_turn_limit;
+      // Old replays have no delivery deadline.
+      meter.hidden = !(left > 0 && limit > 0 && f.carrier != null);
+      if (meter.hidden) return;
+      const track = $('#ice-track');
+      if (track.childElementCount !== limit)
+        track.replaceChildren(...Array.from({ length: limit }, () => document.createElement('i')));
+      for (let i = 0; i < limit; i++) track.children[i].classList.toggle('spent', i >= left);
+      const text = left + (left === 1 ? ' ход' : left < 5 ? ' хода' : ' ходов');
+      $('#melt-count').textContent = text;
+      meter.title = 'До таяния подарка — ' + text;
+      meter.classList.toggle('urgent', left <= 5);
+      meter.setAttribute('aria-valuemax', limit);
+      meter.setAttribute('aria-valuenow', left);
+      meter.setAttribute('aria-valuetext', text);
+    }
+
+    function reveal(t, active, arrival) {
+      const reached = shots.filter((s) => t >= s.land).length;
+      const done = t >= returnAt;
+      const collecting = pickup?.points && t < movementEnd;
+      const unscored = delivery && arrival < 0.21;
+      const announced = delivery && arrival >= 0.21 && arrival < 0.94;
+      const stamp = [reached, done, active?.shot.index, !!collecting, !!unscored, !!announced].join('-');
+      if (shownScore === stamp) return;
+      shownScore = stamp;
+      const f = model;
+      const staged = (((shots.length || expiry) && !done) || collecting || unscored) && prev;
+      const result = staged ? null : finalResult(f);
+      if (staged) {
+        const pending = shots.slice(reached).filter((s) => s.target || s.points);
+        const scores = { ...f.scores };
+        const teams = f.teams.map((team, i) => {
+          if (collecting && pickup.side === i) {
+            scores[team.id] -= pickup.points;
+            team = { ...team, pickups: team.pickups - 1 };
+          }
+          if (unscored && delivery.side === i) {
+            scores[team.id] -= 10;
+            team = { ...team, gifts: team.gifts - 1 };
+          }
+          if (f.cover_radius) team = { ...team, walls: visibleWalls(f, prev, i, t) };
+          const shot = pending.find((s) => s.side === i);
+          if (!shot) return team;
+          scores[team.id] -= shot.points ?? 1;
+          return shot.impact === 'gift'
+            ? { ...team, broken: team.broken - 1 }
+            : { ...team, hits: team.hits - 1 };
+        });
+        const players = f.players.map((p, j) => {
+          const hit = pending.find((s) => s.target === p);
+          return hit ? { ...prev.players[j], pos: hit.end } : p;
+        });
+        scoreboard({
+          ...f,
+          teams,
+          players,
+          scores,
+          gift_turns_left: prev.gift_turns_left,
+          carrier: collecting || unscored || expiry || (!pickup && pending.some((s) => s.target?.role === 'elf'))
+            ? prev.carrier : f.carrier,
+        });
+      } else scoreboard(f, result);
+      const notice = staged ? prev : f;
+      showGiftTime(result ? {} : notice);
+      $('#event').textContent = notice.drop
+        ? 'Подарок на снегу'
+        : notice.carrier === null
+          ? notice.ice
+            ? '🎁 На льду · столбец ' + notice.ice[0]
+            : 'Подарок на санях'
+          : '🎁  «' + notice.teams[notice.carrier].name + '»';
+      if (announced) $('#event').textContent = '🎁 ' + f.teams[delivery.side].name + ' · +10';
+      if (pickup?.points && !collecting) {
+        $('#event').textContent = '🎁 Подбор +' + pickup.points + ' · ' + playerName(f.players[3 * pickup.side]);
+      }
+      // A repair between two consecutive throws can leave both final frames
+      // at 1/2. Show the restored point before the second impact.
+      const repairing = shots.find((s) => s.saved && s.hp_before === 2 && t < s.land &&
+        prev?.tick === f.tick - 1 &&
+        prev.teams[s.saved.side].walls.some((w) => w.id === s.wall_id && w.hp === 1));
+      if (repairing) $('#event').textContent = 'Ремонт блока №' + repairing.wall_id + ' · 2/2';
+      const saved = shots.find((s) => s.saved && t >= s.land);
+      if (saved) {
+        const note = document.createElement('span');
+        note.className = 'saved';
+        note.textContent = 'Эльф спасён · ';
+        $('#event').replaceChildren(note, coverResult(saved));
+      }
+      if (!staged && expiry)
+        $('#event').textContent = 'Подарок растаял' + (f.ice ? ' · новый в столбце ' + f.ice[0] : '');
+      if (result && f.gift_target) {
+        const { winner, reason } = result;
+        const reachedGoal = winner?.gifts === f.gift_target;
+        forecast.dataset.kind = 'finish';
+        forecast.dataset.soon = 'no';
+        $('#symbol').textContent = winner ? '★' : '=';
+        $('#conditions').textContent = winner ? winner.name : reason;
+        $('#remaining').textContent = reachedGoal ? f.gift_target + '/' + f.gift_target : '';
+        $('#notice').textContent = winner ? reason : 'Очков поровну';
+        $('#event').textContent = reachedGoal
+          ? '🎁 ' + f.gift_target + ' доставок · ' + winner.name
+          : reason + (winner ? ' · ' + winner.name : '');
+      }
+      for (const p of f.players) {
+        const button = rowByPlayer.get(keyOf(p)).button;
+        const scoringSide = announced ? delivery.side : pickup?.points && !collecting ? pickup.side : null;
+        button.classList.toggle('scoring', scoringSide === p.side && p.role === 'elf');
+        button.classList.toggle('firing', !!staged && active?.shot.shooter === p && t < active.shot.land);
+        button.classList.toggle('struck', !!active && active.shot.target === p && t >= active.shot.land);
+        const protectedTeam = !!saved && saved.side !== p.side && p.role !== 'gunner';
+        button.classList.toggle('guarding', protectedTeam && !intercepted(saved));
+        button.classList.toggle('escorted', protectedTeam && intercepted(saved));
+      }
+    }
+
+    // Both the card and the field keep the block intact until the impact.
+    // After a redirect the shot column and the block column can differ.
+    function visibleWalls(f, old, side, t) {
+      const walls = f.teams[side].walls;
+      const shot = shots.find((e) => e.impact === 'wall' && e.side !== side && t < e.land);
+      if (!shot) return walls;
+      const stays = (w) => wallPos(f, side, w).join() === shot.end.join();
+      if (walls.some(stays)) {
+        return walls.map((w) => stays(w) ? { ...w, hp: shot.hp_before ?? w.hp + 1 } : w);
+      }
+      const id = shot.wall_id ?? old?.teams[side].walls.find((v) => !walls.some((w) => w.id === v.id))?.id;
+      if (!id) return walls;
+      return [...walls, { id, x: shot.end[0], y: shot.end[1], hp: shot.hp_before ?? 1 }];
+    }
+    function coverTiles(f, side, wall, pos, strong) {
+      const radius = f.cover_radius;
+      for (let dx = -radius; dx <= radius; dx++) {
+        for (let dy = -radius; dy <= radius; dy++) {
+          if ((!dx && !dy) || !coverCell(f, side, wall.x + dx, wall.y + dy)) continue;
+          local([pos[0] + dx, pos[1] + dy], () => {
+            rect(-13, -13, 26, 26, 4, strong ? '#11ddac4d' : '#1acda52b');
+            c.strokeStyle = strong ? '#047964b0' : '#04817370';
+            c.lineWidth = strong ? 1.3 : 1;
+            c.stroke();
+          });
+        }
+      }
+    }
+    function escortTiles(f, old, side, move, t) {
+      const index = 3 * side + 2;
+      const buddy = f.players[index];
+      const hit = shots.find((s) => s.target === buddy);
+      if (hit ? t >= hit.land : buddy.stun) return;
+      const cell = hit ? hit.end : buddy.pos;
+      if (cell[1] === 1 || cell[1] === f.height - 2) return;
+      const [x, y] = between(old?.players[index].pos ?? cell, cell, move);
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const u = cell[0] + dx, v = cell[1] + dy;
+        if (!coverCell(f, side, u, v)) continue;
+        if (f.teams[side].walls.some((w) => w.x === u && w.y === v)) continue;
+        local([x + dx, y + dy], () => {
+          rect(-11.5, -11.5, 23, 23, 4, '#ffc03855');
+          c.strokeStyle = '#b86b00';
+          c.lineWidth = 1.2;
+          c.setLineDash([3.5, 1.6]);
+          c.stroke();
+        });
+      }
+      local([x, y], () => {
+        c.beginPath();
+        c.arc(0, 0, 13.3, 0, Math.PI * 2);
+        c.strokeStyle = '#bc6800';
+        c.lineWidth = 2.4;
+        c.stroke();
+        c.strokeStyle = '#ffde75';
+        c.lineWidth = 1.2;
+        c.stroke();
+      });
+    }
+    function walls(f, old, move, t) {
+      f.teams.forEach((team, i) => {
+        const oldWalls = old?.teams[i].walls || [];
+        const selected = (i === 0 && planningWalls) || f.players.some((p) =>
+          p.side === i && p.role !== 'gunner' && [hovering, tracked, pointing].includes(keyOf(p)));
+        const visible = visibleWalls(f, old, i, t).map((w) => {
+          const from = oldWalls.find((v) => v.id === w.id);
+          const pos = between(wallPos(f, i, from ?? w), wallPos(f, i, w), move);
+          return { w, from, pos };
+        });
+        if (f.cover_radius && (f.carrier === i || selected)) {
+          for (const { w, pos } of visible) {
+            const takingHit = shots.some((s) => s.saved?.side === i && s.wall_id === w.id);
+            coverTiles(f, i, w, pos, selected || takingHit);
+          }
+        }
+        if (f.snowman_cover && (f.carrier === i || selected)) escortTiles(f, old, i, move, t);
+        for (const { w, from, pos } of visible) {
+          local(pos, () => snowWall(w.hp, from ? 1 : move, w.id, colors[team.id]));
+        }
+      });
+    }
+    function shield(pos, flash = 0, escorted = false) {
+      local(pos, () => {
+        const dark = escorted ? '#864207' : '#056656';
+        const light = escorted ? '#ffdf76' : '#7dffdc';
+        c.beginPath();
+        c.arc(0, 0, 13 + 2 * flash, 0, Math.PI * 2);
+        c.strokeStyle = dark;
+        c.lineWidth = 2.8;
+        c.stroke();
+        c.strokeStyle = light;
+        c.lineWidth = 1.5;
+        c.stroke();
+        if (flash) dot(0, 0, 14, (escorted ? 'rgba(255,215,100,' : 'rgba(116,255,214,') + flash * 0.42 + ')');
+        c.translate(-9, 8);
+        const crest = [[0, -6], [5.4, -4], [4.6, 2], [0, 6], [-4.6, 2], [-5.4, -4], [0, -6]];
+        shape(crest, dark, 2);
+        shape(crest, light);
+        shape([[-2.2, 0], [-0.5, 1.8], [2.4, -2]], dark, 1.6);
+      });
+    }
+    function absorb(shot, power) {
+      const broken = shattered(shot);
+      // Ice fragments fall away from the original full tile, leaving the
+      // crack (or the empty cell) readable even when the replay is paused.
+      local(shot.end, () => {
+        c.globalAlpha = 1 - 0.68 * power;
+        c.beginPath();
+        c.roundRect(-13, -13, 26, 26, 4);
+        c.strokeStyle = '#00715f';
+        c.lineWidth = 2.6;
+        c.stroke();
+        c.strokeStyle = '#b7fff0';
+        c.lineWidth = 1.35;
+        c.stroke();
+        if (broken) {
+          for (let j = 0; j < 5; j++) {
+            const x = (j - 2) * 4.5;
+            shape([[x - 3, 10], [x, 1 - (j % 2) * 5], [x + 3, 9]], '#219ac3');
+          }
+        }
+        c.globalAlpha = 1 - power;
+        for (let j = 0; j < (broken ? 16 : 9); j++) {
+          const angle = j * 2.4;
+          const r = 11 + (13 + j % 4 * 3) * Math.sqrt(power);
+          c.save();
+          c.translate(r * Math.cos(angle), r * Math.sin(angle) + 13 * power ** 2);
+          c.rotate(angle + 4 * power);
+          const shard = [[-2.8, 2], [0, -4.4], [2.3, 2.8], [-2.8, 2]];
+          shape(shard, '#02628a', 1.5);
+          shape(shard, j % 2 ? '#65f4ff' : white);
+          c.restore();
+        }
+      });
+    }
+    let latest,
+      lastHit,
+      slowUntil = 0,
+      flightDirection = 1;
+    function paint(now) {
+      if (!model) return;
+      if (slowUntil && now >= slowUntil) {
+        slowUntil = 0;
+        display(latest, null, 0);
+        return;
+      }
+      const f = model,
+        progress = duration ? bounded((now - start) / duration) : 1,
+        t = bounded(progress / deliveryStart),
+        arrival = delivery ? bounded((progress - deliveryStart) / (1 - deliveryStart)) : 1;
+      const celebrating = delivery && arrival > 0 && arrival < 1;
+      const active = currentShot(t);
+      const move = bounded(t / movementEnd);
+      const impact = shots.length ? returnAt : 0.58;
+      const blast = bounded((t - impact) / (1 - impact));
+      reveal(t, active, arrival);
+      camera = celebrating ? deliveryCamera(delivery, arrival) : shotCamera(active);
+      // The cell can change under a stationary pointer when the replay advances.
+      if (cursor && progress === 1) inspectCell(cursor);
+      c = ctx;
+      c.setTransform(3 * camera.scale, 0, 0, 3 * camera.scale, 3 * camera.x, 3 * camera.y);
+      c.drawImage(ground, 0, 0, width, height);
+      if ((active?.shot.target || active?.shot.saved) && active.blast > 0) {
+        const kick = active.blast;
+        c.translate(Math.sin(kick * 25) * 1.45 * (1 - kick), Math.sin(kick * 19) * (1 - kick));
+      }
+      sleigh(f, prev, move, f.direction || flightDirection);
+      walls(f, prev, move, t);
+      baseParcels(f, arrival);
+      if (celebrating) victoryWave(delivery, arrival);
+      const broken = shots.find((e) => e.impact === 'gift');
+      const giftProgress = expiry
+        ? blast
+        : delivery
+          ? bounded((arrival - 0.44) / 0.56)
+          : broken
+            ? bounded((t - broken.land) / (1 - broken.land))
+            : shots.length
+              ? move
+              : t;
+      if (
+        (f.ice && (!(delivery || expiry) || giftProgress > 0) && (!broken || t >= broken.land)) ||
+        (prev?.ice && move < 1)
+      ) {
+        const landing = f.effects.find((e) => e.kind === 'landing');
+        const u = landing ? bounded((giftProgress - 0.16) / 0.76) : pickup ? move : 1;
+        const dest = f.ice || pickup?.end || prev.ice;
+        const pos = parcelFlight(landing?.start || prev?.ice || dest, dest, u);
+        const lift = 4 * u * (1 - u);
+        if (f.ice) {
+          for (const i of [0, 1]) {
+            local([dest[0], bankY(f, i, dest[0])], () => {
+              c.strokeStyle = '#f59a17';
+              c.lineWidth = 2;
+              c.beginPath();
+              c.roundRect(-12, -12, 24, 24, 5);
+              c.stroke();
+            });
+          }
+        }
+        local(
+          pos,
+          () => {
+            c.rotate(-0.25 * lift);
+            c.shadowBlur = 15;
+            c.shadowColor = '#ffbf2a';
+            dot(0, 0, 11, '#fff5ce');
+            parcel(2);
+          },
+          1.08 + 0.32 * lift,
+        );
+        if (landing && giftProgress > 0.8 && giftProgress < 1)
+          sparkle(dest, (giftProgress - 0.8) * 5, '#ffb11a');
+      }
+      const dropped =
+        broken && t < broken.land
+          ? prev?.drop
+          : f.drop && (!prev || prev.drop || t >= impact)
+            ? f.drop
+            : null;
+      if (dropped)
+        local(
+          dropped,
+          () => {
+            c.shadowBlur = 16;
+            c.shadowColor = '#ffba24';
+            parcel(2);
+          },
+          1.18,
+        );
+      const airborne = [];
+      const showOldCarrier = prev && ((expiry ? t < impact : move < 1) || (delivery && !arrival));
+      for (let j = 0; j < f.players.length; j++) {
+        const p = f.players[j],
+          color = colors[p.team_id];
+        const old = prev?.players[j] || p;
+        const focus = (pointing || hovering || tracked) === keyOf(p);
+        const hit = shots.find((e) => e.target === p);
+        const q = between(old.pos, hit ? hit.end : p.pos, move);
+        if (hit && t >= impact && t < 1) {
+          airborne.push(() =>
+            flyHome(
+              {
+                start: hit.end,
+                pos: p.pos,
+                team_id: p.team_id,
+                at: start + duration * deliveryStart,
+                travel: duration * deliveryStart * (1 - impact),
+              },
+              p,
+              now,
+              focus,
+            ),
+          );
+          continue;
+        }
+        const at = t === 1 ? p.pos : q;
+        const covered = f.teams[p.side].walls.some((w) => wallPos(f, p.side, w).join() === at.join());
+        if (focus) mark(at, color);
+        if (p.remaining) {
+          c.save();
+          c.setLineDash([3, 5]);
+          shape([p.pos.map(coord), [coord(p.jump), coord(p.pos[1])]], color, 2);
+          c.restore();
+          star(coord(p.jump), coord(p.pos[1]), 7);
+        }
+        local(
+          covered ? [at[0], at[1] - 0.12] : at,
+          () => {
+            hero(
+              { ...p, stun: hit && t < impact ? 0 : p.stun },
+              color,
+              old.pos[0] !== at[0] || old.pos[1] !== at[1] ? Math.sin(move * Math.PI) * 3 : 0,
+              old.stun && !p.stun ? 1 - move : 0,
+            );
+            if (
+              p.role === 'elf' &&
+              (showOldCarrier || (hit && t < impact && prev) ? prev.carrier : f.carrier) === p.side
+            ) {
+              c.translate(8, -9);
+              c.scale(0.79, 0.79);
+              parcel(2);
+            }
+          },
+          covered ? 0.62 : 0.86,
+        );
+        if (p.role === 'elf' && f.carrier === p.side && move === 1) {
+          const caught = shots.find((s) => s.saved === p);
+          // Until impact use the actual protector, even if it is gone in this frame.
+          const blocking = caught && t < caught.land;
+          const wall = guardingWall(f, p.side, at);
+          const buddy = blocking ? intercepted(caught) : !wall && guardingSnowman(f, p.side, at);
+          if (blocking || wall || buddy) {
+            const flash = caught && active?.shot === caught
+              ? smooth((active.flightTime - 0.56) / 0.18) * (1 - active.blast) : 0;
+            shield(at, flash, !!buddy);
+          }
+        }
+        if (p.role === 'elf' && f.carrier === p.side && f.gift_turns_left && f.gift_turn_limit && !finalResult(f)) {
+          local(at, () => {
+            const left = f.gift_turns_left;
+            rect(-10, 9, 20, 4, 2, '#0c2343');
+            rect(-9, 10, 18 * left / f.gift_turn_limit, 2, 1, left <= 5 ? '#ff615d' : '#89fbff');
+          });
+        }
+        if (p.ammo !== undefined) snowballs(p, old, at, move);
+      }
+      baseChecks(f, arrival);
+      if (active) {
+        const { shot, flightTime, blast: power } = active;
+        const color = colors[f.teams[shot.side].id];
+        snowball(shot, flightTime, 1 - 0.94 * power, color);
+        if (shot.saved && !shot.target && power > 0) absorb(shot, power);
+        else if (power > 0 && power < 1) sparkle(shot.end, power, shot.target ? '#ffd55d' : '#3dd6ff');
+      } else {
+        for (const e of shots) {
+          if (!duration || e.saved) snowball(e, 1, e.saved ? 0.6 : 0.21, colors[f.teams[e.side].id]);
+          if (e.saved && !e.target) absorb(e, 1);
+        }
+      }
+      for (const e of f.effects) {
+        if (e.kind === 'pickup' && e.points && move === 1) {
+          const pulse = bounded((t - movementEnd) / (1 - movementEnd));
+          if (pulse < 1) sparkle(e.end, pulse, '#ffcb45');
+          const x = Math.max(19, Math.min(width - 19, coord(e.end[0])));
+          const y = coord(e.end[1]) - 20 - 9 * smooth(pulse);
+          rect(x - 13, y - 8, 26, 16, 7, '#ffe08a');
+          label('+' + e.points, x, y, '#462700');
+          continue;
+        }
+        if (e.kind === 'expire') {
+          if (t >= impact) {
+            sparkle(e.end, blast, '#79eaff');
+            const x = Math.max(26, Math.min(width - 26, coord(e.end[0])));
+            const y = coord(e.end[1]) - 15 - 5 * blast;
+            rect(x - 25, y - 7, 50, 14, 6, '#142c4b');
+            label('Растаял', x, y, '#a4f6ff');
+          }
+          continue;
+        }
+        if ((active || celebrating) && e.kind === 'shot') continue;
+        if (e.kind === 'deliver' && arrival < 1) continue;
+        const text =
+          e.kind === 'deliver'
+            ? '+10'
+            : e.impact === 'hit'
+              ? '+1'
+              : e.impact === 'gift'
+                ? e.points
+                  ? '+' + e.points
+                  : 'Разбит'
+                : e.kind === 'recover'
+                  ? 'Спасён'
+                  : '';
+        if (!text || t < impact) continue;
+        const color = colors[f.teams[e.side].id];
+        if (e.kind === 'deliver') sparkle(e.end, blast, '#ffab10');
+        const x = Math.max(22, Math.min(width - 22, coord(e.end[0])));
+        const y = coord(e.end[1]) + (e.end[1] < 1 ? 1 : -1) * (10 + blast * 9);
+        const w = text.length > 3 ? 44 : 23;
+        rect(x - w / 2, y - 7, w, 14, 6, color);
+        label(text, x, y, white);
+      }
+      airborne.forEach((fn) => fn());
+      shotOverlay(active);
+      if (celebrating) celebrate(delivery, arrival);
+      if (progress < 1 || slowUntil) animation = requestAnimationFrame(paint);
+      else if (f.nextTurnWeather) showConditions(f, true);
+    }
+    function display(f, old, ms) {
+      cancelAnimationFrame(animation);
+      if (cursor) $('#tip').hidden = true;
+      model = f;
+      prev = old;
+      start = performance.now();
+      duration = reduced || !old ? 0 : ms;
+      colors = Object.fromEntries(f.teams.map((team, i) => [team.id, palette[1 - i]]));
+      terrain(f);
+      showConditions(f, false);
+      prepareShots(f);
+      $('#cover').hidden = true;
+      $('#bell').textContent = slowUntil
+        ? shots.some((s) => s.saved) ? 'Повтор защиты' : 'Повтор попадания'
+        : 'Погоня за санями';
+      paint(start);
+    }
+    function draw(p) {
+      if (!p?.frame?.players) return;
+      const f = { ...p.frame, tick: p.tick };
+      // Early recordings stored the river edge instead of the full wall cell.
+      f.effects = f.effects.map((e) =>
+        !f.safe_bases && e.impact === 'wall' ? { ...e, end: [e.x, bankY(f, 1 - e.side, e.x)] } : e,
+      );
+      const old = latest?.tick === f.tick - 1 ? latest : null;
+      if (old) flightDirection = Math.sign(f.sleigh[1][0] - old.sleigh[1][0]) || flightDirection;
+      if (!old && latest?.tick !== f.tick) {
+        slowUntil = 0;
+        lastHit = null;
+      }
+      if (f.effects.some((e) => e.impact === 'hit' || e.protected)) {
+        // A seek can land on a hit without the preceding frame.
+        const before = old || {
+          ...f,
+          players: f.players.map((hero) => {
+            const hit = f.effects.find(
+              (e) => e.impact === 'hit' && e.side !== hero.side && e.role === hero.role,
+            );
+            return hit ? { ...hero, pos: hit.end, stun: 0 } : hero;
+          }),
+        };
+        lastHit = [f, before];
+      }
+      $('#slow').hidden = !lastHit || reduced;
+      $('#slow').textContent = lastHit?.[0].effects.some((e) => e.protected) ? '↺ Защита' : '↺ Попадание';
+      latest = f;
+      let ms = p.motion?.duration_ms ?? 220;
+      // Only local playback may extend a legacy recording. A projected match
+      // follows the shared server clock, at the same pace for all spectators.
+      if (old && p.motion?.local_scale && !reduced) {
+        const volley = shotEvents(f).reduce((sum, e) => sum + shotDuration(e), 0);
+        const extra = Math.min(
+          2000,
+          Math.max(220, volley) - 220 + (f.effects.some((e) => e.kind === 'deliver') ? deliveryDuration : 0),
+        );
+        if (extra > (f.replay_hold_ms || 0)) {
+          parent.postMessage(
+            { type: 'agp.renderer.hold', payload: { tick: f.tick, replay_hold_ms: extra } },
+            '*',
+          );
+          ms = (220 + extra) * p.motion.local_scale;
+        }
+      }
+      if (!slowUntil) display(f, old, ms);
+    }
+    $('#slow').onclick = () => {
+      if (slowUntil) {
+        slowUntil = 0;
+        display(latest, null, 0);
+        return;
+      }
+      if (!lastHit) return;
+      const length =
+        shotEvents(lastHit[0]).length * 1800 +
+        (lastHit[0].effects.some((e) => e.kind === 'deliver') ? deliveryDuration : 0);
+      slowUntil = performance.now() + length + 150;
+      display(...lastHit, length);
+    };
+    function cellAt(e) {
+      const r = board.getBoundingClientRect();
+      return [
+        Math.floor(((width * (e.clientX - r.left)) / r.width - camera.x) / (camera.scale * cell)),
+        Math.floor(((height * (e.clientY - r.top)) / r.height - camera.y) / (camera.scale * cell)),
+      ];
+    }
+    const atCell = ([x, y]) => model?.players.find((p) => p.pos[0] === x && p.pos[1] === y);
+    // The projected board is shared. Each bot sees its own base at y = 15.
+    function fieldSymbol(f, x, y, side) {
+      const here = (q) => q && q[0] === x && q[1] === y;
+      const owner = y < f.river[x] ? 1 : 0;
+      if (here(f.ice)) return 'P';
+      if (here(f.drop)) return owner === side ? 'P' : 'p';
+      if ((y === 1 || y === f.height - 2) && f.teams[owner].delivered?.includes(x))
+        return owner === side ? 'B' : 'b';
+      if (f.teams[owner].walls.some((w) => here(wallPos(f, owner, w)))) return owner === side ? 'W' : 'w';
+      const hero = f.players.find((p) => here(p.pos));
+      if (hero) {
+        const letter = { elf: 'E', gunner: 'G', snowman: 'S' }[hero.role];
+        return hero.side === side ? letter : letter.toLowerCase();
+      }
+      if (here(f.sleigh[1])) return '@';
+      if (f.trees.some(here)) return 'T';
+      return f.channel.some(here) ? '~' : '.';
+    }
+    function inspectCell(e) {
+      const q = cellAt(e),
+        p = atCell(q),
+        [x, y] = q,
+        tip = $('#tip');
+      const next = p ? keyOf(p) : '';
+      if (pointing !== next) {
+        pointing = next;
+        highlightRows();
+      }
+      if (x < 0 || y < 0 || x >= model.width || y >= model.height) {
+        tip.hidden = true;
+        return;
+      }
+      const i = y < model.river[x] ? 1 : 0;
+      const wall = model.teams[i].walls.find((w) => wallPos(model, i, w).join() === q.join());
+      const info = [p ? identity(p) + ' · ' + model.teams[p.side].name : ''];
+      if (model.teams[0].pickups !== undefined && model.channel) {
+        const selected = model.players.find((hero) => keyOf(hero) === tracked);
+        for (const side of selected ? [selected.side] : [0, 1]) {
+          const row = side ? model.height - 1 - y : y;
+          const symbol = fieldSymbol(model, x, y, side);
+          info.push((side ? 'Красные' : 'Синие') + ' · field[' + x + '][' + row + '] == "' + symbol + '"');
+        }
+      } else info.push('(' + x + ', ' + y + ')');
+      if (p?.stun)
+        info.push((p.role === 'gunner' ? 'Пушка замёрзла' : 'Заморозка') + ' · осталось ходов ' + p.stun);
+      if (p?.ammo !== undefined) info.push(stockDescription(p));
+      if (wall) {
+        info.push('Блок №' + wall.id + ' · Прочность ' + wall.hp + '/2');
+        if (model.cover_radius) info.push('Зона 3×3 · Только для своего эльфа с подарком');
+      }
+      const deflection = shots.find((s) => s.saved &&
+        (s.end.join() === q.join() || s.protected.join() === q.join()));
+      if (p?.role === 'snowman' && model.snowman_cover && !p.stun && y > 1 && y < rows - 2)
+        info.push('Прикрывает эльфа с подарком на четырёх соседних клетках');
+      if (deflection) info.push(intercepted(deflection)
+        ? playerName(deflection.target) + ' принял удар за эльфа · +1 Гринчу'
+        : 'Удар за эльфа принял блок №' + deflection.wall_id);
+      else if (!wall && (!p || (p.role === 'elf' && model.carrier === i))) {
+        const w = guardingWall(model, i, q);
+        if (w) info.push('Зона блока №' + w.id + ' · Только для эльфа с подарком');
+        if (guardingSnowman(model, i, q))
+          info.push(w ? 'Блок примет удар первым' : 'Зона снеговика · Только для эльфа с подарком');
+      }
+      if (model.safe_bases && (y === 1 || y === rows - 2)) {
+        info.push('База · защита от снежков');
+        const used = model.teams[i].delivered;
+        if (used)
+          info.push(
+            used.includes(x) ? 'Подарок уже доставлен · выберите другую ячейку' : 'Можно доставить подарок',
+          );
+      }
+      if (model.ice?.join() === q.join()) info.push('Общий подарок на льду');
+      if (model.ice?.[0] === x && bankY(model, i, x) === y) info.push('Отсюда шагните ↑ на лёд');
+      if (model.drop?.join() === q.join()) info.push('Выпавший подарок');
+      if (model.channel?.some(([u, v]) => x === u && y === v) || model.river[x] === y) info.push('Река');
+      tip.textContent = info.filter(Boolean).join('\n');
+      tip.hidden = false;
+      tip.style.left =
+        Math.max(0, Math.min(document.body.clientWidth - tip.offsetWidth - 5, e.clientX + 12)) + 'px';
+      tip.style.top =
+        Math.max(0, Math.min(document.body.clientHeight - tip.offsetHeight - 5, e.clientY + 15)) + 'px';
+    }
+    board.onpointermove = (e) => {
+      if (!model) return;
+      cursor = { clientX: e.clientX, clientY: e.clientY };
+      const previous = pointing;
+      inspectCell(cursor);
+      if (pointing !== previous) repaint();
+    };
+    board.onpointerleave = () => {
+      cursor = null;
+      $('#tip').hidden = true;
+      pointing = '';
+      markPlayer();
+    };
+    board.onclick = (e) => {
+      const p = atCell(cellAt(e));
+      tracked = p && tracked !== keyOf(p) ? keyOf(p) : '';
+      markPlayer();
+    };
+    addEventListener('message', (e) => {
+      if (e.source !== parent) return;
+      const m = e.data || {},
+        p = m.payload || {};
+      if (m.type === 'agp.renderer.init') {
+        playerNames = p.playerNames || {};
+        const planning = p.practiceRole === 'snowman';
+        if (planningWalls !== planning) {
+          planningWalls = planning;
+          if (model) repaint();
+        }
+      }
+      if (m.type === 'agp.renderer.layout') {
+        if (p.controls) document.body.dataset.controls = p.controls;
+        // A sandboxed archive may report the embedded viewport in device pixels.
+        // Use the host's CSS box for the board and both team cards.
+        if (p.width > 0 && p.height > 0) {
+          document.body.style.width = Number(p.width) + 'px';
+          document.body.style.height = Number(p.height) + 'px';
+        }
+      }
+      if (m.type === 'agp.renderer.state') draw(p);
+    });
+    if (parent === window)
+      fetch('preview.json')
+        .then((r) => r.json())
+        .then(draw);
+    ready();
+  </script>
+</html>

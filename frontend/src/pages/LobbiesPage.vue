@@ -3,7 +3,7 @@
     <header class="agp-page-heading lobbies-simple-head">
       <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start gap-3">
         <div>
-          <h1 class="h3 mb-0">{{ canManage && route.query.all === '1' ? 'Управление лобби' : 'Открытые лобби' }}</h1>
+          <h1 class="h3 mb-0">{{ canManage ? 'Все лобби' : 'Открытые лобби' }}</h1>
         </div>
         <div class="lobbies-controls">
           <div class="lobbies-filter-wrap">
@@ -32,7 +32,7 @@
       </div>
     </header>
 
-    <article v-if="errorMessage" class="agp-card p-3 text-danger">{{ errorMessage }}</article>
+    <article v-if="errorMessage" class="agp-card p-3 text-danger" role="alert">{{ errorMessage }}</article>
 
     <section class="lobbies-card-grid">
       <LoadingSkeleton v-if="isLoading && lobbies.length === 0" class="lobbies-empty-card" :count="4" label="Загрузка лобби…" />
@@ -41,7 +41,9 @@
           <div>
             <h2 class="h6 mb-1">{{ selectedGameId ? 'Лобби по выбранной игре не найдены' : 'Лобби пока нет' }}</h2>
             <p class="small mb-0">
-              {{ selectedGameId ? 'Смените игру в фильтре или выберите "Все игры".' : 'Когда преподаватель создаст лобби, оно появится здесь.' }}
+              <template v-if="selectedGameId">Смените игру в фильтре или выберите «Все игры».</template>
+              <template v-else-if="canManage">Создайте лобби, чтобы пригласить участников.</template>
+              <template v-else>Открытые лобби появятся здесь. Для входа по коду откройте ссылку от преподавателя.</template>
             </p>
           </div>
         </div>
@@ -50,45 +52,53 @@
       <article
         v-for="lobby in filteredLobbies"
         :key="lobby.lobby_id"
-        class="agp-card agp-lobby-card p-3 lobby-card-simple"
+        class="agp-card agp-lobby-card lobby-card-simple"
         :class="`lobby-card-simple--${lobby.status}`"
+        :aria-busy="busyLobbyId === lobby.lobby_id"
       >
-        <div class="lobby-card-content">
+        <GameArtwork :slug="gamesById.get(lobby.game_id)?.slug" />
+        <div class="lobby-card-content p-3">
           <div class="lobby-main">
-            <div class="d-flex gap-2 flex-wrap mb-2">
-              <span class="agp-pill" :class="statusClass(lobby.status)">{{ statusLabel(lobby.status) }}</span>
-              <span v-if="lobby.access === 'code'" class="agp-pill agp-pill--neutral">по коду</span>
+            <div class="lobby-card-tools d-flex align-items-center gap-2 mb-2">
+              <div class="d-flex gap-2 flex-wrap">
+                <span v-if="canManage && busyLobbyId === lobby.lobby_id" class="agp-pill agp-pill--neutral">Удаляем…</span>
+                <span v-else class="agp-pill" :class="statusPillClass(lobby.status)">{{ statusLabel(lobby.status) }}</span>
+                <span v-if="lobby.access === 'code'" class="agp-pill agp-pill--neutral">по коду</span>
+              </div>
+              <LobbyManagementMenu
+                v-if="canManage"
+                compact
+                :lobby="lobby"
+                :busy="Boolean(busyLobbyId)"
+                @saved="updateCard"
+                @delete="removeCard(lobby)"
+              />
             </div>
-            <h2 class="h5 mb-1">{{ lobby.title }}</h2>
+            <h2 class="h5 mb-1">
+              <RouterLink
+                v-if="canManage && busyLobbyId !== lobby.lobby_id"
+                class="lobby-card-target lobby-card-link"
+                :to="{ name: 'lobby', params: { lobbyId: lobby.lobby_id } }"
+              >{{ lobby.title }}</RouterLink>
+              <template v-else>{{ lobby.title }}</template>
+            </h2>
             <p class="small text-muted mb-0">{{ gameTitle(lobby.game_id) }}</p>
             <div class="small text-muted mt-2">Онлайн {{ lobby.teams.filter(t => t.online).length }} · в очереди {{ lobby.teams.filter(t => t.ready).length }}</div>
-            <div class="lobby-card-meter mt-3">
+            <p v-if="cardError?.id === lobby.lobby_id" class="small text-danger mt-2 mb-0" role="alert">{{ cardError.message }}</p>
+            <div class="lobby-card-meter mt-auto pt-3">
               <div>
-                <span>Игроки</span>
+                <span>{{ lobby.team_play ? 'Команды' : 'Игроки' }}</span>
                 <strong class="mono">{{ lobbyPlayersLabel(lobby) }}</strong>
               </div>
               <i :style="{ width: `${lobbyOccupancyPercent(lobby)}%` }"></i>
             </div>
-            <label
-              v-if="needsAccessCode(lobby)"
-              class="lobby-access-code-field mt-3"
-              @click.stop
-            >
-              <span class="form-label small mb-1">Код входа</span>
-              <input
-                v-model.trim="accessCodeByLobbyId[lobby.lobby_id]"
-                class="form-control form-control-sm"
-                autocomplete="off"
-                placeholder="Введите код"
-                @keyup.enter="enterLobby(lobby)"
-              />
-              <span class="small text-muted">Участники и матчи откроются после входа.</span>
-            </label>
           </div>
-          <div class="agp-lobby-actions lobby-actions-simple">
+          <div v-if="!canManage" class="agp-lobby-actions lobby-actions-simple">
             <button
-              class="btn btn-primary"
-              :disabled="!canEnterLobby(lobby) || busyLobbyId === lobby.lobby_id"
+              class="btn btn-primary lobby-card-target"
+              type="button"
+              :aria-label="enterButtonText(lobby) + ' · ' + lobby.title"
+              :disabled="!canEnterLobby(lobby) || Boolean(busyLobbyId)"
               @click="enterLobby(lobby)"
             >
               {{ enterButtonText(lobby) }}
@@ -101,12 +111,16 @@
 </template>
 
 <script setup lang="ts">
+import GameArtwork from '../components/GameArtwork.vue';
+import LobbyManagementMenu from '../components/LobbyManagementMenu.vue';
 import { statusPillClass } from '../lib/statusTone';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import {
+  ApiError,
+  deleteLobby,
   joinLobbyAsUser,
   listGames,
   listLobbies,
@@ -116,6 +130,7 @@ import {
   type StreamEnvelopeDto,
 } from '../lib/api';
 import { createResilientSSE } from '../lib/resilientSSE';
+import { canListLobby, canManageLobbies } from '../lib/roleNavigation';
 import { useSessionStore } from '../stores/session';
 
 const router = useRouter();
@@ -124,17 +139,17 @@ const sessionStore = useSessionStore();
 
 const isLoading = ref(false);
 const busyLobbyId = ref('');
+const cardError = ref<{ id: string; message: string } | null>(null);
 const errorMessage = ref('');
 const games = ref<GameDto[]>([]);
 const lobbies = ref<LobbyDto[]>([]);
 const selectedGameId = ref(typeof route.query.game_id === 'string' ? route.query.game_id : '');
 watch(selectedGameId, (gameId) => { void router.replace({ query: { ...route.query, game_id: gameId || undefined } }); });
 watch(() => route.query.game_id, (gameId) => { selectedGameId.value = typeof gameId === 'string' ? gameId : ''; });
-const accessCodeByLobbyId = reactive<Record<string, string>>({});
-let lobbiesEventSource: EventSource | null = null;
+let lobbiesEventSource: ReturnType<typeof createResilientSSE> | null = null;
 let lobbiesPollingHandle: ReturnType<typeof setInterval> | null = null;
 
-const canManage = computed(() => sessionStore.role === 'teacher' || sessionStore.role === 'admin');
+const canManage = computed(() => canManageLobbies(sessionStore.role));
 const lobbyGames = computed(() =>
   games.value
     .filter((game) => isLobbyCatalogGame(game))
@@ -146,7 +161,7 @@ const createLobbyRoute = computed(() =>
     ? { name: 'lobby-create', query: { game_id: selectedGameId.value } }
     : { name: 'lobby-create' }
 );
-const sortedLobbies = computed(() => {
+const filteredLobbies = computed(() => {
   const weight: Record<LobbyStatus, number> = {
     open: 0,
     draft: 1,
@@ -156,23 +171,19 @@ const sortedLobbies = computed(() => {
     updating: 5,
     closed: 6,
   };
-  return lobbies.value.filter(lobby => (canManage.value && route.query.all === '1') || (lobby.access === 'public' && !['closed', 'stopped', 'draft'].includes(lobby.status))).sort((a, b) => weight[a.status] - weight[b.status] || a.title.localeCompare(b.title));
-});
-const filteredLobbies = computed(() => {
-  if (!selectedGameId.value) return sortedLobbies.value;
-  return sortedLobbies.value.filter((lobby) => lobby.game_id === selectedGameId.value);
+  return lobbies.value
+    .filter((lobby) => canListLobby(sessionStore.role, lobby))
+    .filter((lobby) => !selectedGameId.value || lobby.game_id === selectedGameId.value)
+    .sort((a, b) => weight[a.status] - weight[b.status] || a.title.localeCompare(b.title));
 });
 const selectedGameTitle = computed(() => selectedGameId.value ? gameTitle(selectedGameId.value) : '');
-const openLobbyCount = computed(() => filteredLobbies.value.filter((lobby) => lobby.status === 'open' || lobby.status === 'draft').length);
-const runningLobbyCount = computed(() => filteredLobbies.value.filter((lobby) => lobby.status === 'running').length);
-const codeLobbyCount = computed(() => filteredLobbies.value.filter((lobby) => lobby.access === 'code').length);
 
 function statusLabel(status: LobbyStatus): string {
   const labels: Record<LobbyStatus, string> = {
     draft: 'готовится',
     open: 'открыто',
     running: 'игра идет',
-    paused: 'пауза',
+    paused: 'тренировка на паузе',
     stopped: 'остановлено',
     updating: 'обновляется',
     closed: 'закрыто',
@@ -180,12 +191,10 @@ function statusLabel(status: LobbyStatus): string {
   return labels[status];
 }
 
-function statusClass(status: LobbyStatus): string {
-  return statusPillClass(status);
-}
+const gamesById = computed(() => new Map(games.value.map(game => [game.game_id, game])));
 
 function gameTitle(gameId: string): string {
-  return games.value.find((game) => game.game_id === gameId)?.title ?? gameId;
+  return gamesById.value.get(gameId)?.title ?? gameId;
 }
 
 function isLobbyCatalogGame(game: GameDto): boolean {
@@ -193,59 +202,63 @@ function isLobbyCatalogGame(game: GameDto): boolean {
 }
 
 function canEnterLobby(lobby: LobbyDto): boolean {
-  if (lobby.status === 'closed' || lobby.status === 'updating' || lobby.status === 'stopped') return canManage.value;
-  if (canManage.value) return true;
-  if (lobby.status === 'paused') return lobby.access === 'public' || Boolean(lobby.my_team_id);
-  if (needsAccessCode(lobby)) return Boolean((accessCodeByLobbyId[lobby.lobby_id] ?? '').trim());
-  return lobby.teams.length < lobby.max_teams || Boolean(lobby.my_team_id);
+  if (!canListLobby('student', lobby) || lobby.status === 'updating') return false;
+  if (lobby.status === 'paused') return lobby.my_status === 'joined' || Boolean(lobby.my_team_id) || !lobby.team_play;
+  return Boolean(lobby.team_play) || lobby.teams.length < lobby.max_teams || Boolean(lobby.my_team_id);
 }
 
 function enterButtonText(lobby: LobbyDto): string {
-  if (busyLobbyId.value === lobby.lobby_id) return 'Входим...';
-  if (canManage.value && !lobby.my_team_id) return 'Управлять';
-  if (lobby.my_team_id) return 'Вернуться';
+  if (busyLobbyId.value === lobby.lobby_id) return 'Входим…';
+  if (lobby.my_team_id || lobby.my_status === 'joined') return 'Вернуться';
   if (lobby.status === 'paused' && lobby.access === 'public') return 'Смотреть';
-  if (needsAccessCode(lobby)) return 'Войти по коду';
   return 'Войти';
 }
 
-function needsAccessCode(lobby: LobbyDto): boolean {
-  return lobby.access === 'code' && !lobby.my_team_id && !canManage.value;
-}
-
-function hasHiddenLobbyDetails(lobby: LobbyDto): boolean {
-  return lobby.access === 'code' && !lobby.my_team_id && !canManage.value;
-}
-
 function lobbyPlayersLabel(lobby: LobbyDto): string {
-  if (hasHiddenLobbyDetails(lobby)) return 'скрыты до входа';
-  return `${lobby.teams.length} / ${lobby.max_teams}`;
+  return `${lobby.teams.filter(t => !t.training_only).length} / ${lobby.max_teams}`;
 }
 
 function lobbyOccupancyPercent(lobby: LobbyDto): number {
-  if (hasHiddenLobbyDetails(lobby)) return 0;
   if (!lobby.max_teams) return 0;
-  return Math.max(0, Math.min(100, Math.round((lobby.teams.length / lobby.max_teams) * 100)));
+  return Math.max(0, Math.min(100, Math.round((lobby.teams.filter(t => !t.training_only).length / lobby.max_teams) * 100)));
+}
+
+function updateCard(updated: LobbyDto): void {
+  cardError.value = null;
+  lobbies.value = lobbies.value.map((lobby) => lobby.lobby_id === updated.lobby_id ? updated : lobby);
+}
+
+async function removeCard(lobby: LobbyDto): Promise<void> {
+  if (!canManage.value || busyLobbyId.value) return;
+  busyLobbyId.value = lobby.lobby_id;
+  cardError.value = null;
+  try {
+    await deleteLobby(lobby.lobby_id);
+    lobbies.value = lobbies.value.filter((item) => item.lobby_id !== lobby.lobby_id);
+  } catch (error) {
+    cardError.value = {
+      id: lobby.lobby_id,
+      message: error instanceof ApiError ? error.details : 'Не удалось удалить лобби. Проверьте соединение и повторите попытку.',
+    };
+  } finally {
+    busyLobbyId.value = '';
+  }
 }
 
 async function enterLobby(lobby: LobbyDto): Promise<void> {
-  if (!canEnterLobby(lobby)) return;
+  if (busyLobbyId.value || !canEnterLobby(lobby)) return;
   busyLobbyId.value = lobby.lobby_id;
-  errorMessage.value = '';
+  cardError.value = null;
   try {
-    if (canManage.value && !lobby.my_team_id) {
-      await router.push(`/lobbies/${lobby.lobby_id}`);
-      return;
-    }
-    if (!lobby.my_team_id && lobby.status !== 'paused') {
-      await joinLobbyAsUser({
-        lobby_id: lobby.lobby_id,
-        access_code: lobby.access === 'code' ? accessCodeByLobbyId[lobby.lobby_id] : null,
-      });
+    if (!lobby.my_team_id && lobby.my_status !== 'joined' && lobby.status !== 'paused') {
+      await joinLobbyAsUser({ lobby_id: lobby.lobby_id });
     }
     await router.push(`/lobbies/${lobby.lobby_id}`);
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Не удалось войти в лобби';
+    cardError.value = {
+      id: lobby.lobby_id,
+      message: error instanceof ApiError ? error.details : 'Не удалось войти в лобби. Повторите попытку.',
+    };
   } finally {
     busyLobbyId.value = '';
   }
@@ -276,7 +289,7 @@ function startLobbiesLiveUpdates(): void {
     return;
   }
 
-  const sse = createResilientSSE({
+  lobbiesEventSource = createResilientSSE({
     url: `/api/v1/lobbies/stream?poll_interval_ms=1000&session_id=${encodeURIComponent(sessionStore.sessionId)}`,
     onOpen(source) {
       source.addEventListener('agp.update', (event: MessageEvent) => {
@@ -295,7 +308,6 @@ function startLobbiesLiveUpdates(): void {
       startLobbiesPolling();
     },
   });
-  lobbiesEventSource = sse as unknown as EventSource;
 }
 
 function startLobbiesPolling(): void {
@@ -303,7 +315,10 @@ function startLobbiesPolling(): void {
   lobbiesPollingHandle = setInterval(async () => {
     if (document.hidden) return;
     try {
-      lobbies.value = await listLobbies();
+      const previous = lobbies.value;
+      const snapshot = await listLobbies();
+      // Do not overwrite a save or deletion completed while this request was in flight.
+      if (previous === lobbies.value) lobbies.value = snapshot;
     } catch {
       // Keep last valid snapshot; next tick may succeed.
     }
@@ -318,7 +333,7 @@ function stopLobbiesPolling(): void {
 
 function stopLobbiesEventStream(): void {
   if (!lobbiesEventSource) return;
-  (lobbiesEventSource as unknown as { close: () => void }).close();
+  lobbiesEventSource.close();
   lobbiesEventSource = null;
 }
 

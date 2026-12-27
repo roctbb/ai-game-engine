@@ -6,10 +6,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from competition.domain.lineups import LineupRules, LineupSelection
+from competition.domain.show import HostedShow, ShowPhase
 from shared.kernel import InvariantViolationError, NotFoundError, new_id, utc_now
 
 
 class CompetitionFormat(StrEnum):
+    BALANCED_SERIES = "balanced_series"
     SINGLE_ELIMINATION = "single_elimination"
     ROUND_ROBIN = "round_robin"
     SWISS = "swiss"
@@ -40,6 +43,7 @@ class CompetitionStatus(StrEnum):
 class CompetitionPresentationMode(StrEnum):
     INSTANT = "instant"
     SEQUENTIAL = "sequential"
+    HOSTED = "hosted"
 
 
 class CompetitionRoundStatus(StrEnum):
@@ -62,6 +66,10 @@ class CompetitionEntrant:
     banned: bool = False
     blocker_reason: str | None = None
     registered_at: object = field(default_factory=utc_now)
+    display_name: str | None = None
+    member_names: tuple[str, ...] = ()
+    crest: str | None = None
+    program_snapshot_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -82,6 +90,7 @@ class CompetitionMatch:
     show_started_at: datetime | None = None
     show_reveal_at: datetime | None = None
     show_ends_at: datetime | None = None
+    selection: LineupSelection | None = None
 
 
 @dataclass(slots=True)
@@ -89,6 +98,12 @@ class CompetitionRound:
     round_index: int
     status: CompetitionRoundStatus
     matches: list[CompetitionMatch] = field(default_factory=list)
+    show: HostedShow | None = None
+
+    def unpublished(self, match: CompetitionMatch) -> bool:
+        return self.show is not None and match.status in {
+            CompetitionMatchStatus.PENDING, CompetitionMatchStatus.RUNNING,
+        }
 
 
 @dataclass(slots=True)
@@ -106,13 +121,14 @@ class Competition:
     presentation_mode: CompetitionPresentationMode = CompetitionPresentationMode.INSTANT
     lobby_id: str | None = None
     status: CompetitionStatus = CompetitionStatus.DRAFT
+    lineup_rules: LineupRules | None = None
     entrants: dict[str, CompetitionEntrant] = field(default_factory=dict)
     rounds: list[CompetitionRound] = field(default_factory=list)
     current_round_index: int | None = None
     winner_team_ids: tuple[str, ...] = ()
     pending_reason: str | None = None
     last_scheduled_run_ids: tuple[str, ...] = ()
-    created_at: object = field(default_factory=utc_now)
+    created_at: datetime = field(default_factory=utc_now)
     updated_at: object = field(default_factory=utc_now)
 
     @staticmethod
@@ -237,6 +253,35 @@ class Competition:
         self.last_scheduled_run_ids = tuple(run_ids)
         self.updated_at = utc_now()
 
+    @property
+    def hosted_show(self) -> HostedShow | None:
+        return self.rounds[-1].show if self.rounds else None
+
+    @property
+    def shown_match(self) -> CompetitionMatch:
+        show = self.hosted_show
+        if not show:
+            raise InvariantViolationError("В этом турнире нет показа с ведущим")
+        return self._require_match(self.rounds[-1].round_index, show.match_id)
+
+    @property
+    def awaiting_selection(self) -> bool:
+        """Only the host can start the ballot. Reading the board need not take a write lock."""
+        show = self.hosted_show
+        return bool(
+            self.lineup_rules and show and show.phase in {ShowPhase.INTRO, ShowPhase.LINEUP}
+            and self.shown_match.selection is None
+        )
+
+    def published_run_ids(self) -> set[str] | None:
+        """A hosted match only becomes available for replay once it has been shown."""
+        if self.presentation_mode is not CompetitionPresentationMode.HOSTED:
+            return None
+        return {
+            run_id for round_item in self.rounds for match in round_item.matches
+            if not round_item.unpublished(match) for run_id in match.run_ids_by_team.values()
+        }
+
     def get_current_round(self) -> CompetitionRound | None:
         if self.current_round_index is None:
             return None
@@ -249,8 +294,7 @@ class Competition:
         if self.rounds:
             raise InvariantViolationError("Первый раунд уже создан")
         round_item = self._build_round(round_index=1, team_ids=team_ids)
-        self.rounds.append(round_item)
-        self.current_round_index = 1
+        self._append_round(round_item)
         self.updated_at = utc_now()
         return round_item
 
@@ -259,10 +303,23 @@ class Competition:
             raise InvariantViolationError("Нельзя создать следующий раунд без первого раунда")
         next_round_index = (self.current_round_index or 0) + 1
         round_item = self._build_round(round_index=next_round_index, team_ids=team_ids)
-        self.rounds.append(round_item)
-        self.current_round_index = next_round_index
+        self._append_round(round_item)
         self.updated_at = utc_now()
         return round_item
+
+    def _append_round(self, round_item: CompetitionRound) -> None:
+        if self.presentation_mode is CompetitionPresentationMode.HOSTED:
+            match = next((item for item in round_item.matches if item.status is CompetitionMatchStatus.PENDING), None)
+            if match is None:
+                raise InvariantViolationError("В этом раунде нет матчей для показа")
+            previous = self.hosted_show
+            round_item.show = HostedShow(
+                match_id=match.match_id, started_at=utc_now(),
+                phase=ShowPhase.LINEUP if previous else ShowPhase.INTRO,
+                speed=previous.speed if previous else 1,
+            )
+        self.rounds.append(round_item)
+        self.current_round_index = round_item.round_index
 
     def mark_round_finished(self, round_index: int) -> None:
         round_item = self._require_round(round_index)
@@ -329,6 +386,14 @@ class Competition:
     def _build_round(self, round_index: int, team_ids: list[str]) -> CompetitionRound:
         if len(team_ids) < 1:
             raise InvariantViolationError("Раунд нельзя построить без участников")
+
+        if self.format == CompetitionFormat.BALANCED_SERIES:
+            from competition.domain.series import series_groups
+            return CompetitionRound(
+                round_index=round_index, status=CompetitionRoundStatus.RUNNING,
+                matches=[CompetitionMatch(new_id("cmp_match"), round_index, group, CompetitionMatchStatus.PENDING)
+                         for group in series_groups(team_ids, self.match_size, self.competition_id)],
+            )
 
         team_ids = _order_competition_round_seed(
             competition_id=self.competition_id,

@@ -270,7 +270,10 @@
                 </span>
               </td>
               <td>
-                <div class="worker-capacity">
+                <span v-if="worker.status === 'offline' || worker.status === 'disabled'" class="small text-muted">
+                  {{ worker.capacity_total }} всего
+                </span>
+                <div v-else class="worker-capacity">
                   <div class="d-flex justify-content-between small">
                     <span>{{ worker.capacity_available }} свободно</span>
                     <span class="text-muted">из {{ worker.capacity_total }}</span>
@@ -508,7 +511,7 @@ function workerStatusBadgeClass(status: WorkerStatus): string {
 
 function workerStatusLabel(status: WorkerStatus): string {
   if (status === 'online') return 'онлайн';
-  if (status === 'offline') return 'оффлайн';
+  if (status === 'offline') return 'офлайн';
   if (status === 'draining') return 'завершает';
   if (status === 'disabled') return 'отключен';
   return status;

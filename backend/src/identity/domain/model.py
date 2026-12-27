@@ -26,6 +26,10 @@ class AppSession:
     provider: AuthProvider
     created_at: object
 
+    @property
+    def subject(self) -> str:
+        return f"{self.provider.value}:{self.external_user_id}"
+
     @staticmethod
     def create(
         external_user_id: str,

@@ -28,7 +28,30 @@ class ManifestDemoStrategy(BaseModel):
     description: str | None = Field(default=None, max_length=500)
 
 
+class CharacterType(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    title: str = Field(min_length=1, max_length=80)
+    description: str = Field(max_length=400)
+    maximum: int | None = Field(default=None, ge=1)
+
+
+class ClosedLineups(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    initiative: str = Field(min_length=1, max_length=240)
+
+
+class TeamPlay(BaseModel):
+    closed_lineups: ClosedLineups | None = None
+    model_config = ConfigDict(extra="forbid")
+    function: str = Field(default="make_move", pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+    character_types: list[CharacterType] = Field(min_length=1)
+    demo_lineup: list[str]
+    frame_ms: int = Field(default=500, ge=80, le=2000)
+
+
 class GameManifest(BaseModel):
+    team_play: TeamPlay | None = None
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=2, max_length=64)
@@ -88,6 +111,21 @@ class GameManifest(BaseModel):
     @model_validator(mode="after")
     def validate_manifest(self) -> GameManifest:
         self._validate_match_player_bounds()
+        if self.team_play:
+            types = self.team_play.character_types
+            keys = {item.key for item in types}
+            lineup = self.team_play.demo_lineup
+            if (self.normalized_game_mode != GameMode.MULTIPLAYER or len(types) != len(keys)
+                    or not all(slot.required for slot in self.slots)
+                    or len(lineup) != len(self.slots) or not set(lineup) <= keys
+                    or any(item.maximum and lineup.count(item.key) > item.maximum for item in types)):
+                raise ValueError("Invalid team_play configuration")
+            # With a valid demo lineup, a spare place under a role limit means
+            # that at least one other role composition is possible.
+            if self.team_play.closed_lineups and (
+                len(keys) < 2 or sum(item.maximum or len(lineup) for item in types) <= len(lineup)
+            ):
+                raise ValueError("closed_lineups requires multiple valid team compositions")
         slot_keys = {slot.key for slot in self.slots}
         strategy_ids: set[str] = set()
         strategy_paths: set[str] = set()
@@ -133,6 +171,7 @@ class GameManifest(BaseModel):
         min_players, max_players = self.match_player_bounds
         return RegisterGameInput(
             slug=self.id,
+            team_play=self.team_play.model_dump() if self.team_play else None,
             title=self.title,
             mode=self.normalized_game_mode,
             semver=self.semver,

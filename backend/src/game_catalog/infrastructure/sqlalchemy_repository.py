@@ -97,6 +97,7 @@ def _map_version_to_orm(game_id: str, version: GameVersion) -> CatalogGameVersio
         version_id=version.version_id,
         game_id=game_id,
         semver=version.semver,
+        team_play=version.team_play,
         required_slots_json=[
             {
                 "key": slot.key,
@@ -126,6 +127,7 @@ def _map_game_from_rows(
         versions[version_row.version_id] = GameVersion(
             version_id=version_row.version_id,
             semver=version_row.semver,
+            team_play=version_row.team_play,
             required_slots=slots,
             required_worker_labels=dict(version_row.required_worker_labels_json or {}),
             created_at=version_row.created_at,

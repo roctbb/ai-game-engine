@@ -19,6 +19,11 @@ export default defineConfig({
     },
   },
   server: {
+    fs: { allow: [
+      '.', '../games/sleigh_chase/engine.py', '../games/sleigh_chase/turn_checks.py',
+      '../games/enchanted_forest/engine.py', '../games/enchanted_forest/turn_checks.py',
+      '../games/enchanted_forest/scenarios.py', '../games/sleigh_chase/scenarios.py',
+    ] },
     port: 5173,
     host: true,
     proxy: {

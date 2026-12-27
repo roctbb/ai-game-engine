@@ -1,11 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { internalNextPath, primaryNavigation, profileNavigation, roleLandingPath, ROUTE_ROLES } from './roleNavigation';
+import { canListLobby, internalNextPath, primaryNavigation, profileNavigation, roleLandingPath, ROUTE_ROLES } from './roleNavigation';
 
 describe('role-based user journeys', () => {
   it('starts each role at its main workflow', () => {
     expect(roleLandingPath('student')).toBe('/lobbies');
     expect(roleLandingPath('teacher')).toBe('/lobbies');
     expect(roleLandingPath('admin')).toBe('/lobbies');
+  });
+
+  it('lists every lobby on the staff landing page without a second profile link', () => {
+    for (const role of ['admin', 'teacher'] as const) {
+      expect(profileNavigation(role).some((item) => item.path.startsWith('/lobbies'))).toBe(false);
+      for (const status of ['open', 'draft', 'running', 'paused', 'stopped', 'updating', 'closed'] as const) {
+        expect(canListLobby(role, { status, access: 'code' })).toBe(true);
+        expect(canListLobby(role, { status, access: 'public' })).toBe(true);
+      }
+    }
+  });
+
+  it('keeps code-only and inactive lobbies out of the student list', () => {
+    for (const status of ['open', 'draft', 'running', 'paused', 'stopped', 'updating', 'closed'] as const) {
+      expect(canListLobby('student', { status, access: 'code' })).toBe(false);
+      expect(canListLobby('student', { status, access: 'public' })).toBe(
+        ['open', 'running', 'paused', 'updating'].includes(status)
+      );
+    }
   });
 
   it('keeps the game catalog in the admin profile, outside primary navigation', () => {

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from app.guard_access import require_guard_network
+
 import asyncio
 from dataclasses import replace
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 from fastapi import APIRouter, Depends, Request
@@ -33,16 +35,17 @@ from execution.api.schemas import (
     WorkerHeartbeatRequest,
     WorkerResponse,
 )
-from execution.api.access import ensure_can_view_run, visible_result_payload
-from execution.domain.model import BuildJob, Run, RunKind, RunStatus, WorkerNode
+from execution.api.access import ensure_can_view_run, ensure_run_published, player_names, visible_result_payload
+from execution.domain.model import BuildJob, Run, RunKind, RunStatus, WorkerNode, WorkerStatus
 from execution.domain.result_payload import compact_result_payload as compact_run_result_payload
+from game_catalog.api.renderer import renderer_url_for, resolve_manifest_for_slug
 from game_catalog.domain.model import GameMode
 from game_catalog.infrastructure.manifest_loader import (
-    GameManifest,
     find_game_manifest_path,
     load_game_manifest,
 )
 from identity.domain.model import AppSession, UserRole
+from shared.config.settings import settings
 from shared.api.sse import sse_envelope, sse_event, sse_payload_hash
 from shared.kernel import ForbiddenError, InvariantViolationError, NotFoundError, utc_now
 
@@ -109,14 +112,26 @@ def _attach_replay_summary_payload_if_available(
     return replace(run, result_payload=dict(replay.summary))
 
 
-def _worker_response(worker: WorkerNode) -> WorkerResponse:
+def _worker_response(worker: WorkerNode, *, container: ServiceContainer | None = None) -> WorkerResponse:
+    # Project stale heartbeats consistently without changing the saved administrative state.
+    status = worker.status
+    seen = worker.last_heartbeat_at
+    if status is WorkerStatus.ONLINE and isinstance(seen, datetime):
+        if seen.tzinfo is None:
+            seen = seen.replace(tzinfo=UTC)
+        if utc_now() - seen > timedelta(seconds=45):
+            status = WorkerStatus.OFFLINE
+    metadata = container.remote_workers.metadata(worker.worker_id) if container else {}
     return WorkerResponse(
         worker_id=worker.worker_id,
         hostname=worker.hostname,
         capacity_total=worker.capacity_total,
-        capacity_available=worker.capacity_available,
-        status=worker.status,
+        capacity_available=(
+            worker.capacity_available if status in {WorkerStatus.ONLINE, WorkerStatus.DRAINING} else 0
+        ),
+        status=status,
         labels=worker.labels,
+        **metadata,
     )
 
 
@@ -131,18 +146,11 @@ def _build_response(build: BuildJob) -> BuildResponse:
     )
 
 
-def _resolve_manifest_for_slug(game_slug: str) -> tuple[Path, GameManifest]:
-    games_root = get_games_root()
-    manifest_path = find_game_manifest_path(games_root=games_root, game_id=game_slug)
-    manifest = load_game_manifest(manifest_path)
-    return manifest_path, manifest
-
-
 def _resolve_renderer_asset_path(
     game_slug: str,
     asset_path: str,
 ) -> Path:
-    manifest_path, manifest = _resolve_manifest_for_slug(game_slug=game_slug)
+    manifest_path, manifest = resolve_manifest_for_slug(game_slug=game_slug)
     if not manifest.renderer_entrypoint:
         raise NotFoundError(f"Renderer не поддерживается для игры {game_slug}")
 
@@ -270,15 +278,7 @@ def start_single_task_run(
             raise InvariantViolationError("Версия игры обновилась. Запустите новую попытку")
         options["seed"] = source.execution_options.get("seed") or source.run_id
         options["repeat_run_id"] = source.run_id
-        for key in (
-            "package_digest",
-            "engine_entrypoint",
-            "renderer_entrypoint",
-            "code_api_mode",
-            "game_package_dir",
-        ):
-            if key in source.execution_options:
-                options[key] = source.execution_options[key]
+        options.update(source.game_package_options())
     run = container.execution.create_run(
         data=container.execution_create_run_input(
             team_id=request.team_id,
@@ -322,12 +322,21 @@ def get_run_code(
     session: AppSession = Depends(get_current_session),
     container: ServiceContainer = Depends(get_container),
 ) -> dict[str, object]:
-    run = container.execution.get_run(run_id)
+    run = container.execution.get_run(run_id, include_result_payload=False)
+    if run.run_kind is RunKind.COMPETITION_MATCH:
+        ensure_run_published(container, run)
     if run.run_kind is RunKind.SINGLE_TASK:
         ensure_can_view_run(container=container, session=session, run=run)
     elif session.role is UserRole.STUDENT:
         team = container.team_workspace.get_team(run.team_id)
-        if team.captain_user_id != session.nickname:
+        if team.lobby_id and run.snapshot_id:
+            snapshot = container.team_workspace.get_snapshot(run.snapshot_id)
+            keys = {key for key, uid in snapshot.lineup.get("authors", {}).items() if uid == session.subject}
+            if keys:
+                return dict(run_id=run.run_id, captured_at=snapshot.created_at,
+                            codes_by_slot={key: snapshot.codes_by_slot[key] for key in keys},
+                            revisions_by_slot={key: snapshot.revisions_by_slot[key] for key in keys})
+        if team.lobby_id or team.captain_user_id != session.nickname:
             raise ForbiddenError("Можно просматривать только свой код")
     else:
         _ensure_can_manage_run(container=container, session=session, run=run)
@@ -429,6 +438,7 @@ def list_runs(
         status=status,
         include_result_payload=False,
     )
+    runs = container.competition.published_runs(runs)
     if session.role in {UserRole.TEACHER, UserRole.ADMIN}:
         return [_run_response(run, compact_result_payload=True) for run in runs]
 
@@ -445,7 +455,7 @@ def list_runs(
     for tid in needed_team_ids:
         try:
             team = container.team_workspace.get_team(tid)
-            if team.captain_user_id == user_id:
+            if not team.lobby_id and team.captain_user_id == user_id:
                 user_team_ids.add(tid)
         except NotFoundError:
             pass
@@ -453,7 +463,8 @@ def list_runs(
     # Batch: check which lobbies the user is a member of
     for lid in needed_lobby_ids:
         try:
-            if container.training_lobby.find_user_team_in_lobby(lobby_id=lid, user_id=user_id):
+            lobby = container.training_lobby.get_lobby(lid)
+            if session.subject in (lobby.roster or {}).get("members", {}) or container.training_lobby.find_user_team_in_lobby(lobby_id=lid, user_id=lobby.actor(session)):
                 user_lobby_ids.add(lid)
         except NotFoundError:
             pass
@@ -472,7 +483,8 @@ def list_runs(
             )
             if any(t.team_id in competition.entrants for t in user_teams):
                 user_competition_ids.add(comp_id)
-            elif competition.lobby_id and competition.lobby_id in user_lobby_ids:
+            elif competition.lobby_id and (competition.lobby_id in user_lobby_ids or session.subject in (
+                container.training_lobby.get_lobby(competition.lobby_id).roster or {}).get("members", {})):
                 user_competition_ids.add(comp_id)
         except NotFoundError:
             pass
@@ -503,7 +515,7 @@ def list_runs(
     return [_run_response(_visible_run(container, session, run), compact_result_payload=True) for run in visible_runs]
 
 
-@router.post("/runs/{run_id}/queue", response_model=RunResponse)
+@router.post("/runs/{run_id}/queue", response_model=RunResponse, dependencies=[Depends(require_guard_network)])
 def queue_run(
     run_id: str,
     session: AppSession = Depends(get_current_session),
@@ -548,7 +560,7 @@ def get_run(
     return _run_response(_visible_run(container, session, run), compact_result_payload=compact_payload)
 
 
-@router.get("/runs/{run_id}/watch-context", response_model=RunWatchContextResponse)
+@router.get("/runs/{run_id}/watch-context", response_model=RunWatchContextResponse, response_model_exclude_unset=True)
 def get_run_watch_context(
     run_id: str,
     session: AppSession = Depends(get_current_session),
@@ -558,15 +570,16 @@ def get_run_watch_context(
     run = container.execution.get_run(run_id=run_id)
     ensure_can_view_run(container=container, session=session, run=run)
     game = container.game_catalog.get_game(run.game_id)
-    _, manifest = _resolve_manifest_for_slug(game_slug=game.slug)
+    _, manifest = resolve_manifest_for_slug(game_slug=game.slug)
 
-    renderer_entrypoint = manifest.renderer_entrypoint
-    renderer_url = None
-    if renderer_entrypoint:
-        renderer_url = f"/api/v1/renderers/{game.slug}/{renderer_entrypoint}?v={manifest.semver}"
+    renderer_url = renderer_url_for(game.slug, manifest)
 
     run_ids = _watch_context_run_ids(container=container, current_run=run)
     first_show = _watch_first_show_clock(container=container, current_run=run, run_ids=run_ids)
+    participants = _watch_context_participants(
+        container=container, current_run=run, run_ids=run_ids,
+        viewer=session.subject if manifest.team_play else None,
+    )
     return RunWatchContextResponse(
         run_id=run.run_id,
         game_id=run.game_id,
@@ -574,10 +587,11 @@ def get_run_watch_context(
         game_title=game.title,
         run_kind=run.run_kind,
         status=run.status,
-        renderer_entrypoint=renderer_entrypoint,
+        renderer_entrypoint=manifest.renderer_entrypoint,
         renderer_url=renderer_url,
         renderer_protocol="v1",
-        participants=_watch_context_participants(container=container, current_run=run, run_ids=run_ids),
+        **({"team_play": True, "frame_ms": manifest.team_play.frame_ms} if manifest.team_play else {}),
+        participants=participants,
         server_now=utc_now(),
         server_received_at=server_received_at,
         first_show=first_show,
@@ -592,13 +606,14 @@ def _watch_first_show_clock(
     if current_run.run_kind is RunKind.COMPETITION_MATCH and current_run.lobby_id:
         try:
             competition = container.competition.get_competition(current_run.lobby_id)
-            if competition.status is CompetitionStatus.FINISHED:
+            if competition.hosted_show or competition.status is CompetitionStatus.FINISHED:
                 return None
             sequential_clock = container.competition.first_show_for_run(current_run, competition=competition)
             if sequential_clock is not None:
                 return sequential_clock
         except NotFoundError:
             pass
+    frame_ms = container.game_catalog.get_version(current_run.game_id, current_run.snapshot_version_id or current_run.target_version_id).frame_ms
     clock_run_ids = run_ids
     if current_run.run_kind is RunKind.TRAINING_MATCH and current_run.lobby_id:
         try:
@@ -615,18 +630,19 @@ def _watch_first_show_clock(
         except NotFoundError:
             continue
     if any(run.status not in _TERMINAL_RUN_STATUSES for run in clock_runs):
-        return {"started_at": None, "frame_ms": 500}
+        return {"started_at": None, "frame_ms": frame_ms}
     finished_at = [
         run.finished_at.replace(tzinfo=UTC) if run.finished_at.tzinfo is None else run.finished_at
         for run in clock_runs if run.finished_at is not None
     ]
     if not finished_at:
         return None
-    return {"started_at": max(finished_at), "frame_ms": 500}
+    return {"started_at": max(finished_at), "frame_ms": frame_ms}
 
 
 def _watch_context_participants(
     container: ServiceContainer, current_run: Run, run_ids: list[str] | None = None,
+    *, viewer: str | None = None,
 ) -> list[dict[str, object]]:
     if run_ids is None:
         run_ids = _watch_context_run_ids(container=container, current_run=current_run)
@@ -643,7 +659,7 @@ def _watch_context_participants(
         seen_team_ids.add(participant_run.team_id)
         participants.append(
             _participant_summary(
-                container=container, run=participant_run, current_run_id=current_run.run_id
+                container=container, run=participant_run, current_run_id=current_run.run_id, viewer=viewer
             )
         )
 
@@ -655,11 +671,17 @@ def _participant_summary(
     container: ServiceContainer,
     run: Run,
     current_run_id: str | None = None,
+    viewer: str | None = None,
 ) -> dict[str, object]:
+    lineup = {}
     try:
         team = container.team_workspace.get_team(run.team_id)
         display_name = team.name or team.captain_user_id or run.team_id
         captain_user_id = team.captain_user_id
+        if team.lobby_id and run.snapshot_id:
+            snapshot = container.team_workspace.get_snapshot(run.snapshot_id)
+            lineup = snapshot.lineup
+            display_name = lineup.get("name", display_name)
     except NotFoundError:
         display_name = run.team_id
         captain_user_id = run.requested_by
@@ -671,6 +693,9 @@ def _participant_summary(
     }
     if current_run_id is not None:
         result["is_current"] = run.run_id == current_run_id
+    if viewer is not None and lineup:
+        result["my_slots"] = [slot for slot, uid in lineup.get("authors", {}).items() if uid == viewer]
+        result["names_by_slot"] = player_names(container, team.lobby_id, lineup)
     return result
 
 
@@ -900,6 +925,13 @@ def get_run_execution_context(
         code_api_mode, engine_entrypoint = manifest.code_api_mode, manifest.engine_entrypoint
         renderer_entrypoint = manifest.renderer_entrypoint
 
+    debug_trace = run.run_kind is RunKind.SINGLE_TASK and options.get("debug_trace") is True
+    if (run.run_kind is RunKind.TRAINING_MATCH and run.lobby_id
+            and game.slug in {"sleigh_chase_v1", "enchanted_forest_v1"}
+            and len(settings.arena_tutor_secret) >= 32):
+        lobby = container.training_lobby.get_lobby(run.lobby_id)
+        debug_trace = lobby.effective_tutor_mode in {"learn", "debug"}
+
     return RunExecutionContextResponse(
         run_id=run.run_id,
         team_id=run.team_id,
@@ -919,8 +951,7 @@ def get_run_execution_context(
         ),
         package_digest=options.get("package_digest"),
         seed=str(run.execution_options.get("seed") or run.run_id),
-        debug_trace=run.run_kind is RunKind.SINGLE_TASK
-        and run.execution_options.get("debug_trace") is True,
+        debug_trace=debug_trace,
     )
 
 
@@ -998,7 +1029,9 @@ def _execution_context_participants(
             {
                 "run_id": participant_run.run_id,
                 "team_id": participant_run.team_id,
-                "display_name": team.name or team.captain_user_id,
+                "display_name": snapshot.lineup.get("name") or team.name or team.captain_user_id,
+                "character_types_by_slot": snapshot.lineup.get("characters", {}),
+                **({"initiative": True} if snapshot.lineup.get("initiative") else {}),
                 "captain_user_id": team.captain_user_id,
                 "codes_by_slot": snapshot.codes_by_slot,
                 "revisions_by_slot": snapshot.revisions_by_slot,
@@ -1052,7 +1085,7 @@ def update_worker_status(
             status=request.status,
         )
     )
-    return _worker_response(worker)
+    return _worker_response(worker, container=container)
 
 
 @router.get("/internal/workers", response_model=list[WorkerResponse])
@@ -1060,7 +1093,7 @@ def list_workers(
     _: object = Depends(require_internal_token),
     container: ServiceContainer = Depends(get_container),
 ) -> list[WorkerResponse]:
-    return [_worker_response(worker).model_copy(update=container.remote_workers.metadata(worker.worker_id)) for worker in container.execution.list_workers()]
+    return [_worker_response(worker, container=container) for worker in container.execution.list_workers()]
 
 
 @router.get("/workers", response_model=list[WorkerResponse])
@@ -1068,8 +1101,7 @@ def list_workers_public(
     _: object = Depends(require_roles(UserRole.ADMIN)),
     container: ServiceContainer = Depends(get_container),
 ) -> list[WorkerResponse]:
-    from execution.api.remote_workers import _worker_response as remote_response
-    return [remote_response(container, worker) for worker in container.execution.list_workers()]
+    return [_worker_response(worker, container=container) for worker in container.execution.list_workers()]
 
 
 @router.get("/workers/{worker_id}", response_model=WorkerResponse)
@@ -1078,7 +1110,7 @@ def get_worker_public(
     _: object = Depends(require_roles(UserRole.ADMIN)),
     container: ServiceContainer = Depends(get_container),
 ) -> WorkerResponse:
-    return _worker_response(container.execution.get_worker(worker_id=worker_id)).model_copy(update=container.remote_workers.metadata(worker_id))
+    return _worker_response(container.execution.get_worker(worker_id=worker_id), container=container)
 
 
 @router.patch("/workers/{worker_id}/status", response_model=WorkerResponse)
@@ -1094,7 +1126,7 @@ def update_worker_status_public(
             status=request.status,
         )
     )
-    return _worker_response(worker)
+    return _worker_response(worker, container=container)
 
 
 @router.post("/internal/runs/{run_id}/started", response_model=RunResponse)

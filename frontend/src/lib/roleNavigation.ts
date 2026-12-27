@@ -1,4 +1,4 @@
-import type { UserRole } from './api';
+import type { LobbyDto, UserRole } from './api';
 
 export interface NavigationItem { path: string; label: string; shortLabel?: string; icon: string }
 
@@ -14,6 +14,15 @@ export const ROUTE_ROLES: Record<string, UserRole[]> = {
 
 export function roleLandingPath(_role: UserRole): string { return '/lobbies'; }
 
+export function canManageLobbies(role: UserRole): boolean {
+  return role === 'admin' || role === 'teacher';
+}
+
+export function canListLobby(role: UserRole, lobby: Pick<LobbyDto, 'access' | 'status'>): boolean {
+  return canManageLobbies(role)
+    || (lobby.access === 'public' && !['closed', 'stopped', 'draft'].includes(lobby.status));
+}
+
 export function primaryNavigation(role: UserRole): NavigationItem[] {
   const lobbies = { path: '/lobbies', label: 'Лобби', icon: 'trophy' };
   return role === 'student' ? [lobbies] : [lobbies, { path: '/tasks', label: 'Материалы', icon: 'tasks' }];
@@ -22,7 +31,6 @@ export function primaryNavigation(role: UserRole): NavigationItem[] {
 export function profileNavigation(role: UserRole): NavigationItem[] {
   if (role === 'student') return [];
   const teaching = [
-    { path: '/lobbies?all=1', label: 'Управление лобби', icon: 'trophy' },
     { path: '/admin/catalog', label: 'Управление задачами', icon: 'tasks' },
     { path: '/replays', label: 'Повторы матчей', icon: 'history' },
   ];

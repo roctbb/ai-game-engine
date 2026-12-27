@@ -1,5 +1,6 @@
 <template>
   <section class="arena-task-page">
+    <ArenaTutor v-if="game" :game-id="game.game_id" rules-only slot="rules" code="" />
     <LoadingSkeleton v-if="loading && !game" :count="2" label="Загрузка задачи" />
     <p v-if="error && !game" role="alert" class="text-danger">{{ error }}</p>
     <template v-if="game">
@@ -29,6 +30,8 @@
         <template v-for="link in docs?.links" :key="link.path"
           ><MarkdownContent
             v-if="link.content"
+            navigation="page"
+            :game-slug="docs?.slug"
             :source="link.content.replace(/^# [^\n]+\n+/, '')"
         /></template>
       </article>
@@ -154,6 +157,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import ArenaTutor from '../components/ArenaTutor.vue';
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import MarkdownContent from "../components/MarkdownContent.vue";

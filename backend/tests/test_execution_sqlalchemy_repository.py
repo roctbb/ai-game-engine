@@ -2,7 +2,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from execution.domain.model import BuildJob, MatchExecution, MatchExecutionStatus, Run, RunKind, WorkerNode
+from execution.domain.model import BuildJob, MatchExecution, MatchExecutionStatus, Run, RunKind, RunStatus, WorkerNode
 from execution.infrastructure.sqlalchemy_repository import (
     SqlAlchemyBuildRepository,
     SqlAlchemyMatchExecutionRepository,
@@ -53,6 +53,14 @@ def test_sqlalchemy_run_repository_persists_and_filters_active_runs() -> None:
         run_kind=RunKind.SINGLE_TASK,
     )
     assert active_after_cancel == []
+    assert repository.run_times({run.run_id}) == {}
+
+    played = Run.create(team_id='team-2', game_id='game-1', requested_by='user-2', run_kind=RunKind.COMPETITION_MATCH)
+    played.status = RunStatus.QUEUED
+    played.mark_started(worker_id='worker-1')
+    played.mark_finished(payload={})
+    repository.save(played)
+    assert repository.run_times({run.run_id, played.run_id}) == {played.run_id: repository.get(played.run_id).started_at}
 
 
 def test_sqlalchemy_match_execution_repository_roundtrip() -> None:

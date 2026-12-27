@@ -1,5 +1,6 @@
 <template>
   <section class="agp-grid attempts-page">
+    <ArenaTutor v-if="game" :game-id="game.game_id" rules-only slot="rules" code="" />
     <header class="attempts-hero">
       <div>
         <h1 class="h3 mb-1">История попыток</h1>
@@ -156,6 +157,7 @@
 </template>
 
 <script setup lang="ts">
+import ArenaTutor from '../components/ArenaTutor.vue';
 import { attemptPresentation, formatTime } from '../lib/attemptPresentation';
 import ActionMenu from '../components/ActionMenu.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';

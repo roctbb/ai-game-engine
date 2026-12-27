@@ -54,6 +54,7 @@ class PatchGameRequest(BaseModel):
 
 
 class GameVersionResponse(BaseModel):
+    team_play: dict | None = None
     version_id: str
     semver: str
     required_slot_keys: list[str]
@@ -95,11 +96,18 @@ class GameDocumentationLinkResponse(BaseModel):
     content: str | None = None
 
 
-class GameDocumentationResponse(BaseModel):
-    game_id: str
+class GameDocumentationContent(BaseModel):
     slug: str
     player_instruction: str | None = None
     links: list[GameDocumentationLinkResponse] = Field(default_factory=list)
+
+
+class GameDocumentationResponse(GameDocumentationContent):
+    game_id: str
+
+
+class PublicGameDocumentationResponse(GameDocumentationContent):
+    title: str
 
 
 class GameResponse(BaseModel):

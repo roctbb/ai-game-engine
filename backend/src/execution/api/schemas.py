@@ -77,6 +77,8 @@ class RunExecutionContextResponse(BaseModel):
 
 
 class RunWatchParticipantResponse(BaseModel):
+    my_slots: list[str] = Field(default_factory=list)
+    names_by_slot: dict[str, str] = Field(default_factory=dict)
     run_id: str
     team_id: str
     display_name: str
@@ -90,6 +92,8 @@ class FirstShowClockResponse(BaseModel):
 
 
 class RunWatchContextResponse(BaseModel):
+    team_play: bool = False
+    frame_ms: int | None = None
     run_id: str
     game_id: str
     game_slug: str

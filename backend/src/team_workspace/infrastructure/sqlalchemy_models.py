@@ -10,6 +10,9 @@ from shared.db.base import Base
 
 
 class WorkspaceTeamOrm(Base):
+    lobby_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lineup: Mapped[dict | None] = mapped_column(SqlJson, nullable=True)
+    role_programs: Mapped[dict | None] = mapped_column(SqlJson, nullable=True)
     __tablename__ = "workspace_teams"
 
     team_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -20,6 +23,8 @@ class WorkspaceTeamOrm(Base):
 
 
 class WorkspaceTeamSnapshotOrm(Base):
+    lineup: Mapped[dict | None] = mapped_column(SqlJson, nullable=True)
+    role_programs: Mapped[dict | None] = mapped_column(SqlJson, nullable=True)
     __tablename__ = "workspace_team_snapshots"
 
     snapshot_id: Mapped[str] = mapped_column(String(64), primary_key=True)

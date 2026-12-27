@@ -8,6 +8,7 @@ from game_catalog.api.schemas import (
     ActivateVersionRequest,
     AddVersionRequest,
     GameDocumentationLinkResponse,
+    PublicGameDocumentationResponse,
     GameDocumentationResponse,
     GameDemoStrategyResponse,
     GameResponse,
@@ -30,9 +31,10 @@ from game_catalog.application.service import RegisterGameInput
 from game_catalog.domain.model import Game, SlotDefinition
 from game_catalog.infrastructure.manifest_loader import find_game_manifest_path, load_game_manifest
 from identity.domain.model import AppSession, UserRole
-from shared.kernel import ConflictError, InvariantViolationError
+from shared.kernel import ConflictError, InvariantViolationError, NotFoundError
 
 router = APIRouter(prefix="/games", tags=["game_catalog"], dependencies=[Depends(get_current_session)])
+public_docs_router = APIRouter(prefix="/public/games", tags=["game_catalog"])
 progress_router = APIRouter(tags=["game_catalog"], dependencies=[Depends(get_current_session)])
 
 
@@ -55,6 +57,7 @@ def _map_game(game: object) -> GameResponse:
             GameVersionResponse(
                 version_id=version.version_id,
                 semver=version.semver,
+                team_play=version.team_play,
                 required_slot_keys=list(version.required_slot_keys),
                 required_worker_labels=dict(version.required_worker_labels),
             )
@@ -151,6 +154,7 @@ def list_game_versions(
         GameVersionResponse(
             version_id=version.version_id,
             semver=version.semver,
+            team_play=version.team_play,
             required_slot_keys=list(version.required_slot_keys),
             required_worker_labels=dict(version.required_worker_labels),
         )
@@ -169,6 +173,7 @@ def get_game_version(
     return GameVersionResponse(
         version_id=version.version_id,
         semver=version.semver,
+        team_play=version.team_play,
         required_slot_keys=list(version.required_slot_keys),
         required_worker_labels=dict(version.required_worker_labels),
     )
@@ -250,6 +255,27 @@ def get_game_docs(
     container: ServiceContainer = Depends(get_container),
 ) -> GameDocumentationResponse:
     game = container.game_catalog.get_game(game_id)
+    return _read_game_docs(game, include_readme=True)
+
+
+@public_docs_router.get("/{game_slug}/docs")
+def get_public_game_docs(
+    game_slug: str,
+    container: ServiceContainer = Depends(get_container),
+) -> PublicGameDocumentationResponse:
+    game = container.game_catalog.get_game_by_slug(game_slug)
+    if game is None:
+        raise NotFoundError("Игра не найдена")
+    docs = _read_game_docs(game, include_readme=False)
+    return PublicGameDocumentationResponse(
+        title=game.title,
+        slug=game.slug,
+        player_instruction=docs.player_instruction,
+        links=docs.links,
+    )
+
+
+def _read_game_docs(game: Game, *, include_readme: bool) -> GameDocumentationResponse:
     links: list[GameDocumentationLinkResponse] = []
     player_instruction: str | None = None
     try:
@@ -259,13 +285,14 @@ def get_game_docs(
         manifest = None
     if manifest is not None:
         player_instruction = manifest.player_instruction
-        docs_candidates = (
+        docs_candidates = [
             ("Руководство игрока", "docs/player_guide_ru.md"),
             ("Руководство игрока", "player_guide_ru.md"),
             ("SDK", "docs/sdk_guide_ru.md"),
             ("SDK", "sdk_guide_ru.md"),
-            ("README", "README.md"),
-        )
+        ]
+        if include_readme:
+            docs_candidates.append(("README", "README.md"))
         used_titles: set[str] = set()
         for title, relative_path in docs_candidates:
             if title in used_titles:

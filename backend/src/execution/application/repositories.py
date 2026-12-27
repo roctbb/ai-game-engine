@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 
 from execution.domain.model import (
@@ -22,9 +23,12 @@ class RunRepository(Protocol):
 
     def list(self) -> list[Run]: ...
 
+    def run_times(self, run_ids: set[str]) -> dict[str, datetime]: ...
+
     def list_filtered(
         self,
         *,
+        run_ids: set[str] | None = None,
         team_id: str | None = None,
         game_id: str | None = None,
         lobby_id: str | None = None,

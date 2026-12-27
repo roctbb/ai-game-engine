@@ -1,12 +1,12 @@
 <template>
   <div class="arena-roster">
-    <div v-if="teamIds.length <= 5" class="arena-roster-list">
+    <div v-if="teamIds.length <= INLINE_ROSTER_LIMIT" class="arena-roster-list">
       <div
         v-for="id in teamIds"
         :key="id"
         :class="{ 'arena-roster-self': id === myTeamId }"
       >
-        <span>{{ nameFor(id) }}<small v-if="id === myTeamId"> · вы</small></span
+        <span><TeamCrest v-if="crests?.[id]" :symbol="crests[id]" />{{ nameFor(id) }}<small v-if="id === myTeamId"> · вы</small></span
         ><strong
           >{{ scoreLabel(scores?.[id])
           }}<span v-if="advanced?.includes(id)" class="text-success">
@@ -27,8 +27,7 @@
         <ol>
           <li v-for="id in teamIds" :key="id">
             <div class="arena-roster-result">
-              <span
-                >{{ nameFor(id)
+              <span><TeamCrest v-if="crests?.[id]" :symbol="crests[id]" />{{ nameFor(id)
                 }}<small v-if="id === myTeamId"> · вы</small></span
               ><strong
                 >{{ scoreLabel(scores?.[id])
@@ -43,8 +42,14 @@
     >
   </div>
 </template>
+<script lang="ts">
+export const INLINE_ROSTER_LIMIT = 5;
+</script>
 <script setup lang="ts">
+import TeamCrest from './TeamCrest.vue';
+
 defineProps<{
+  crests?: Record<string, string>;
   teamIds: string[];
   nameFor: (id: string) => string;
   scores?: Record<string, number>;
@@ -56,6 +61,9 @@ function scoreLabel(value: number | undefined): string {
 }
 </script>
 <style scoped>
+.arena-roster { overflow-wrap: anywhere; }
+.arena-roster .team-crest { width: 1.3rem; margin-right: .55rem; }
+.arena-roster strong { flex: 0 0 auto; }
 .arena-roster-list {
   display: grid;
   gap: 4px;

@@ -1,3 +1,6 @@
+from datetime import datetime
+
+from execution.application.service import RegisterWorkerInput
 from competition.domain.model import (
     Competition,
     CompetitionCodePolicy,
@@ -496,7 +499,7 @@ def test_competition_runs_include_compact_result_payload(client, teacher_headers
     assert "frames" not in item["result_payload"]
 
 
-def test_competition_advance_finishes_and_sets_winner(client, teacher_headers) -> None:
+def test_competition_advance_finishes_and_sets_winner(client, teacher_headers, container) -> None:
     game = _create_small_match_game(client, "competition_api_game_advance", headers=teacher_headers)
     team_a = _create_ready_team(
         client, game_id=game["game_id"], name="Alpha", captain="captain-a-2"
@@ -542,7 +545,10 @@ def test_competition_advance_finishes_and_sets_winner(client, teacher_headers) -
     match = round_one["matches"][0]
     run_ids_by_team = match["run_ids_by_team"]
 
+    assert match["played_at"] is None
     primary = next(iter(run_ids_by_team.values()))
+    container.execution.register_worker(RegisterWorkerInput("clock", "clock", 1, {}))
+    start = container.execution.start_run(primary, "clock").started_at
     completed = client.post(
         f"/api/v1/internal/runs/{primary}/finished",
         json={
@@ -565,6 +571,14 @@ def test_competition_advance_finishes_and_sets_winner(client, teacher_headers) -
     assert advanced["winner_team_ids"] == [team_b["team_id"]]
     assert advanced["current_round_index"] is None
     assert advanced["rounds"][0]["status"] == "finished"
+    path = f"/api/v1/competitions/{competition['competition_id']}"
+    listed = client.get("/api/v1/competitions", headers=teacher_headers).json()
+    cards = [advanced["rounds"][0]["matches"][0],
+             next(c for c in listed if c["competition_id"] == competition["competition_id"])["rounds"][0]["matches"][0],
+             client.get(path + "/matches", headers=teacher_headers).json()[0]]
+    for suffix in ("/bracket", "/rounds"):
+        cards.append(client.get(path + suffix, headers=teacher_headers).json()[0]["matches"][0])
+    assert all(datetime.fromisoformat(card["played_at"]) == start for card in cards)
 
     finished = client.post(
         f"/api/v1/competitions/{competition['competition_id']}/finish",
@@ -631,6 +645,9 @@ def test_get_competition_reconciles_terminal_match_runs(client, teacher_headers,
     assert reconciled["status"] == "completed"
     assert reconciled["winner_team_ids"] == [team_a["team_id"]]
     assert reconciled["rounds"][0]["matches"][0]["status"] == "finished"
+    assert datetime.fromisoformat(reconciled["rounds"][0]["matches"][0]["played_at"]) == min(
+        container.execution.get_run(rid).finished_at for rid in run_ids_by_team.values()
+    )
 
 
 def test_competition_advance_manual_tie_requires_resolution(client, teacher_headers) -> None:

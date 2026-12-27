@@ -1,7 +1,6 @@
 """Narrow internet gateway. Node credentials never authorize the internal API."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
 import json
 
 from fastapi import APIRouter, Depends, Header, Response
@@ -20,7 +19,6 @@ from shared.kernel import (
     InvariantViolationError,
     NotFoundError,
     UnauthorizedError,
-    utc_now,
 )
 
 router = APIRouter()
@@ -62,14 +60,7 @@ def authenticated_node(
 
 
 def _worker_response(container, worker):
-    response = legacy._worker_response(worker)
-    # An idle/disconnected external machine must not look online indefinitely.
-    seen = worker.last_heartbeat_at
-    if isinstance(seen, datetime):
-        seen = seen.replace(tzinfo=UTC) if seen.tzinfo is None else seen
-        if worker.status is WorkerStatus.ONLINE and utc_now() - seen > timedelta(seconds=45):
-            response = response.model_copy(update={"status": WorkerStatus.OFFLINE})
-    return response.model_copy(update=container.remote_workers.metadata(worker.worker_id))
+    return legacy._worker_response(worker, container=container)
 
 
 def _installation(container, worker_id, issued):

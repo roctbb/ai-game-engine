@@ -112,7 +112,7 @@ def get_workspace(
 ) -> TeamWorkspaceResponse:
     workspace = container.team_workspace.get_workspace_view(team_id=team_id, version_id=version_id)
     _ensure_game_exists(container=container, game_id=workspace.game_id)
-    if workspace.captain_user_id != session.nickname and session.role not in {UserRole.TEACHER, UserRole.ADMIN}:
+    if session.role is UserRole.STUDENT and (container.team_workspace.get_team(team_id).lobby_id or workspace.captain_user_id != session.nickname):
         raise ForbiddenError("Просматривать workspace может только капитан, преподаватель или админ")
     return TeamWorkspaceResponse(
         team_name=workspace.team_name,

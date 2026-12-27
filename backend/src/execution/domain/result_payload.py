@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
+from shared.kernel.replay import ReplayTiming
+
+if TYPE_CHECKING:
+    from execution.domain.model import Run
+
 
 COMPACT_RESULT_PAYLOAD_KEYS = frozenset(
     {
@@ -15,6 +23,7 @@ COMPACT_RESULT_PAYLOAD_KEYS = frozenset(
         "match_participants",
         "participants",
         "replay_frame_count",
+        "replay_holds",
         "error",
     }
 )
@@ -33,6 +42,41 @@ def result_summary_from_payload(payload: dict[str, object] | None) -> dict[str, 
     frames = payload.get("frames") if isinstance(payload, dict) else None
     if isinstance(frames, list) and frames:
         compact["replay_frame_count"] = len(frames)
+        compact.pop("replay_holds", None)
+        holds = []
+        for i, item in enumerate(frames):
+            frame = item.get("frame") if isinstance(item, dict) else None
+            extra = frame.get("replay_hold_ms") if isinstance(frame, dict) else None
+            if type(extra) is int and 0 < extra <= 2000:
+                holds.append([i, extra])
+        if holds:
+            compact["replay_holds"] = holds
     elif "replay_frame_count" not in compact:
         compact["replay_frame_count"] = 1
     return compact
+
+
+def replay_timing(run: Run, frame_ms: int) -> ReplayTiming:
+    summary = run.result_summary or result_summary_from_payload(run.result_payload) or {}
+    count = summary.get("replay_frame_count")
+    if type(count) is not int or count < 1:
+        count = 1
+    holds = []
+    raw = summary.get("replay_holds")
+    if isinstance(raw, list):
+        for pair in raw:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                continue
+            index, extra = pair
+            if (type(index) is int and type(extra) is int and 0 <= index < count
+                    and 0 < extra <= 2000 and (not holds or index > holds[-1][0])):
+                holds.append((index, extra))
+    return ReplayTiming(count, frame_ms, tuple(holds))
+
+
+def longest_replay(runs: Iterable[Run], frame_ms: int) -> ReplayTiming:
+    return max(
+        (replay_timing(run, frame_ms) for run in runs),
+        key=lambda timing: timing.duration_ms,
+        default=ReplayTiming(1, frame_ms),
+    )

@@ -87,28 +87,16 @@ Builder:
 - в compose `builder-service` получает `BACKEND_API_URL=http://backend-api:8000/api/v1` и общий `INTERNAL_API_TOKEN`;
 - backend для ручного sync game source использует `BUILDER_SERVICE_URL=http://builder-service:8030`.
 
-## Запуск удаленных worker-узлов (горизонтальное масштабирование)
+## Подключить ноутбук или другой внешний воркер
 
-Минимальные env для удаленного worker:
-- `SCHEDULER_URL` — публичный адрес scheduler-service;
-- `BACKEND_API_URL` — публичный адрес backend API (`/api/v1`);
-- `INTERNAL_API_TOKEN` — общий сервисный токен для backend `/internal/*`;
-- `WORKER_ID` — уникальный идентификатор узла;
-- `HOSTNAME` — имя узла;
-- `MAX_SLOTS` — сколько запусков узел обрабатывает конкурентно;
-- `WORKER_LABELS` — JSON-словарь меток, например `{"region":"eu-mow-1","pool":"remote"}`;
-- `DOCKER_BINARY`, `DOCKER_IMAGE`, `DOCKER_NETWORK_MODE`, CPU/RAM/PIDs лимиты.
+На сервере остаются сайт, очередь, база и повторы. Ноутбуку с Docker нужен исходящий доступ к сайту Арены по HTTPS. Для первой сборки понадобится и доступ к репозиториям пакетов. Публиковать scheduler, Redis и внутренний API или передавать на ноутбук `INTERNAL_API_TOKEN` не требуется.
 
-Ожидаемый flow:
-1. worker регистрируется в backend (`/internal/workers/register`);
-2. scheduler выдает run по lease (`/internal/workers/pull-next`);
-3. worker подтверждает `accepted/started/finished` в backend;
-4. worker подтверждает завершение lease в scheduler (`/internal/runs/ack-finished`).
+1. Войдите в Арену как администратор и откройте **Система → Исполнители запусков → Добавить машину**.
+2. Укажите имя и число параллельных матчей. Для первой проверки достаточно двух слотов. Скопируйте одноразовую команду и выполните её на ноутбуке.
+3. Дождитесь статуса «онлайн». Запустите тренировку и откройте повтор. Если в сети несколько воркеров, матч может взять любой подходящий исполнитель.
+4. Перед остановкой выберите «завершает» и дождитесь освобождения слотов. После следующего запуска верните статус «онлайн».
 
-Для эксплуатации:
-- при выводе узла из ротации сначала прекращайте вызовы `pull-and-execute`, затем дождитесь пустых lease в scheduler;
-- мониторьте `GET /api/v1/internal/workers` (backend) и `GET /internal/queue/stats` (scheduler);
-- используйте разные `WORKER_LABELS` для разных пулов железа/регионов.
+[Требования, перезапуск, отзыв доступа и проверка соединения](../docs/REMOTE_WORKER_SCALING_V1.md).
 
 ## End-to-end smoke via compose
 

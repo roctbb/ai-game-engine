@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from sqlalchemy import cast, delete, desc, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
@@ -118,9 +119,19 @@ class SqlAlchemyRunRepository:
             rows = session.scalars(select(RunOrm).order_by(desc(RunOrm.created_at))).all()
             return [_map_run_from_orm(row) for row in rows]
 
+    def run_times(self, run_ids: set[str]) -> dict[str, datetime]:
+        timestamp = func.coalesce(RunOrm.started_at, RunOrm.finished_at)
+        statement = select(RunOrm.run_id, timestamp).where(
+            RunOrm.run_id.in_(run_ids),
+            or_(RunOrm.started_at.is_not(None), RunOrm.status == RunStatus.FINISHED.value),
+        )
+        with self._session_factory() as session:
+            return {rid: value for rid, value in session.execute(statement) if value is not None}
+
     def list_filtered(
         self,
         *,
+        run_ids: set[str] | None = None,
         team_id: str | None = None,
         game_id: str | None = None,
         lobby_id: str | None = None,
@@ -132,6 +143,8 @@ class SqlAlchemyRunRepository:
         offset: int | None = None,
     ) -> list[Run]:
         statement = select(RunOrm).order_by(desc(RunOrm.created_at))
+        if run_ids is not None:
+            statement = statement.where(RunOrm.run_id.in_(run_ids))
         if team_id is not None:
             statement = statement.where(RunOrm.team_id == team_id)
         if game_id is not None:

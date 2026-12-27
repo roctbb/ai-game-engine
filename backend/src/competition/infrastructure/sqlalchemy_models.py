@@ -26,6 +26,7 @@ class CompetitionOrm(Base):
     match_size: Mapped[int]
     status: Mapped[str] = mapped_column(String(32), index=True)
 
+    lineup_rules: Mapped[dict | None] = mapped_column(SqlJson, nullable=True)
     entrants_json: Mapped[dict[str, dict[str, object]]] = mapped_column(SqlJson, default=dict)
     rounds_json: Mapped[list[dict[str, object]]] = mapped_column(SqlJson, default=list)
     current_round_index: Mapped[int | None] = mapped_column(Integer, nullable=True)

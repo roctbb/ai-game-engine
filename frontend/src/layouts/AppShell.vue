@@ -1,6 +1,6 @@
 <template>
   <div class="agp-shell" :class="{ 'agp-shell--workspace': isChromeHiddenRoute }">
-    <nav v-if="!isChromeHiddenRoute" class="agp-navbar">
+    <nav v-if="route.matched.length && !isChromeHiddenRoute" class="agp-navbar">
       <div class="agp-topbar">
         <RouterLink class="agp-brand" :to="homePath">
           <ArenaBot />
@@ -113,10 +113,11 @@ const userInitial = computed(() => {
 });
 const isEmbeddedRoute = computed(() => route.query.embed === '1');
 const isChromeHiddenRoute = computed(() =>
-  ['login', 'task-run', 'run-watch', 'player-code'].includes(String(route.name ?? '')) || (route.name === 'lobby' && ['code', 'game'].includes(String(route.query.tab))) || isEmbeddedRoute.value
+  route.name === 'public-game-docs' ||
+  ['login', 'task-run', 'run-watch', 'player-code', 'competition-show'].includes(String(route.name ?? '')) || (route.name === 'lobby' && ['code', 'game'].includes(String(route.query.tab))) || isEmbeddedRoute.value
 );
 const isWorkspaceRoute = computed(() =>
-  ['login', 'task-run', 'run-watch', 'player-code'].includes(String(route.name ?? '')) || (route.name === 'lobby' && ['code', 'game'].includes(String(route.query.tab)))
+  ['login', 'task-run', 'run-watch', 'player-code', 'competition-show'].includes(String(route.name ?? '')) || (route.name === 'lobby' && ['code', 'game'].includes(String(route.query.tab)))
 );
 
 function closeUserMenu(): void {

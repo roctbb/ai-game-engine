@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="284" viewBox="0 0 320 284" fill="none" stroke="#477f83" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="spark" d="M0-6Q1-1 6 0Q1 1 0 6Q-1 1-6 0Q-1-1 0-6Z"/>
+    <path id="star" d="M0-13 4-5 13-4 6 3 8 12 0 8-8 12-6 3-13-4-4-5Z"/>
+    <path id="cross" d="M-3 0H3M0-3V3"/>
+    <circle id="dot" r="1.3"/>
+  </defs>
+  <!-- Gamepad, a small satellite and a rocket -->
+  <g transform="translate(30 34) rotate(-17)">
+    <path d="M-15-5Q-13-12-5-9Q0-7 5-9Q13-12 15-5L18 7Q18 15 12 11L6 5H-6L-12 11Q-18 15-18 7Z"/>
+    <path d="M-12-2H-5M-8.5-5.5V1.5"/><circle cx="7" r="1"/><circle cx="11" cy="-4" r="1"/>
+  </g>
+  <g transform="translate(140 27) rotate(-26)">
+    <circle r="12"/><path d="M-11-3C-31-1-24 5 0 5S31-1 11-3M-5-5l2-1M4 8h1"/>
+  </g>
+  <g transform="translate(250 35) rotate(34)">
+    <path d="M-7 9Q-11-10 0-19Q11-10 7 9ZM-8 1Q-15 4-13 14L-7 8M8 1Q15 4 13 14L7 8M-3 13Q-3 18 0 21Q3 18 3 13M-6-10H6"/>
+    <circle cy="-3" r="3"/>
+  </g>
+  <use href="#spark" x="63" y="12"/><use href="#star" transform="translate(90 45) rotate(15) scale(.8)"/>
+  <use href="#dot" x="106" y="19"/><use href="#cross" x="178" y="15"/>
+  <path d="m193 32 7 7-7 7m13 0h9M289 30l15-9-5 17-4-5-6-3 15-9"/>
+  <use href="#spark" x="282" y="57"/><use href="#dot" x="224" y="12"/>
+  <!-- Code, trophy, gem, cursor -->
+  <g transform="translate(55 98) rotate(12)">
+    <rect x="-18" y="-13" width="36" height="26" rx="5"/>
+    <path d="M-17-6H17M-12-10h1m4 0h1m-2 8-5 5 5 5M8-2l5 5-5 5M2-2-2 8"/>
+  </g>
+  <g transform="translate(165 91) rotate(-12)">
+    <path d="M-11-14H11Q11 4 0 4Q-11 4-11-14ZM-11-11H-17Q-17 0-8-1M11-11H17Q17 0 8-1M0 4V12M-8 16Q-8 11 0 11Q8 11 8 16Z"/>
+    <use href="#star" transform="translate(0 -5) scale(.35)" stroke-width="4"/>
+  </g>
+  <path d="m211 83 7-8h14l7 8-14 16Zm0 0h28m-21-8 7 24 7-24M275 88l20 7-7 3 7 8-4 3-6-8-4 7Z"/>
+  <use href="#dot" x="11" y="79"/><use href="#cross" x="23" y="108"/><use href="#spark" x="112" y="102"/>
+  <use href="#dot" x="195" y="71"/><use href="#cross" x="261" y="79"/><use href="#dot" x="310" y="63"/>
+  <path d="M74 68q5-7 10 0t10 0M126 59h6m-3-3v6M13 134l6 6 9-12"/>
+  <!-- Robot, pin, book and a gift -->
+  <g transform="translate(99 153) rotate(-9)">
+    <rect x="-14" y="-9" width="28" height="22" rx="7"/>
+    <path d="M0-9V-15M-14-2h-4v8h4M14-2h4v8h-4M-6-1v3M6-1v3M-3 7q3 2 6 0"/>
+    <circle cy="-17" r="2"/>
+  </g>
+  <path d="M147 145q-17-16-5-23 5-3 10 0 12 7-5 23Z"/><circle cx="147" cy="130" r="3"/>
+  <g transform="translate(203 151) rotate(15)">
+    <path d="M0-8Q-6-13-16-11V9Q-5 8 0 12Q5 8 16 9V-11Q6-13 0-8V12M-11-5l6 1M-11 0l6 1M5-4l6-1M5 1l6-1"/>
+  </g>
+  <g transform="translate(287 156) rotate(-13)">
+    <path d="M-13-7H13V-1H-13ZM-11-1V13H11V-1M0-7V13M0-7C-14-7-8-21-3-13L0-7C14-7 8-21 3-13Z"/>
+  </g>
+  <use href="#star" transform="translate(47 151) rotate(-16) scale(.7)"/><use href="#spark" x="247" y="133"/>
+  <use href="#dot" x="176" y="162"/><use href="#cross" x="191" y="115"/><use href="#cross" x="127" y="176"/>
+  <path d="m252 163 6 6-6 6-6-6Z"/><use href="#spark" x="308" y="193"/>
+  <!-- Flag, controller buttons, brackets, a heart and lightning -->
+  <g transform="translate(39 214) rotate(14)">
+    <path d="M-10 16V-15Q-4-19 1-15T13-15V0Q6 4 1 0T-10 0M-16 17h12"/>
+  </g>
+  <path d="M77 190l6-10 6 10ZM92 209l9-9m-9 0 9 9M65 206h10v10H65ZM113 233q-6 0-6 6t-5 6q5 0 5 6t6 6M123 233q6 0 6 6t5 6q-5 0-5 6t-6 6"/>
+  <circle cx="108" cy="188" r="5"/>
+  <path d="M163 220C132 204 151 186 163 201C175 186 194 204 163 220ZM226 188l-15 19h11l-5 14 18-21h-12Z"/>
+  <use href="#star" transform="translate(272 217) rotate(15)"/><use href="#spark" x="185" y="240"/>
+  <use href="#dot" x="16" y="180"/><use href="#dot" x="202" y="184"/><use href="#cross" x="140" y="259"/>
+  <use href="#spark" x="41" y="254"/><use href="#dot" x="87" y="244"/><use href="#dot" x="275" y="264"/>
+  <path d="M12 252v7m-3-3h6M61 262q7-8 14 0t14 0M151 273l12-13m-4 13 6-7M204 254l8-8h12l8 8-14 14Zm0 0h28M252 249h7m-3-3v6M295 247l8 8m-8 0 8-8"/>
+</svg>

@@ -13,6 +13,9 @@ class InMemoryTeamRepository:
     def get(self, team_id: str) -> Team | None:
         return self._items.get(team_id)
 
+    def by_ids(self, team_ids: list[str]) -> dict[str, Team]:
+        return {key: self._items[key] for key in team_ids}
+
     def list_by_game(self, game_id: str) -> list[Team]:
         return [team for team in self._items.values() if team.game_id == game_id]
 
@@ -20,7 +23,7 @@ class InMemoryTeamRepository:
         return [
             team
             for team in self._items.values()
-            if team.game_id == game_id and team.captain_user_id == captain_user_id
+            if not team.lobby_id and team.game_id == game_id and team.captain_user_id == captain_user_id
         ]
 
 

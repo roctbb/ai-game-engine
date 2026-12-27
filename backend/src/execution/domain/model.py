@@ -94,6 +94,11 @@ class Run:
             target_version_id=target_version_id,
         )
 
+    def game_package_options(self) -> dict[str, object]:
+        """Reuse only the immutable game, never another run's seed or debug settings."""
+        keys = ("package_digest", "engine_entrypoint", "renderer_entrypoint", "code_api_mode", "game_package_dir")
+        return {key: self.execution_options[key] for key in keys if key in self.execution_options}
+
     def queue_with_snapshot(self, snapshot: TeamSnapshot) -> None:
         if self.status != RunStatus.CREATED:
             raise InvariantViolationError(

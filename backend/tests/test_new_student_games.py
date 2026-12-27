@@ -4,6 +4,11 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
+from execution.domain.model import RunKind
+from execution.domain.result_contract import validate_result_payload
+
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
@@ -920,7 +925,7 @@ def test_river_planks_demo_escapes_with_resource_state_on_random_map() -> None:
     assert payload["status"] == "finished"
     assert metrics["escaped"] is True
     assert metrics["planks_total"] == 7
-    assert metrics["water_total"] == 48
+    assert metrics["water_total"] == sum(column.count(-2) for column in frame["board"]) == 93
     assert metrics["walls_total"] > 0
     assert "compile_error" not in metrics
     assert isinstance(frame["board"], list)
@@ -1979,3 +1984,107 @@ def test_multiplayer_snake_head_swap_kills_both(monkeypatch) -> None:
 
     assert payload["metrics"]["deaths"]["snake_1"] == 1
     assert payload["metrics"]["deaths"]["snake_2"] == 1
+
+
+def test_auction_uses_each_teams_own_program_for_its_assigned_side() -> None:
+    engine = _load_module(_repo_root() / "games/crystal_auction/engine.py", "auction_slots")
+
+    def bid(value):
+        return f"def bid(state): return {value}"
+
+    a = {"team_id": "a", "codes_by_slot": {"left": bid(3), "right": bid(5)}}
+    b = {"team_id": "b", "codes_by_slot": {"left": bid(7), "right": bid(9)}}
+    legacy = {"team_id": "c", "codes_by_slot": {"player": bid(4)}}
+    for context, left, right in [
+        ({"participants": [a, b]}, 3, 9),
+        ({"participants": [b, a]}, 7, 5),
+        ({"participants": [legacy, a]}, 4, 5),
+        ({"codes_by_slot": a["codes_by_slot"]}, 3, 5),
+        ({"codes_by_slot": legacy["codes_by_slot"]}, 4, 4),
+    ]:
+        result = engine.run(context)
+        assert result["frames"][0]["frame"]["bids"] == {"left": left, "right": right}
+        validate_result_payload(RunKind.COMPETITION_MATCH, result)
+
+
+@pytest.mark.parametrize("game", ["gem_race", "road_star_duel"])
+def test_waiting_teams_share_first_place_in_either_order(game) -> None:
+    engine = _load_module(_repo_root() / "games" / game / "engine.py", game + "_draw")
+    for teams in (["a", "b"], ["b", "a"]):
+        result = engine.run({"participants": [
+            {"team_id": team, "codes_by_slot": {"player": "def make_move(*args): return 'stay'"}}
+            for team in teams
+        ]})
+        metrics = result["metrics"]
+        assert metrics["invalid_moves"] == {"red": 0, "blue": 0}
+        assert metrics["is_tie"] and metrics["winner_slot"] is None
+        assert metrics["winner_slots"] == ["red", "blue"]
+        assert result["placements"] == {"a": 1, "b": 1}
+        assert result["tie_resolution"] == "explicit_tie"
+        validate_result_payload(RunKind.COMPETITION_MATCH, result)
+        validate_result_payload(RunKind.TRAINING_MATCH, result)
+
+
+def test_gem_race_distinct_scores_have_one_winner(monkeypatch) -> None:
+    engine = _load_module(_repo_root() / "games/gem_race/engine.py", "gem_race_win")
+    monkeypatch.setattr(engine, "_STARTS", {"red": (1, 1), "blue": (3, 1)})
+    monkeypatch.setattr(engine, "_build_map", lambda ctx: {"walls": set(engine._BORDER_WALLS), "gems": {(2, 1)}})
+    result = engine.run({"codes_by_slot": {
+        "red": "def make_move(*args): return 'stay'",
+        "blue": "def make_move(*args): return 'left'",
+    }})
+    assert result["metrics"]["winner_slot"] == "blue"
+    assert result["placements"] == {"team-red": 2, "team-blue": 1}
+    assert "tie_resolution" not in result
+    validate_result_payload(RunKind.COMPETITION_MATCH, result)
+
+
+@pytest.mark.parametrize("bad_command", ["bad", ["stay"]])
+def test_road_wait_is_free_but_car_can_hit_and_bad_commands_cost_once(monkeypatch, bad_command) -> None:
+    engine = _load_module(_repo_root() / "games/road_star_duel/engine.py", "road_wait")
+    monkeypatch.setattr(engine, "_MAX_TURNS", 2)
+    monkeypatch.setattr(engine, "_build_map", lambda ctx: ({(0, 9)}, {(5, 1)}))
+    result = engine.run({"codes_by_slot": {
+        "red": "def make_move(x, y, *args): return 'up' if y == 10 else 'stay'",
+        "blue": f"actions = ['down', {bad_command!r}]\ndef make_move(*args): return actions.pop()",
+    }})
+    metrics = result["metrics"]
+    assert metrics["invalid_moves"] == {"red": 0, "blue": 2}
+    assert metrics["car_hits"] == {"red": 1, "blue": 0}
+    assert metrics["slot_scores"] == {"red": -35, "blue": -16}
+    assert [event["type"] for event in result["events"]] == ["invalid_action", "blocked_step", "car_hit"]
+
+
+@pytest.mark.parametrize("seed", [f"audit-{i}" for i in range(10)])
+def test_river_supports_a_short_route_and_a_cheaper_crossing(seed) -> None:
+    engine = _load_module(_repo_root() / "games/river_planks/engine.py", "river_routes")
+    field = engine._build_map({"run_id": seed})
+
+    def cross(use_fords):
+        steps = []
+        x, y = engine._START
+
+        def walk_to(nx, ny):
+            nonlocal x, y
+            steps.extend(["down" if ny > y else "up"] * abs(ny - y))
+            steps.extend(["right"] * (nx - x))
+            x, y = nx, ny
+
+        for river in engine._RIVER_XS:
+            direct = next(py for px, py in field["planks"] if px == river - 1)
+            ford = next(row for row in range(1, engine._HEIGHT - 1) if (river + 1, row) not in field["water"])
+            walk_to(river - 1, direct)
+            walk_to(river + 2, ford if use_fords else direct)
+            walk_to(river + 2, direct)
+        walk_to(field["exit"][0], y)
+        walk_to(*field["exit"])
+        code = f"steps = {steps!r}\ndef make_move(*args): return steps.pop(0)"
+        metrics = engine.run({"run_id": seed, "codes_by_slot": {"agent": code}})["metrics"]
+        assert metrics["solved"] and metrics["invalid_moves"] == 0
+        assert metrics["score"] == 1000 - len(steps) - 6 * metrics["water_crossed"]
+        return metrics
+
+    short, long = cross(False), cross(True)
+    assert short["turns"] < long["turns"]
+    assert short["water_crossed"] == 6 and long["water_crossed"] == 3
+    assert short["planks"] == 0 and long["planks"] == 3

@@ -1,0 +1,38 @@
+id: sleigh_chase_v1
+title: Погоня за санями
+game_mode: multiplayer
+min_players_per_match: 2
+max_players_per_match: 2
+semver: 1.0.0
+code_api_mode: script_based
+engine_entrypoint: engine.py
+renderer_entrypoint: renderer/index.html
+description: Две тройки борются за один подарок. Кто первым доставит 7 подарков, тот победит. Если за 300 ходов никто не успеет, сравнивают очки. На доставку после подбора есть 15 ходов. Эльф получает 1 очко за подбор со льда и ещё 10 за доставку в новую ячейку базы. Гринч зарабатывает 1 очко за попадание в соперника и 2 за уничтожение выпавшего подарка. Снеговик строит блоки и может сам принять удар за эльфа.
+player_instruction: 'Напишите make_move(x, y, field, state). Карта field — список списков. Доступные команды перечислены в state["actions"]. В field[x][y] сначала укажите столбец, затем строку. Подарок отмечен буквой P, занятая ячейка базы — B. Ваша база всегда внизу на строке 15. Верните одну команду для своего героя.'
+difficulty: medium
+learning_section: Соревновательные стратегии
+topics: [условия, координаты, координация]
+team_play:
+  frame_ms: 220
+  character_types:
+    - key: elf
+      title: Эльф
+      maximum: 1
+      description: Ходите по вертикали и горизонтали. Подбор со льда даёт 1 очко, доставка в новую ячейку базы — ещё 10. Седьмая доставка приносит победу. Донесите подарок за 15 ходов под прикрытием блока или снеговика.
+    - key: gunner
+      title: Гринч
+      maximum: 1
+      description: Команда load лепит один снежок за 4 хода. В запасе помещаются два. Бросайте по одному за ход. Попадание в героя приносит 1 очко, уничтожение выпавшего подарка — 2.
+    - key: snowman
+      title: Снеговик
+      maximum: 1
+      description: Стройте два блока с защитой 3×3 и толкайте их к реке. На поле вы сами можете принять удар за эльфа с подарком на соседней клетке по горизонтали или вертикали.
+  demo_lineup: [elf, gunner, snowman]
+slots:
+  - {key: p1, title: Участник 1}
+  - {key: p2, title: Участник 2}
+  - {key: p3, title: Участник 3}
+demo_strategies:
+  - {id: runner, slot_key: p1, title: Курьер, path: examples/elf.py}
+  - {id: cannon, slot_key: p2, title: Канонир, path: examples/gunner.py}
+  - {id: builder, slot_key: p3, title: Строитель, path: examples/snowman.py}

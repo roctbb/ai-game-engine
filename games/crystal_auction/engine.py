@@ -56,7 +56,7 @@ def _resolve_participants(ctx, slots):
         for i, role in enumerate(slots):
             p = participants[i]
             codes = p.get("codes_by_slot") if isinstance(p, dict) else {}
-            code = codes.get("player", "") if isinstance(codes, dict) else ""
+            code = (codes.get(role) or codes.get("player")) if isinstance(codes, dict) else ""
             role_code[role] = str(code) if code else ""
             tid = str(p.get("team_id", role)) if isinstance(p, dict) else role
             role_team[role] = tid
@@ -69,8 +69,8 @@ def _resolve_participants(ctx, slots):
         return role_code, role_team, role_name
     codes = ctx.get("codes_by_slot")
     if isinstance(codes, dict):
-        code = str(codes.get("player", ""))
-        return {r: code for r in slots}, {r: r for r in slots}, {r: r for r in slots}
+        role_code = {role: str(codes.get(role) or codes.get("player") or "") for role in slots}
+        return role_code, {r: r for r in slots}, {r: r for r in slots}
     return {r: "" for r in slots}, {r: r for r in slots}, {r: r for r in slots}
 
 

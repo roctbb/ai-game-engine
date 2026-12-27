@@ -25,7 +25,12 @@ class Settings(BaseSettings):
     enable_geekclass_login: bool = True
     jwt_secret: str = "change-me-in-prod-super-secret-key-32"
     jwt_max_age_seconds: int = 60
+    arena_tutor_secret: str = ""
+    arena_tutor_url: str = ""
     course_planner_secret: str = ""
+    guard_url: str = ""
+    guard_service_secret: str = ""
+    guard_poll_interval_seconds: float = 5.0
     internal_api_token: str = "dev-internal-token"
     geekclass_host: str = "https://codingprojects.ru"
     backend_url: str = "http://localhost:8000"

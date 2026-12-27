@@ -71,6 +71,9 @@ def preview(value: object, depth: int = 0) -> object:
 
 
 def execute(entrypoint: str) -> None:
+    # Populate the engine contract only after the last exec (Linux MAX_ARG_STRLEN).
+    if path := os.environ.pop("AGP_CONTEXT_PATH", None):
+        os.environ["AGP_RUN_CONTEXT"] = Path(path).read_text(encoding="utf-8")
     context = json.loads(os.environ.get("AGP_RUN_CONTEXT", "{}"))
     if context.get("run_kind") != "single_task":
         runpy.run_path(entrypoint, run_name="__main__")

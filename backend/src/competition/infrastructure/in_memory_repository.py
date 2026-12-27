@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from competition.domain.model import Competition
+from competition.domain.model import Competition, CompetitionPresentationMode
 
 
 class InMemoryCompetitionRepository:
@@ -15,6 +15,12 @@ class InMemoryCompetitionRepository:
 
     def list(self) -> list[Competition]:
         return sorted(self._items.values(), key=lambda item: item.created_at, reverse=True)
+
+    def list_hosted(self, competition_ids: set[str]) -> list[Competition]:
+        return [
+            item for cid in competition_ids
+            if (item := self._items.get(cid)) and item.presentation_mode is CompetitionPresentationMode.HOSTED
+        ]
 
     def list_by_lobby(self, lobby_id: str) -> list[Competition]:
         return [

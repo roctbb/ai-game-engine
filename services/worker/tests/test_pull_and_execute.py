@@ -200,6 +200,39 @@ def test_pull_and_execute_idle(monkeypatch: Any) -> None:
     assert scripted_calls == []
 
 
+def test_waiting_for_work_does_not_consume_machine_capacity(monkeypatch: Any) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    _set_test_settings()
+    polling, release = Event(), Event()
+    reports = []
+
+    def request(client, method, url, json_payload=None):
+        if url.endswith("/heartbeat"):
+            reports.append(json_payload["capacity_available"])
+            return FakeResponse(200, {"status": "online"})
+        assert url.endswith("/pull-next")
+        if not polling.is_set():
+            polling.set()
+            assert release.wait(5)
+        return FakeResponse(200, {"status": "empty"})
+
+    monkeypatch.setattr(worker_main, "_ensure_worker_registered", lambda client: "online")
+    monkeypatch.setattr(worker_main, "_request_with_retry", request)
+    monkeypatch.setattr(worker_main, "_persistent_client", object())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(worker_main._pull_and_execute_once)
+        try:
+            assert polling.wait(5)
+            assert worker_main._pull_and_execute_once()["status"] == "idle"
+            assert reports == [2, 2]
+        finally:
+            release.set()
+        assert first.result()["status"] == "idle"
+    assert worker_main._active_slots == worker_main._leased_slots == 0
+
+
 def test_pull_and_execute_paused_for_disabled_worker(monkeypatch: Any) -> None:
     _set_test_settings()
     scripted_calls = [

@@ -47,6 +47,47 @@ def test_lobby_stream_emits_lobby_event(client, teacher_headers) -> None:
     assert first["status"] == "open"
 
 
+def _create_public_lobby(client, headers, title: str) -> str:
+    response = client.post(
+        "/api/v1/lobbies",
+        headers=headers,
+        json={"game_id": _first_non_single_game(client)["game_id"], "title": title, "access": "public"},
+    )
+    assert response.status_code == 200
+    return response.json()["lobby_id"]
+
+
+def test_deleted_lobby_ends_open_stream(client, teacher_headers, container, monkeypatch) -> None:
+    lobby_id = _create_public_lobby(client, teacher_headers, "Open stream")
+    service = container.training_lobby
+    mark_online = service.mark_viewer_online
+
+    def delete_after_open(**kwargs):
+        mark_online(**kwargs)
+        service.delete_lobby(lobby_id=lobby_id)
+
+    monkeypatch.setattr(service, "mark_viewer_online", delete_after_open)
+    response = client.get(f"/api/v1/lobbies/{lobby_id}/stream?max_events=1", headers=teacher_headers)
+    assert response.status_code == 200
+    assert "event: agp.terminal" in response.text
+    [terminal] = _extract_data_lines(response.text)
+    assert (terminal["channel"], terminal["entity_id"], terminal["status"]) == ("lobby", lobby_id, "deleted")
+
+
+def test_deleted_lobby_does_not_break_catalog_snapshot(client, teacher_headers, container, monkeypatch) -> None:
+    removed = _create_public_lobby(client, teacher_headers, "Removed")
+    kept = _create_public_lobby(client, teacher_headers, "Remaining")
+    service = container.training_lobby
+    snapshot = service.list_lobbies()
+    service.delete_lobby(lobby_id=removed)
+    monkeypatch.setattr(service, "list_lobbies", lambda: snapshot)
+    items = client.get("/api/v1/lobbies", headers=teacher_headers).json()
+    stream = client.get("/api/v1/lobbies/stream?max_events=1", headers=teacher_headers)
+    for data in (items, _extract_data_lines(stream.text)[0]["payload"]["items"]):
+        ids = {item["lobby_id"] for item in data}
+        assert kept in ids and removed not in ids
+
+
 def test_lobbies_stream_emits_lobby_collection_event(client, teacher_headers) -> None:
     game = _first_non_single_game(client)
     lobby = client.post(

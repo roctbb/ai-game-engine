@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -11,13 +12,20 @@ from execution.api.access import visible_result_payload
 from app.dependencies import ServiceContainer, get_container
 from identity.domain.model import AppSession, UserRole
 from shared.api.sse import sse_envelope, sse_event, sse_payload_hash
-from shared.kernel import ForbiddenError, InvariantViolationError
-from training_lobby.domain.model import LobbyAccess
+from shared.kernel import ForbiddenError, InvariantViolationError, NotFoundError, utc_now
+from training_lobby.domain.model import Lobby, LobbyAccess
+from competition.application.presentation import as_utc
+from competition.api.projection import Projector
+from competition.api.show_feed import show_feed
 from competition.api.schemas import (
     AdvanceCompetitionRequest,
     BanEntrantRequest,
+    ChooseProgram,
+    PersonalLineup,
     CompetitionMatchResponse,
     CompetitionResponse,
+    HostedShowResponse,
+    ShowCommand,
     CompetitionRoundResponse,
     CompetitionRunItemResponse,
     CreateCompetitionRequest,
@@ -34,13 +42,28 @@ router = APIRouter(prefix="/competitions", tags=["competition"])
 _TERMINAL_COMPETITION_STATUSES = {CompetitionStatus.FINISHED}
 
 
-def _match_response(match) -> CompetitionMatchResponse:
+def _published_run_times(competitions: list[Competition], container: ServiceContainer) -> dict[str, datetime]:
+    run_ids = {
+        rid for competition in competitions for round_item in competition.rounds
+        for match in round_item.matches if not match.show_started_at and not round_item.unpublished(match)
+        for rid in match.run_ids_by_team.values()
+    }
+    return container.execution.run_times(run_ids)
+
+
+def _match_response(match, *, unpublished: bool, times: dict[str, datetime]) -> CompetitionMatchResponse:
+    runs = {} if unpublished else dict(match.run_ids_by_team)
     return CompetitionMatchResponse(
         match_id=match.match_id,
         round_index=match.round_index,
         team_ids=list(match.team_ids),
         status=match.status,
-        run_ids_by_team=dict(match.run_ids_by_team),
+        selection=match.selection.public() if match.selection else None,
+        run_ids_by_team=runs,
+        played_at=None if unpublished else (
+            as_utc(match.show_started_at) if match.show_started_at
+            else min((as_utc(times[rid]) for rid in runs.values() if rid in times), default=None)
+        ),
         scores_by_team=dict(match.scores_by_team),
         placements_by_team=dict(match.placements_by_team),
         advanced_team_ids=list(match.advanced_team_ids),
@@ -52,17 +75,48 @@ def _match_response(match) -> CompetitionMatchResponse:
     )
 
 
-def _round_response(round_item) -> CompetitionRoundResponse:
+def _round_response(round_item, times: dict[str, datetime]) -> CompetitionRoundResponse:
     return CompetitionRoundResponse(
         round_index=round_item.round_index,
         status=round_item.status,
-        matches=[_match_response(match) for match in round_item.matches],
+        matches=[_match_response(match, unpublished=round_item.unpublished(match), times=times) for match in round_item.matches],
     )
 
 
-def _to_response(competition: Competition, *, container: ServiceContainer) -> CompetitionResponse:
+def _show_response(competition: Competition) -> HostedShowResponse | None:
+    from competition.domain.series import match_points, standings
+    show = competition.hosted_show
+    if not show:
+        return None
+    current = competition.rounds[-1]
+    match = next(item for item in current.matches if item.match_id == show.match_id)
+    series = competition.format is CompetitionFormat.BALANCED_SERIES
+    previous = standings(competition, before_match=show.match_id) if series else []
+    return HostedShowResponse(
+        **show.snapshot(),
+        round_index=current.round_index,
+        member_names={key: list(entrant.member_names) for key, entrant in competition.entrants.items()
+                      if entrant.member_names},
+        points_by_team=match_points(match) if series else {},
+        previous_ranks={row["team_id"]: row["rank"] for row in previous} if any(
+            row["played"] for row in previous) else {},
+    )
+
+
+def _to_response(
+    competition: Competition, *, container: ServiceContainer, times: dict[str, datetime] | None = None,
+) -> CompetitionResponse:
+    from competition.domain.series import standings
+    if times is None:
+        times = _published_run_times([competition], container)
+    published = competition.published_run_ids()
     return CompetitionResponse(
-        participant_names={team.team_id: team.name or team.captain_user_id for team in container.team_workspace.list_teams_by_game(competition.game_id) if team.team_id in competition.entrants},
+        created_at=as_utc(competition.created_at),
+        lineup_rules=competition.lineup_rules,
+        participant_crests={key: entrant.crest for key, entrant in competition.entrants.items() if entrant.crest},
+        standings=standings(competition) if competition.format.value == "balanced_series" else [],
+        participant_names={key: entrant.display_name or container.team_workspace.get_team(key).name
+                           for key, entrant in competition.entrants.items()},
         competition_id=competition.competition_id,
         game_id=competition.game_id,
         game_version_id=competition.game_version_id,
@@ -73,6 +127,7 @@ def _to_response(competition: Competition, *, container: ServiceContainer) -> Co
         code_policy=competition.code_policy,
         presentation_mode=competition.presentation_mode,
         broadcast=container.competition.broadcast(competition),
+        hosted_show=_show_response(competition),
         advancement_top_k=competition.advancement_top_k,
         min_match_size=competition.min_match_size,
         match_size=competition.match_size,
@@ -86,11 +141,17 @@ def _to_response(competition: Competition, *, container: ServiceContainer) -> Co
             }
             for entrant in competition.entrants.values()
         ],
-        rounds=[_round_response(round_item) for round_item in competition.rounds],
+        rounds=[_round_response(round_item, times) for round_item in competition.rounds],
         current_round_index=competition.current_round_index,
         winner_team_ids=list(competition.winner_team_ids),
         pending_reason=competition.pending_reason,
-        last_scheduled_run_ids=list(competition.last_scheduled_run_ids),
+        last_scheduled_run_ids=[rid for rid in competition.last_scheduled_run_ids if published is None or rid in published],
+    )
+
+
+def _lobby_viewer(lobby: Lobby | None, session: AppSession) -> bool:
+    return lobby is not None and (
+        lobby.access is LobbyAccess.PUBLIC or session.subject in (lobby.roster or {}).get("members", {})
     )
 
 
@@ -109,7 +170,8 @@ def _can_view_competition(
     if any(team.team_id in competition.entrants for team in user_teams):
         return True
     if competition.lobby_id:
-        if container.training_lobby.get_lobby(competition.lobby_id).access is LobbyAccess.PUBLIC:
+        lobby = container.training_lobby.get_lobby(competition.lobby_id)
+        if _lobby_viewer(lobby, session):
             return True
         return (
             container.training_lobby.find_user_team_in_lobby(
@@ -140,7 +202,13 @@ def _reconcile_competition_if_ready(
         match.status is CompetitionMatchStatus.AWAITING_TIEBREAK
         for round_item in competition.rounds for match in round_item.matches
     )
-    if competition.status is not CompetitionStatus.RUNNING and not waiting_on_tie:
+    show = competition.hosted_show
+    if show:
+        if competition.awaiting_selection or ((show.frame_count or show.duration_ms) and not show.due(utc_now())):
+            return competition
+        if competition.status not in {CompetitionStatus.RUNNING, CompetitionStatus.COMPLETED}:
+            return competition
+    elif competition.status is not CompetitionStatus.RUNNING and not waiting_on_tie:
         return competition
     try:
         return container.competition.advance_competition(
@@ -158,12 +226,13 @@ def list_competitions(
     session: AppSession = Depends(get_current_session),
     container: ServiceContainer = Depends(get_container),
 ) -> list[CompetitionResponse]:
-    visible: list[CompetitionResponse] = []
+    visible: list[Competition] = []
     for item in container.competition.list_competitions(lobby_id=lobby_id):
         if not _can_view_competition(container=container, session=session, competition=item):
             continue
-        visible.append(_to_response(_reconcile_competition_if_ready(container=container, competition=item), container=container))
-    return visible
+        visible.append(_reconcile_competition_if_ready(container=container, competition=item))
+    times = _published_run_times(visible, container)
+    return [_to_response(item, container=container, times=times) for item in visible]
 
 
 @router.post("", response_model=CompetitionResponse)
@@ -219,6 +288,145 @@ def patch_competition(
         presentation_mode=request.presentation_mode,
     )
     return _to_response(competition, container=container)
+
+
+def _screen_data(container: ServiceContainer, competition: Competition, projector: Projector) -> dict | None:
+    payload = projector.read(container, competition, utc_now())
+    if payload is not None and "game" in payload:
+        payload["competition"] = _to_response(competition, container=container).model_dump(mode="json")
+    return payload
+
+
+def _show_for_viewer(
+    competition_id: str, session: AppSession, container: ServiceContainer,
+) -> Competition:
+    competition = container.competition.get_competition(competition_id)
+    _ensure_can_view_competition(container=container, session=session, competition=competition)
+    if competition.hosted_show is None:
+        raise InvariantViolationError("Турнир проходит без ведущего")
+    return competition
+
+
+@router.get("/{competition_id}/show")
+def get_show(
+    competition_id: str,
+    session: AppSession = Depends(get_current_session),
+    container: ServiceContainer = Depends(get_container),
+) -> dict:
+    competition = _show_for_viewer(competition_id, session, container)
+    competition = _reconcile_competition_if_ready(container=container, competition=competition)
+    return _screen_data(container, competition, Projector()) or {}
+
+
+def _my_team(container: ServiceContainer, competition: Competition, session: AppSession) -> str | None:
+    if not competition.lineup_rules or not competition.lobby_id:
+        return None
+    return container.training_lobby.get_lobby(competition.lobby_id).member_team(session.subject)
+
+
+@router.get("/{competition_id}/lineup", response_model=PersonalLineup | None)
+def personal_lineup(
+    competition_id: str,
+    response: Response,
+    session: AppSession = Depends(get_current_session),
+    container: ServiceContainer = Depends(get_container),
+):
+    # This information must never be embedded in the shared projector feed.
+    response.headers["Cache-Control"] = "private, no-store"
+    competition = _show_for_viewer(competition_id, session, container)
+    competition = _reconcile_competition_if_ready(container=container, competition=competition)
+    return container.competition.personal_lineup(
+        competition, team_id=_my_team(container, competition, session), subject=session.subject,
+    )
+
+
+@router.post("/{competition_id}/lineup", response_model=PersonalLineup)
+async def choose_program(
+    competition_id: str,
+    request: ChooseProgram,
+    response: Response,
+    session: AppSession = Depends(get_current_session),
+    container: ServiceContainer = Depends(get_container),
+):
+    def choose():
+        competition = _show_for_viewer(competition_id, session, container)
+        return container.competition.choose_program(
+            competition_id, team_id=_my_team(container, competition, session),
+            subject=session.subject, **request.model_dump(),
+        )
+
+    response.headers["Cache-Control"] = "private, no-store"
+    result = await run_in_threadpool(choose)
+    if request.confirm:
+        show_feed(container.competition, competition_id).wake()
+    return result
+
+
+@router.get("/{competition_id}/show/stream")
+def stream_show(
+    request: Request,
+    competition_id: str,
+    max_events: int = 0,
+    session: AppSession = Depends(get_current_session),
+    container: ServiceContainer = Depends(get_container),
+) -> StreamingResponse:
+    # Validate access before opening a stream. Only public screen data is shared.
+    _show_for_viewer(competition_id, session, container)
+
+    def read(projector: Projector) -> tuple[Competition, Lobby | None, dict | None]:
+        competition = container.competition.get_competition(competition_id)
+        competition = _reconcile_competition_if_ready(container=container, competition=competition)
+        lobby = None
+        if competition.lobby_id:
+            try:
+                lobby = container.training_lobby.get_lobby(competition.lobby_id)
+            except NotFoundError:
+                pass  # A standalone tournament may outlive its lobby.
+        return competition, lobby, _screen_data(container, competition, projector)
+
+    async def _events():
+        feed = show_feed(container.competition, competition_id)
+        sequence = None
+        emitted = 0
+        last_message = utc_now()
+        while not await request.is_disconnected():
+            update = await feed.after(sequence, read)
+            # Check every viewer on every update using the same fresh lobby snapshot.
+            if session.role not in {UserRole.ADMIN, UserRole.TEACHER} and not _lobby_viewer(update.lobby, session):
+                if not await run_in_threadpool(
+                    _can_view_competition, container=container, session=session, competition=update.competition,
+                ):
+                    break
+            message = update.message(sequence)
+            sequence = update.sequence
+            if message is not None:
+                yield message
+                last_message = utc_now()
+                emitted += 1
+                if update.competition.status is CompetitionStatus.FINISHED or (0 < max_events <= emitted):
+                    break
+            elif (utc_now() - last_message).total_seconds() >= 5:
+                yield ": keepalive\n\n"
+                last_message = utc_now()
+
+    return StreamingResponse(
+        _events(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/{competition_id}/show", response_model=CompetitionResponse)
+async def control_show(
+    competition_id: str,
+    request: ShowCommand,
+    session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
+    container: ServiceContainer = Depends(get_container),
+) -> CompetitionResponse:
+    competition = await run_in_threadpool(
+        container.competition.control_show, competition_id, requested_by=session.nickname, **request.model_dump(),
+    )
+    show_feed(container.competition, competition_id).wake()
+    return await run_in_threadpool(_to_response, competition, container=container)
 
 
 @router.get("/{competition_id}/stream")
@@ -303,10 +511,16 @@ def register_team(
     _session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
     container: ServiceContainer = Depends(get_container),
 ) -> CompetitionResponse:
+    competition = container.competition.get_competition(competition_id)
+    state = None
+    if competition.lobby_id:
+        lobby = container.training_lobby.get_lobby(competition.lobby_id)
+        state = lobby.teams.get(request.team_id)
     return _to_response(
         container.competition.register_team(
             competition_id=competition_id,
             team_id=request.team_id,
+            crest=state.crest if state else None,
         ),
         container=container,
     )
@@ -460,17 +674,7 @@ def list_competition_runs(
     return [CompetitionRunItemResponse(**item) for item in items]
 
 
-@router.get("/{competition_id}/bracket", response_model=list[CompetitionRoundResponse])
-def get_competition_bracket(
-    competition_id: str,
-    session: AppSession = Depends(get_current_session),
-    container: ServiceContainer = Depends(get_container),
-) -> list[CompetitionRoundResponse]:
-    competition = container.competition.get_competition(competition_id)
-    _ensure_can_view_competition(container=container, session=session, competition=competition)
-    return [_round_response(round_item) for round_item in competition.rounds]
-
-
+@router.get("/{competition_id}/bracket", response_model=list[CompetitionRoundResponse], name="get_competition_bracket")
 @router.get("/{competition_id}/rounds", response_model=list[CompetitionRoundResponse])
 def get_competition_rounds(
     competition_id: str,
@@ -479,7 +683,8 @@ def get_competition_rounds(
 ) -> list[CompetitionRoundResponse]:
     competition = container.competition.get_competition(competition_id)
     _ensure_can_view_competition(container=container, session=session, competition=competition)
-    return [_round_response(round_item) for round_item in competition.rounds]
+    times = _published_run_times([competition], container)
+    return [_round_response(round_item, times) for round_item in competition.rounds]
 
 
 @router.get("/{competition_id}/matches", response_model=list[CompetitionMatchResponse])
@@ -488,9 +693,5 @@ def get_competition_matches(
     session: AppSession = Depends(get_current_session),
     container: ServiceContainer = Depends(get_container),
 ) -> list[CompetitionMatchResponse]:
-    competition = container.competition.get_competition(competition_id)
-    _ensure_can_view_competition(container=container, session=session, competition=competition)
-    matches: list[CompetitionMatchResponse] = []
-    for round_item in competition.rounds:
-        matches.extend(_match_response(match) for match in round_item.matches)
-    return matches
+    rounds = get_competition_rounds(competition_id, session, container)
+    return [match for round_item in rounds for match in round_item.matches]

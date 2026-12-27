@@ -1,12 +1,40 @@
 <template>
-  <section class="arena-match-review" :class="{ 'arena-match-review--embedded': isEmbedded, 'arena-match-review--source': sourceOpen, 'arena-match-review--fullscreen': fieldFullscreen }">
-    <header v-if="!isEmbedded" class="arena-match-bar">
+  <section class="arena-match-review" :class="{ 'arena-match-review--overlay': overlay, 'arena-match-review--embedded': isEmbedded, 'arena-match-review--team': watchContext?.team_play, 'arena-match-review--source': sourceOpen, 'arena-match-review--fullscreen': fieldFullscreen }">
+    <ArenaTutor v-if="run?.run_kind === 'training_match' && run.lobby_id && !isEmbedded && !firstReplayLockActive && !fieldFullscreen && tutorRun && tutorSlot"
+      :lobby-id="run.lobby_id" :game-id="run.game_id" :slot="tutorSlot" :code="sourceCodes[tutorSlot] || ''"
+      :prompt="tutorPrompt" @prepared="tutorPrompt = undefined" @seek="seekTick" @mode="tutorMode = $event"
+      :run-id="tutorRun" :tick="currentReplayFrame?.tick" @pause="stopReplayPlayback()"
+      :selection="tutorEditor?.selectedLines" @line="showTutorLine" />
+    <header v-if="overlay" class="match-hud">
+      <div v-if="!fieldFullscreen" class="match-hud-group">
+        <RouterLink :to="backTarget" :aria-label="backLabel" :title="backLabel"><AppIcon name="back" /></RouterLink>
+        <div class="match-hud-title" :title="run ? formatTime(run.created_at) : ''">
+          <h1>{{ watchContext?.game_title }}</h1>
+          <small :title="showWinnerBanner ? finalOutcomeLabel : runStatusLabel">{{ showWinnerBanner ? finalOutcomeLabel : runStatusLabel }}</small>
+        </div>
+      </div>
+      <div class="match-hud-group ms-auto">
+        <template v-if="!fieldFullscreen">
+          <button title="Игроки" aria-label="Игроки" @click="statsOpen = true"><AppIcon name="users" /></button>
+          <button v-if="sourceParticipants.length" title="Код" aria-label="Код" @click="toggleSource"><AppIcon name="code" /></button>
+          <button v-if="canAskTurn" aria-label="Объяснить ход" title="Объяснить ход" @click="askAboutMatch(false)"><img src="/rostislop.webp" alt="" width="24" height="24" /></button>
+          <button v-if="replayFrames.length" title="Разбор хода" aria-label="Разбор хода" :aria-expanded="panel === 'insights'" @click="togglePanel('insights')"><AppIcon name="history" /></button>
+          <button v-if="showBotConsole" title="Консоль и события" aria-label="Консоль и события" :aria-expanded="panel === 'console'" @click="togglePanel('console')"><AppIcon name="console" /></button>
+          <ActionMenu v-if="canSeeTechnicalDetails" label="Действия с визуализацией" :items="[{ id: 'restart', label: 'Перезапустить визуализацию', disabled: !canRestartRenderer }]" @select="restartRenderer" />
+        </template>
+        <button :title="fieldFullscreen ? 'Вернуть панели' : 'На весь экран'" :aria-label="fieldFullscreen ? 'Вернуть панели' : 'На весь экран'" @click="panel = null; fieldFullscreen = !fieldFullscreen">
+          <AppIcon :name="fieldFullscreen ? 'restore' : 'expand'" />
+        </button>
+      </div>
+    </header>
+    <header v-else-if="!isEmbedded" class="arena-match-bar">
       <RouterLink :to="backTarget" class="agp-back-link" :aria-label="backLabel"><AppIcon name="back" /></RouterLink>
       <h1 :title="watchContext?.game_title">{{ watchContext?.game_title || 'Разбор запуска' }}</h1>
       <time v-if="run">{{ formatTime(run.created_at) }}</time>
       <button class="btn btn-outline-secondary arena-match-mobile-players" @click="statsOpen = true">Игроки</button>
       <button v-if="sourceParticipants.length" class="btn btn-outline-secondary" :aria-pressed="sourceOpen" @click="toggleSource">{{ sourceOpen ? 'Скрыть код' : 'Код' }}</button>
       <ActionMenu v-if="canSeeTechnicalDetails" label="Действия с визуализацией" :items="[{ id: 'restart', label: 'Перезапустить визуализацию', disabled: !canRestartRenderer }]" @select="restartRenderer" />
+      <button v-if="canAskTurn && !sourceOpen" class="btn btn-outline-primary" @click="askAboutMatch(false)">Объяснить ход</button>
     </header>
     <LoadingSkeleton v-if="isLoading" :count="isEmbedded ? 1 : 2" layout="workspace" :style="{ '--agp-skeleton-workspace-columns': isEmbedded ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(18rem, 20rem)' }" label="Загрузка матча…" />
     <article v-else-if="errorMessage" class="agp-card p-4 text-danger" role="alert">{{ errorMessage }}</article>
@@ -19,17 +47,18 @@
         </header>
         <div v-if="Object.keys(sourceCodes).length > 1" class="arena-match-files"><label for="review-source-slot">Файл</label><select id="review-source-slot" v-model="sourceSlot" class="form-select form-select-sm"><option v-for="slot in Object.keys(sourceCodes)" :key="slot">{{ slot }}</option></select></div>
         <p v-if="sourceError" role="alert" class="text-danger p-3">{{ sourceError }}</p>
-        <CodeEditor v-else :model-value="sourceCodes[sourceSlot] || ''" readonly :focus-line="sourceLine" :error-line="sourceRunId === errorSourceRunId ? currentBotError?.line : undefined" />
+        <CodeEditor v-else ref="tutorEditor" :model-value="sourceCodes[sourceSlot] || ''" readonly :focus-line="sourceLine" :error-line="sourceRunId === errorSourceRunId ? currentBotError?.line : undefined" />
         <footer v-if="sourceParticipants.find(p => p.run_id === sourceRunId)?.captain_user_id === sessionStore.nickname" class="arena-match-source-foot"><RouterLink class="btn btn-primary" :to="{ name: 'player-code', params: { teamId: sourceParticipants.find(p => p.run_id === sourceRunId)?.team_id }, query: { from_run: sourceRunId, slot: sourceSlot, back: route.fullPath } }">Взять код в работу</RouterLink></footer>
       </article>
       <article class="agp-card arena-match-field">
-        <header v-if="!isEmbedded" class="arena-match-pane-head">
+        <header v-if="!isEmbedded && !overlay" class="arena-match-pane-head">
           <strong :class="{ 'text-danger': runStatusTone === 'danger' }">{{ showWinnerBanner ? finalOutcomeLabel : runStatusLabel }}</strong>
           <button class="agp-panel-toggle" @click="fieldFullscreen = !fieldFullscreen">{{ fieldFullscreen ? 'Вернуть панели' : 'На весь экран' }}</button>
         </header>
         <div v-if="currentBotError && !firstShowWaiting" class="arena-match-code-error" role="alert">
           <strong>Ошибка кода<span v-if="currentBotErrorSkipped"> · ход пропущен</span></strong>
           <span>{{ currentBotError.detail }}</span>
+          <button v-if="canAskError" type="button" class="btn btn-sm btn-outline-danger" @click="askAboutMatch(true)">Объяснить ошибку</button>
           <button v-if="!isEmbedded && sourceParticipants.length" class="btn btn-sm btn-outline-danger" @click="openRunLine({ line: currentBotError.line ?? 1, role: currentBotError.role })">К строке {{ currentBotError.line ?? 1 }}</button>
         </div>
         <div class="arena-match-view">
@@ -38,15 +67,18 @@
           <iframe v-if="safeRendererUrl" ref="rendererFrameRef" :key="rendererKey" :src="safeRendererUrl" title="Визуализация игры" sandbox="allow-scripts" @load="onRendererLoad"></iframe>
           <p v-else class="text-muted m-3">Для этой игры визуализация не настроена.</p>
         </div>
-        <ReplayControls v-if="!isEmbedded && !isQueuedDuel" v-model:frame-index="replayFrameIndex" v-model:delay="replaySpeedMs" class="arena-match-playback" :frame-count="replayFrames.length" :playing="replayIsPlaying" :can-play="canPlayReplay" :can-step-backward="canStepBackward" :can-step-forward="canStepForward" :seek-disabled="firstReplayLockActive" :live="firstReplayLockActive" :live-label="firstShowWaiting ? 'Подготовка' : 'Первый показ'" :markers="watchMoments" @toggle="toggleReplayPlay" @step="stepReplay" />
-        <p v-if="replayError && !isEmbedded" class="text-danger small m-2" role="alert">{{ replayError }}</p>
-        <details v-if="!isEmbedded && replayFrames.length" class="arena-match-insights"><summary>Разбор хода</summary><ReplayInsights @pause="stopReplayPlayback()" :frames="replay?.frames ?? []" :events="replay?.events ?? []" :frame-index="replayFrameIndex" :locked="firstReplayLockActive" :actor-names="eventActorNames" @seek="seekMoment" @line="openRunLine" /></details>
-        <BotConsole v-if="showBotConsole" initially-collapsed label="Консоль и события">
+        <ReplayControls v-if="!isEmbedded && !isQueuedDuel && !(overlay && fieldFullscreen)" v-model:frame-index="replayFrameIndex" v-model:delay="replaySpeedMs" class="arena-match-playback" :frame-count="replayFrames.length" :playing="replayIsPlaying" :can-play="canPlayReplay" :can-step-backward="canStepBackward" :can-step-forward="canStepForward" :seek-disabled="firstReplayLockActive" :live="firstReplayLockActive" :live-label="firstShowWaiting ? 'Подготовка' : 'Первый показ'" :markers="watchMoments" @toggle="toggleReplayPlay" @step="stepReplay" />
+        <p v-if="replayError && !isEmbedded" class="text-danger small m-2 replay-error" role="alert">{{ replayError }}</p>
+        <div v-if="!overlay || panel" :class="overlay ? 'match-hud-panel' : 'match-panes'">
+          <button v-if="overlay" class="btn btn-sm match-hud-close" aria-label="Закрыть панель" @click="panel = null"><AppIcon name="close"/></button>
+          <details v-if="!isEmbedded && replayFrames.length && (!overlay || panel === 'insights')" :open="overlay" class="arena-match-insights"><summary v-if="!overlay">Разбор хода</summary><strong v-else class="d-block p-2">Разбор хода</strong><ReplayInsights @pause="stopReplayPlayback()" :frames="replay?.frames ?? []" :events="replay?.events ?? []" :frame-index="replayFrameIndex" :locked="firstReplayLockActive" :actor-names="eventActorNames" @seek="seekMoment" @line="openRunLine" /></details>
+        <BotConsole v-if="showBotConsole && (!overlay || panel === 'console')" :expanded="overlay" initially-collapsed label="Консоль и события">
           <div v-if="!currentConsoleLines.length" class="agp-bot-console-empty">Вывод отсутствует</div>
           <div v-for="line in currentConsoleLines" :key="line.id" class="agp-bot-console-line"><span v-if="line.role" class="agp-bot-console-role">{{ line.role }}</span><span class="mono agp-bot-console-message">{{ line.message }}</span></div>
         </BotConsole>
+        </div>
       </article>
-      <aside v-if="!isEmbedded && !sourceOpen" class="agp-card arena-match-standings">
+      <aside v-if="!isEmbedded && !sourceOpen && !watchContext?.team_play" class="agp-card arena-match-standings">
         <h2>{{ showWinnerBanner ? 'Результаты' : 'Участники' }} · {{ matchPlayerStats.length }}</h2>
         <LiveMatchScoreboard :players="reviewPlayers" />
         <details v-if="canSeeTechnicalDetails" class="arena-match-technical"><summary>Технические детали</summary><dl><dt>Визуализация</dt><dd>{{ rendererStatusLabel }}</dd><dt>Тип</dt><dd>{{ runKindLabel }}</dd><dt>Обновления</dt><dd>{{ liveMode }}</dd></dl><RunReasonBadge v-if="run.error_message" :reason="run.error_message" :show-raw="false" /></details>
@@ -58,6 +90,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { type TutorMode } from '../lib/api';
+import { errorTick, frameIndex } from '../lib/tutor';
+import ArenaTutor from '../components/ArenaTutor.vue';
 import CodeEditor from '../components/CodeEditor.vue';
 import ActionMenu from '../components/ActionMenu.vue';
 import LiveMatchScoreboard from '../components/LiveMatchScoreboard.vue';
@@ -73,6 +108,7 @@ import { replayMoments } from '../lib/replayInsights';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 import SnakeLoader from '../components/SnakeLoader.vue';
 import { createReplayClock, loadReplayDelay, saveReplayDelay } from '../lib/replayPlayback';
+import { replayHold, replayHolds } from '../lib/replayTiming';
 import { isShortcutInput } from '../lib/keyboard';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
@@ -88,6 +124,7 @@ import {
   type StreamEnvelopeDto,
 } from '../lib/api';
 import { sanitizeForPostMessage } from '../lib/postMessage';
+import { localReplayHold, rendererInit, rendererState, rendererUrl } from '../lib/rendererProtocol';
 import { createResilientSSE } from '../lib/resilientSSE';
 import { useSessionStore } from '../stores/session';
 
@@ -141,7 +178,7 @@ interface MatchPlayerStat {
 const route = useRoute();
 const router = useRouter();
 const watchMoments = computed(() => replayMoments((replay.value?.events ?? []).filter(e => !firstReplayLockActive.value || Number(e.tick ?? 0) <= replayFrameTick.value), replay.value?.frames ?? []).filter(moment => !firstReplayLockActive.value || moment.frame <= replayFrameIndex.value));
-const currentBotError = computed(() => watchMoments.value.filter(moment => moment.label === 'Ошибка Python' && moment.tick <= replayFrameTick.value).slice(-1)[0] ?? null);
+const currentBotError = computed(() => watchMoments.value.filter(moment => moment.label.startsWith('Ошибка Python') && moment.tick <= replayFrameTick.value).slice(-1)[0] ?? null);
 const currentBotErrorSkipped = computed(() => {
   const error = currentBotError.value;
   return Boolean(error && watchMoments.value.some(moment =>
@@ -174,7 +211,7 @@ function openRunLine(location: { line: number; role?: string }): void {
 }
 const sessionStore = useSessionStore();
 const isEmbedded = computed(() => route.query.embed === '1');
-const showBotConsole = computed(() => route.query.show_print !== '0' && (sessionStore.role !== 'student' || watchContext.value?.participants.some(p => p.captain_user_id === sessionStore.nickname)));
+const showBotConsole = computed(() => !(isEmbedded.value && watchContext.value?.team_play) && route.query.show_print !== '0' && (sessionStore.role !== 'student' || watchContext.value?.participants.some(p => (p.my_slots?.length || p.captain_user_id === sessionStore.nickname))));
 const canSeeTechnicalDetails = computed(() => sessionStore.role === 'teacher' || sessionStore.role === 'admin');
 
 const watchContext = ref<RunWatchContextDto | null>(null);
@@ -184,12 +221,29 @@ const replayError = ref('');
 const sourceOpen = ref(false);
 const statsOpen = ref(false);
 const fieldFullscreen = ref(false);
+const supportsOverlay = ref(false);
+const overlay = computed(() => supportsOverlay.value && !isEmbedded.value && !sourceOpen.value && !errorMessage.value);
+const panel = ref<'insights' | 'console' | null>(null);
+function togglePanel(name: 'insights' | 'console') {
+  panel.value = panel.value === name ? null : name;
+}
+function sendLayout() {
+  if (!supportsOverlay.value) return;
+  sendToRenderer({ type: 'agp.renderer.layout', payload: {
+    controls: overlay.value ? (fieldFullscreen.value ? 'compact' : 'overlay') : 'external',
+  }});
+}
+watch([overlay, fieldFullscreen], () => {
+  panel.value = null;
+  sendLayout();
+}, { flush: 'post' });
 const reviewPlayers = computed(() => matchPlayerStats.value.map(player => ({
   team_id: player.id, display_name: player.name, score: player.scoreLabel, isSelf: player.isSelf,
   status: isQueuedDuel.value ? 'в очереди' : player.alive ? (isReplayAtLastFrame.value ? 'финиш' : 'в игре') : 'выбыл',
   place: player.placeLabel,
   meta: [player.life === null ? '' : 'Здоровье ' + player.life, player.shield === null ? '' : 'Щит ' + player.shield].filter(Boolean).join(' · '),
 })));
+const tutorEditor = ref<InstanceType<typeof CodeEditor>>();
 const sourceCodes = ref<Record<string, string>>({});
 const sourceSlot = ref('');
 const sourceRunId = ref('');
@@ -197,13 +251,68 @@ const sourceCapturedAt = ref('');
 const sourceLine = ref(1);
 const sourceError = ref('');
 const isQueuedDuel = computed(() => run.value?.status === 'created' && Boolean(run.value.execution_options?.duel_id));
-const sourceParticipants = computed(() => (isQueuedDuel.value ? [] : watchContext.value?.participants ?? []).filter(p => sessionStore.role !== 'student' || p.captain_user_id === sessionStore.nickname));
+const sourceParticipants = computed(() => (isQueuedDuel.value ? [] : watchContext.value?.participants ?? []).filter(p => sessionStore.role !== 'student' || (p.my_slots?.length || p.captain_user_id === sessionStore.nickname)));
 async function loadSource(runId: string): Promise<void> {
   sourceError.value = '';
   try { const snapshot = await getRunCode(runId); sourceRunId.value = runId; sourceCodes.value = snapshot.codes_by_slot; sourceSlot.value = Object.keys(snapshot.codes_by_slot)[0] || ''; sourceCapturedAt.value = snapshot.captured_at; }
   catch (e) { sourceError.value = e instanceof Error ? e.message : 'Не удалось открыть исходник'; }
 }
 async function toggleSource(): Promise<void> { sourceOpen.value = !sourceOpen.value; if (sourceOpen.value && !sourceRunId.value && sourceParticipants.value[0]) await loadSource(sourceParticipants.value[0].run_id); }
+
+const tutorPrompt = ref<{question: string}>();
+const tutorMode = ref<TutorMode>('off');
+const tutorRun = computed(() => sourceParticipants.value.find(p => p.run_id === sourceRunId.value)?.run_id || sourceParticipants.value[0]?.run_id);
+const tutorSlot = computed(() => tutorRun.value === sourceRunId.value ? sourceSlot.value : sourceParticipants.value[0]?.my_slots?.[0]);
+watch(tutorRun, id => {
+  tutorPrompt.value = undefined;
+  tutorMode.value = 'off';
+  if (id && !tutorSlot.value && !isEmbedded.value && run.value?.run_kind === 'training_match'
+    && sessionStore.role === 'student' && sessionStore.provider === 'geekclass') void loadSource(id);
+}, { immediate: true });
+async function showTutorLine(line: number) {
+  sourceLine.value = line;
+  sourceOpen.value = true;
+  if (tutorRun.value && tutorRun.value !== sourceRunId.value) {
+    const slot = tutorSlot.value;
+    await loadSource(tutorRun.value);
+    if (slot && slot in sourceCodes.value) sourceSlot.value = slot;
+  }
+  tutorEditor.value?.focusLine(line);
+}
+const canAskMatch = computed(() => ['learn','debug'].includes(tutorMode.value)
+  && !firstReplayLockActive.value && !fieldFullscreen.value && sourceParticipants.value.length > 0);
+const canAskTurn = computed(() => canAskMatch.value && !!currentReplayFrame.value);
+const errorActor = computed(() => {
+  const event = currentBotError.value && replay.value?.events[Number(currentBotError.value.id)];
+  const slot = String(event?.slot_key ?? '');
+  const player = sourceParticipants.value.find(p => p.run_id === errorSourceRunId.value)
+    ?? (!errorSourceRunId.value && sourceParticipants.value.length === 1 ? sourceParticipants.value[0] : undefined);
+  if (!player || (slot && !player.my_slots?.includes(slot))) return;
+  return { runId: player.run_id, slot };
+});
+const canAskError = computed(() => canAskMatch.value && !!errorActor.value);
+function seekTick(tick: number) {
+  const index = frameIndex(replayFrames.value, tick);
+  if (index >= 0) seekMoment(index);
+}
+async function askAboutMatch(failed: boolean) {
+  const problem = failed ? currentBotError.value : null;
+  const actor = failed ? errorActor.value : undefined;
+  const id = actor?.runId || sourceRunId.value || sourceParticipants.value[0]?.run_id;
+  if (!id || (failed && !actor)) return;
+  stopReplayPlayback();
+  if (problem) {
+    sourceLine.value = problem.line ?? 1;
+    seekTick(errorTick(watchContext.value?.game_slug ?? '', problem.tick, replayFrames.value));
+  }
+  sourceOpen.value = true;
+  if (sourceRunId.value !== id || sourceError.value) await loadSource(id);
+  if (sourceError.value || sourceRunId.value !== id) return;
+  if (actor?.slot && actor.slot in sourceCodes.value) sourceSlot.value = actor.slot;
+  tutorPrompt.value = problem
+    ? { question: 'Объясни ошибку' + (problem.line ? ' в строке ' + problem.line : '') + ' этого запуска. Как её проверить?' }
+    : { question: 'Что произошло на этом ходу? Сравни команду моего героя с результатом и объясни правило.' };
+}
 
 const isReplayLoading = ref(false);
 const isLoading = ref(false);
@@ -217,7 +326,15 @@ const rendererLogs = ref<RendererLogItem[]>([]);
 const liveMode = ref<'idle' | 'sse' | 'polling'>('idle');
 const replayFrameIndex = ref(0);
 const replayIsPlaying = ref(false);
+let animateNextStep = false;
 const replaySpeedMs = ref(replaySpeedFromQuery());
+const localHoldMs = ref(0);
+const replayInterval = computed(() => {
+  const base = watchContext.value?.frame_ms;
+  const extra = Math.max(localHoldMs.value, replayHold(currentReplayFrame.value?.frame));
+  if (base && !isEmbedded.value && !route.query.speed_ms) return (base + extra) * replaySpeedMs.value / 1000;
+  return replaySpeedMs.value * (1 + extra / (base || 1000));
+});
 const firstShowSample = ref<FirstShowSample | null>(null);
 const followingFirstShow = ref(false);
 const awaitingFirstShowTurn = ref(false);
@@ -229,18 +346,15 @@ let runPollingHandle: ReturnType<typeof setInterval> | null = null;
 let runEventSource: EventSource | null = null;
 const replayPlaybackClock = createReplayClock(() => {
   if (replayFrameIndex.value >= replayFrames.value.length - 1) { stopReplayPlayback(); return; }
-  if (firstReplayLockActive.value) return;
+  if (firstReplayLockActive.value || (safeRendererUrl.value && !rendererReady.value)) return;
   replayFrameIndex.value += 1;
-}, () => replaySpeedMs.value);
+}, () => replayInterval.value);
 let replayClockHandle: ReturnType<typeof setInterval> | null = null;
 let isPollingRun = false;
 let pendingRunPoll = false;
 let runPollingToken = 0;
 
-const safeRendererUrl = computed(() => {
-  const url = watchContext.value?.renderer_url?.trim() ?? '';
-  return url.startsWith('/api/v1/renderers/') ? url : '';
-});
+const safeRendererUrl = computed(() => rendererUrl(watchContext.value?.renderer_url));
 const canRestartRenderer = computed(() => canSeeTechnicalDetails.value && Boolean(safeRendererUrl.value));
 const runStatusLabel = computed(() => {
   if (isQueuedDuel.value) return 'Дуэль в очереди';
@@ -281,6 +395,9 @@ const backTarget = computed(() => {
   return '/lobbies';
 });
 const backLabel = computed(() => {
+  if (typeof route.query.back === 'string' && route.query.back.startsWith('/lobbies/')) {
+    return /[?&]team=/.test(route.query.back) ? 'К команде' : 'К лобби';
+  }
   if (run.value?.run_kind === 'single_task') return 'К задаче';
   if (run.value?.run_kind === 'competition_match') return 'К соревнованию';
   return 'К лобби';
@@ -342,11 +459,12 @@ const currentReplayFrame = computed<ReplayFrameView | null>(() => {
   return replayFrames.value[index] ?? null;
 });
 
+const frameHolds = computed(() => replayHolds(replayFrames.value));
 const replayFrameTick = computed(() => currentReplayFrame.value?.tick ?? 0);
 const matchPlayerStats = computed<MatchPlayerStat[]>(() => {
   const players = new Map<string, MatchPlayerStat>();
   const frame = currentReplayFrame.value?.frame ?? null;
-  collectFramePlayers(players, frame);
+  collectFrameStats(players, frame);
   if (players.size === 0 && isReplayAtLastFrame.value) {
     collectSummaryPlayers(players);
   }
@@ -443,7 +561,8 @@ const canStepBackward = computed(() => !firstReplayLockActive.value && replayFra
 const canStepForward = computed(
   () => !firstReplayLockActive.value && replayFrames.value.length > 0 && replayFrameIndex.value < replayFrames.value.length - 1,
 );
-const shouldAutoplayReplay = computed(() => isEmbedded.value || route.query.autoplay === '1');
+const shouldAutoplayReplay = computed(() => isEmbedded.value || route.query.autoplay === '1' ||
+  (route.query.autoplay !== '0' && run.value?.run_kind !== 'single_task'));
 const isReplayAtLastFrame = computed(
   () => !firstShowWaiting.value && replayFrames.value.length > 0 && replayFrameIndex.value >= replayFrames.value.length - 1,
 );
@@ -543,6 +662,15 @@ function replayPlacementsByTeam(): Record<string, number> {
 
 function normalizeTick(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function collectFrameStats(players: Map<string, MatchPlayerStat>, frame: unknown): void {
+  if (watchContext.value?.team_play && isRecord(frame) && isRecord(frame.scores)) {
+    for (const [teamId, score] of Object.entries(frame.scores)) {
+      players.set(teamId, buildPlayerStat({ id: teamId, name: playerDisplayName(teamId, teamId), teamId,
+        score: numericOrNull(score), life: null, shield: null, alive: true, place: summaryPlaceFor(teamId) }));
+    }
+  } else collectFramePlayers(players, frame);
 }
 
 function collectFramePlayers(players: Map<string, MatchPlayerStat>, value: unknown): void {
@@ -835,7 +963,7 @@ function compactTeamLabel(teamId: string): string {
   const participantName = participantNamesByTeam.value[teamId];
   if (participantName) return participantName;
   if (teamId.startsWith('builtin-')) return teamId.replace('builtin-', '');
-  if (watchContext.value?.participants.some(p => p.team_id === teamId && p.captain_user_id === sessionStore.nickname)) return 'ваш бот';
+  if (watchContext.value?.participants.some(p => p.team_id === teamId && (p.my_slots?.length || p.captain_user_id === sessionStore.nickname))) return 'ваш бот';
   if (teamId.startsWith('team_')) return `Игрок ${teamId.slice(-4)}`;
   return teamId;
 }
@@ -855,6 +983,7 @@ function appendConsoleLine(lines: BotConsoleLine[], raw: unknown, id: string, fa
 
   const type = typeof raw.type === 'string' ? raw.type : '';
   const hasConsoleShape =
+    ['bot_error','bot_timeout','compile_error'].includes(type) ||
     type === 'bot_print' ||
     type === 'print' ||
     type === 'stdout' ||
@@ -1056,18 +1185,14 @@ function sendToRenderer(message: Record<string, unknown>): void {
 
 function sendRendererInit(): void {
   if (!watchContext.value || !run.value) return;
-  sendToRenderer({
-    type: 'agp.renderer.init',
-    payload: {
-      gameId: watchContext.value.game_id,
-      gameSlug: watchContext.value.game_slug,
-      mode: run.value.run_kind,
-      runId: run.value.run_id,
-    },
-  });
+  const { game_id, game_slug, team_play, participants } = watchContext.value;
+  const names = team_play
+    ? Object.fromEntries(participants.map(p => [p.team_id, p.names_by_slot ?? {}]))
+    : undefined;
+  sendToRenderer(rendererInit(game_id, game_slug, run.value.run_kind, run.value.run_id, names));
 }
 
-function sendRendererStateAndResult(): void {
+function sendRendererStateAndResult(step = false): void {
   if (!run.value) return;
   const activeReplayFrame = currentReplayFrame.value;
   if (isTerminalStatus(run.value.status) && !activeReplayFrame && !replay.value) {
@@ -1079,15 +1204,13 @@ function sendRendererStateAndResult(): void {
     activeReplayFrame?.frame ??
     (isTerminalStatus(run.value.status) && shouldAutoplayReplay.value ? {} : run.value.result_payload ?? {});
 
-  sendToRenderer({
-    type: 'agp.renderer.state',
-    payload: {
-      motion: { duration_ms: firstReplayLockActive.value ? 180 : replayIsPlaying.value ? Math.min(180, replaySpeedMs.value / 2) : 0 },
-      tick: rendererTick.value,
-      phase: rendererPhase,
-      frame: rendererFrame,
-    },
-  });
+  const extra = replayHold(rendererFrame);
+  const motionDuration = firstReplayLockActive.value
+    ? (firstShowSample.value?.timeline.frame_ms ?? 180) + extra
+    : replayIsPlaying.value ? replayInterval.value : step ? 320 + extra : 0;
+  const localFrameMs = !firstReplayLockActive.value && !isEmbedded.value && activeReplayFrame
+    ? (step ? 320 : watchContext.value?.frame_ms ?? undefined) : undefined;
+  sendToRenderer(rendererState(rendererTick.value, rendererPhase, rendererFrame, motionDuration, localFrameMs));
   emitEmbeddedFrame({
     tick: rendererTick.value,
     phase: rendererPhase,
@@ -1143,7 +1266,7 @@ function emitEmbeddedFrame(payload: { tick: number; phase: string; frame: unknow
 
 function embeddedPlayerStatsForFrame(frame: unknown): MatchPlayerStat[] {
   const players = new Map<string, MatchPlayerStat>();
-  collectFramePlayers(players, frame);
+  collectFrameStats(players, frame);
   if (players.size === 0 && isReplayAtLastFrame.value) {
     collectSummaryPlayers(players);
   }
@@ -1213,6 +1336,7 @@ function stepReplay(delta: -1 | 1): void {
     return;
   }
   if (delta > 0 && canStepForward.value) {
+    animateNextStep = true;
     replayFrameIndex.value += 1;
   }
 }
@@ -1230,7 +1354,7 @@ function syncFirstReplayFrame(): void {
   const sample = firstShowSample.value;
   if (!sample) return;
   if (sample.timeline.started_at !== null && !replayFrames.value.length) return;
-  const position = firstShowPosition(sample, replayFrames.value.length, performance.now());
+  const position = firstShowPosition(sample, replayFrames.value.length, performance.now(), frameHolds.value);
   awaitingFirstShowTurn.value = position.waiting;
   const wasFollowing = followingFirstShow.value;
   followingFirstShow.value = position.following;
@@ -1299,12 +1423,20 @@ function onRendererMessage(event: MessageEvent): void {
   if (!type.startsWith('agp.renderer.')) {
     return;
   }
+  if (type === 'agp.renderer.hold') {
+    const local = replayIsPlaying.value && !firstReplayLockActive.value && !isEmbedded.value;
+    const extra = localReplayHold(data.payload, replayFrameTick.value, local);
+    if (extra > localHoldMs.value) localHoldMs.value = extra;
+    return;
+  }
   if (type === 'agp.renderer.shortcut' && ['Space', 'ArrowLeft', 'ArrowRight', 'Escape'].includes(data.payload?.code)) {
     handlePlaybackKeydown(new KeyboardEvent('keydown', { key: String(data.payload.key), code: data.payload.code }));
     return;
   }
   if (type === 'agp.renderer.ready') {
     syncFirstReplayFrame();
+    supportsOverlay.value = data.payload?.overlayControls === true;
+    sendLayout();
     rendererReady.value = true;
     const version = (data as { payload?: { version?: string } }).payload?.version;
     appendRendererLog('info', version ? `визуализация готова v${version}` : 'визуализация готова');
@@ -1540,8 +1672,10 @@ watch(replayFrames, () => {
 });
 
 watch(replayFrameIndex, () => {
+  localHoldMs.value = 0;
   clampReplayFrameIndex();
-  sendRendererStateAndResult();
+  sendRendererStateAndResult(animateNextStep);
+  animateNextStep = false;
 });
 
 
@@ -1553,7 +1687,7 @@ watch(replaySpeedMs, (delay) => {
 });
 
 function handlePlaybackKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') { fieldFullscreen.value = false; statsOpen.value = false; return; }
+  if (event.key === 'Escape') { fieldFullscreen.value = false; statsOpen.value = false; panel.value = null; return; }
   if (isEmbedded.value || firstReplayLockActive.value || event.ctrlKey || event.metaKey || event.altKey || isShortcutInput(event.target)) return;
   if (event.code === 'Space') {
     event.preventDefault();
@@ -1596,6 +1730,7 @@ onUnmounted(() => {
 .arena-match-source, .arena-match-field { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .arena-match-pane-head { display: flex; align-items: center; flex: none; gap: 8px; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--agp-border); font-size: 12px; }
 .arena-match-pane-head > .agp-panel-toggle { margin-left: auto; }
+.arena-match-source-head { flex-wrap: wrap; }
 .arena-match-source-head .form-select { width: auto; max-width: 50%; }
 .arena-match-code-time { color: var(--agp-text-muted); font-size: 11px; margin-left: auto; text-align: right; }
 .arena-match-source > .agp-code-editor { flex: 1; min-height: 0; overflow: hidden; }
@@ -1616,6 +1751,8 @@ onUnmounted(() => {
 .arena-match-technical dl { display: grid; grid-template-columns: auto 1fr; gap: 8px; margin: 12px 0 0; }
 .arena-match-technical dd { margin: 0; text-align: right; color: var(--agp-text); }
 .arena-match-mobile-players { display: none; }
+.arena-match-review--team .arena-match-mobile-players { display: inline-flex; }
+.arena-match-review--team:not(.arena-match-review--source) .arena-match-columns { grid-template-columns: minmax(0,1fr); }
 .arena-match-review--embedded { height: 100dvh; gap: 0; }
 .arena-match-review--embedded .arena-match-columns { grid-template-columns: minmax(0,1fr); gap: 0; }
 .arena-match-review--embedded .arena-match-field { border: 0; border-radius: 0; }
@@ -1633,5 +1770,113 @@ onUnmounted(() => {
   .arena-match-columns, .arena-match-review--source .arena-match-columns { grid-template-columns: minmax(0,1fr); }
   .arena-match-standings, .arena-match-review--source .arena-match-field { display: none; }
   .arena-match-review--fullscreen .arena-match-field { display: flex; }
+}
+
+.match-panes { display: contents; }
+.arena-match-review--overlay {
+  position: fixed;
+  inset: 0 var(--arena-tutor-width, 0px) 0 0;
+  height: 100dvh !important;
+  z-index: 110;
+  color-scheme: dark;
+}
+.arena-match-review--overlay .arena-match-field {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  border: none;
+  border-radius: 0;
+}
+.match-hud {
+  position: absolute;
+  inset: 6px 8px auto;
+  z-index: 5;
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+}
+.match-hud-group, .arena-match-review--overlay .arena-match-playback {
+  background: #071d36dc;
+  border: 1px solid #bee8ff3b;
+  border-radius: 14px;
+  color: #f6fcff;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 4px 12px #05173021;
+  pointer-events: auto;
+}
+.match-hud-group { display: flex; padding: 3px; align-items: center; min-width: 0; }
+.match-hud-group :is(button,a), .match-hud-group :deep(.arena-menu-trigger),
+.arena-match-review--overlay .arena-match-playback :deep(button.agp-icon-button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 9px;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  color: #f3fcff;
+  background: transparent;
+}
+.match-hud-group :is(button,a):hover, .match-hud-group button[aria-expanded=true],
+.match-hud-group :deep(.arena-menu-trigger:hover),
+.arena-match-review--overlay .arena-match-playback :deep(button.agp-icon-button:hover) { background: #68cfff38; }
+.match-hud-title { margin: 0 10px 0 4px; min-width: 0; width: max-content; max-width: 180px; }
+.match-hud-title :is(h1,small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; color: inherit; line-height: 16px; }
+.match-hud-title h1 { font-size: 13px; font-weight: 650; }
+.match-hud-title small { font-size: 11px; color: #bae2f6; }
+.arena-match-review--overlay .arena-match-playback {
+  position: absolute;
+  z-index: 3;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(940px, calc(100% - 16px));
+  height: 46px;
+  padding: 4px 9px;
+  --agp-text-muted: #c6e8fe;
+  --agp-primary: #61ddff;
+  --bs-secondary-color: #c6e8fe;
+  --bs-secondary-color-rgb: 198,232,254;
+}
+.arena-match-review--overlay .arena-match-playback :deep(.agp-speed-select) {
+  min-height: 0;
+  height: 32px;
+  width: 72px;
+  padding: 3px 22px 3px 8px;
+  background-color: #1d405f;
+  color: white;
+  border-color: #ffffff31;
+  font-size: 13px;
+}
+.arena-match-review--overlay .arena-match-playback :deep(.agp-player-range::-webkit-slider-runnable-track) { background: #6ea3c452; }
+.arena-match-review--overlay .arena-match-playback :deep(.agp-icon-button--replay) { background: #2471cb !important; }
+.match-hud-panel, .arena-match-review--overlay :is(.arena-match-code-error,.replay-error) {
+  position: absolute;
+  bottom: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  width: min(940px, calc(100% - 16px));
+  background: var(--agp-surface);
+  border-radius: 12px;
+  max-height: min(45dvh, 360px);
+  overflow: auto;
+  box-shadow: 0 8px 26px #031b3780;
+}
+.match-hud-panel .arena-match-insights { max-height: none; }
+.match-hud-panel .agp-bot-console { height: min(38dvh, 240px); }
+.match-hud-close { position: absolute; right: 4px; top: 3px; z-index: 1; background: var(--agp-surface); color: var(--agp-text); }
+.arena-match-review--overlay :is(.arena-match-code-error,.replay-error) { z-index: 2; }
+@media (max-width: 960px) {
+  .match-hud-title { display:none; }
+}
+@media (max-width: 520px) {
+  .arena-match-review--overlay .arena-match-playback { padding: 4px; gap: 4px; flex-wrap: nowrap; }
+  .arena-match-review--overlay .arena-match-playback :deep(.agp-replay-transport) { gap: 0; }
+  .arena-match-review--overlay .arena-match-playback :deep(.agp-replay-position) { min-width: 0; font-size: 10px; white-space: nowrap; }
+  .arena-match-review--overlay .arena-match-playback :deep(.agp-speed-select) { width: 60px; padding-left: 4px; background-position: right 4px center; }
 }
 </style>

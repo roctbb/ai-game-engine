@@ -10,12 +10,18 @@ from random import SystemRandom
 
 from execution.application.service import CreateRunInput, ExecutionService
 from execution.domain.model import Run, RunKind, RunStatus, WorkerStatus
+from execution.domain.result_payload import longest_replay, replay_timing
 from game_catalog.application.service import GameCatalogService
 from team_workspace.application.service import TeamWorkspaceService
 from training_lobby.application.repositories import LobbyRepository
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus, LobbyTeamState
 from shared.config.settings import settings
 from shared.kernel import ConflictError, ExternalServiceError, InvariantViolationError, NotFoundError, new_id, utc_now
+from shared.kernel.replay import MILLISECOND
+
+
+class LobbyNotFoundError(NotFoundError):
+    """Distinguish a missing lobby from a missing game or participant."""
 
 
 @dataclass(slots=True)
@@ -31,7 +37,10 @@ class CreateLobbyInput:
 _ACTIVE_RUN_STATUSES = {RunStatus.CREATED, RunStatus.QUEUED, RunStatus.RUNNING}
 _TERMINAL_RUN_STATUSES = {RunStatus.FINISHED, RunStatus.FAILED, RunStatus.TIMEOUT, RunStatus.CANCELED}
 _REPLAYABLE_RUN_STATUSES = {RunStatus.FINISHED}
-_LOBBY_REPLAY_FRAME_MS = 500
+def _frame_ms(lobby: Lobby) -> int:
+    return (lobby.roster or {}).get("frame_ms", 500)
+
+
 _LOBBY_RESULT_SECONDS = 5
 _LOBBY_ONLINE_VIEWER_TTL_SECONDS = 20
 _LOBBY_LIVE_CACHE_TTL_SECONDS = 0.75
@@ -70,7 +79,7 @@ _MutationResult = TypeVar('_MutationResult')
 def _serialize_lobby_mutation(method: Callable[..., _MutationResult]) -> Callable[..., _MutationResult]:
     @wraps(method)
     def protected(self: TrainingLobbyService, lobby_id: str, *args: object, **kwargs: object) -> _MutationResult:
-        with self._lobby_mutation(lobby_id):
+        with self.mutation(lobby_id):
             return method(self, lobby_id, *args, **kwargs)
     return protected
 
@@ -223,6 +232,7 @@ class LobbyMatchGroupView:
     replay_frame_index: int
     winner_team_ids: tuple[str, ...]
     scores_by_team: dict[str, float]
+    kind: str = "training"
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,8 +333,27 @@ class TrainingLobbyService:
             access_code=data.access_code,
             max_teams=data.max_teams,
         )
+        if config := game.active_version.team_play:
+            lobby.roster = {"members": {}, "invites": {}, "frame_ms": config["frame_ms"]}
         self._repository.save(lobby)
         return lobby
+
+    @contextmanager
+    def mutation(self, lobby_id: str):
+        from training_lobby.application.guard import request_admissions
+        from shared.kernel import ForbiddenError
+
+        with self._lobby_mutation(lobby_id):
+            admission = request_admissions.get().get(lobby_id)
+            if admission:
+                lobby = self.get_lobby(lobby_id)
+                if (lobby.guard_version, lobby.guard_room_id, lobby.guard_actor_id) != admission:
+                    raise ForbiddenError("Условия учебной сети изменились. Повторите вход.")
+            yield
+
+    def roster(self, lobby_id, session):
+        from training_lobby.application.roster import Roster
+        return Roster(self.get_lobby(lobby_id), session, self._game_catalog, self._team_workspace, self._repository)
 
     def list_lobbies(self) -> list[Lobby]:
         return self._repository.list()
@@ -332,11 +361,13 @@ class TrainingLobbyService:
     def get_lobby(self, lobby_id: str) -> Lobby:
         lobby = self._repository.get(lobby_id)
         if lobby is None:
-            raise NotFoundError(f"Лобби {lobby_id} не найдено")
+            raise LobbyNotFoundError(f"Лобби {lobby_id} не найдено")
         return lobby
 
     def find_user_team_in_lobby(self, lobby_id: str, user_id: str) -> str | None:
         lobby = self.get_lobby(lobby_id)
+        if lobby.roster is not None:
+            return lobby.member_team(user_id)
         game_teams = self._team_workspace.list_teams_by_game_and_captain(
             game_id=lobby.game_id,
             captain_user_id=user_id,
@@ -363,7 +394,11 @@ class TrainingLobbyService:
                 return
             lobby = self.get_lobby(lobby_id)
             self._expire_offline_queue(lobby, now)
-            own_teams = self._team_workspace.list_teams_by_game_and_captain(lobby.game_id, user_id)
+            if lobby.roster is not None:
+                own_id = lobby.member_team(user_id)
+                own_teams = (self._team_workspace.get_team(own_id),) if own_id else ()
+            else:
+                own_teams = self._team_workspace.list_teams_by_game_and_captain(lobby.game_id, user_id)
             for team in own_teams:
                 state = lobby.teams.get(team.team_id)
                 if state is not None:
@@ -379,6 +414,8 @@ class TrainingLobbyService:
     @_serialize_lobby_mutation
     def ensure_user_joined(self, lobby_id: str, user_id: str, access_code: str | None, *, bypass_access_code: bool = False) -> tuple[Lobby, str]:
         lobby = self.get_lobby(lobby_id)
+        if lobby.roster is not None:
+            raise InvariantViolationError("Используйте управление составом команды")
         existing_team_id = self.find_user_team_in_lobby(lobby_id=lobby_id, user_id=user_id)
         if existing_team_id is not None:
             return lobby, existing_team_id
@@ -394,6 +431,8 @@ class TrainingLobbyService:
         return lobby, team.team_id
 
     def set_ready_for_user(self, lobby_id: str, user_id: str, ready: bool) -> Lobby:
+        if self.get_lobby(lobby_id).roster is not None:
+            raise InvariantViolationError("Используйте очередь команды")
         team_id = self.find_user_team_in_lobby(lobby_id=lobby_id, user_id=user_id)
         if team_id is None:
             raise NotFoundError("Пользователь не состоит в лобби")
@@ -401,6 +440,8 @@ class TrainingLobbyService:
 
     @_serialize_lobby_mutation
     def stop_for_user(self, lobby_id: str, user_id: str) -> Lobby:
+        if self.get_lobby(lobby_id).roster is not None:
+            raise InvariantViolationError("Используйте очередь команды")
         team_id = self.find_user_team_in_lobby(lobby_id=lobby_id, user_id=user_id)
         if team_id is None:
             raise NotFoundError("Пользователь не состоит в лобби")
@@ -426,7 +467,7 @@ class TrainingLobbyService:
     def get_live_view(self, lobby_id: str, user_id: str) -> LobbyLiveView:
         lobby = self.get_lobby(lobby_id)
         runs, active_runs, cycle = self._get_cached_lobby_live_state(lobby)
-        duels = self._current_duel_groups(list(runs))
+        duels = self._current_duel_groups(list(runs), lobby)
         if duels:
             cycle = replace(cycle, current_match_groups=cycle.current_match_groups + tuple(duels))
             if cycle.phase not in {"simulation", "replay", "result"}:
@@ -444,6 +485,8 @@ class TrainingLobbyService:
             team_id
             for group in cycle.current_match_groups
             if group.status != "queued"
+            # A finished practice remains watchable while its team can already queue.
+            and not (group.kind == "practice" and group.status in {"replay", "result"})
             for team_id in group.team_ids
         }
         playing_team_ids_set = {run.team_id for run in active_runs if run.status is RunStatus.RUNNING}
@@ -476,7 +519,7 @@ class TrainingLobbyService:
             preparing_team_ids.append(team_id)
         preparing_team_ids = sorted(set(preparing_team_ids))
 
-        my_status = "not_in_lobby"
+        my_status = "joined" if user_id in (lobby.roster or {}).get("members", {}) else "not_in_lobby"
         if my_team_id is not None:
             if my_team_id in playing_team_ids:
                 my_status = "playing"
@@ -524,7 +567,7 @@ class TrainingLobbyService:
             replay_started_at=cycle.replay_started_at,
             replay_until=cycle.replay_until,
             result_until=cycle.result_until,
-            cycle_frame_ms=_LOBBY_REPLAY_FRAME_MS,
+            cycle_frame_ms=_frame_ms(lobby),
             cycle_replay_frame_index=cycle.replay_frame_index,
             cycle_replay_frame_count=cycle.replay_frame_count,
             cycle_winner_team_ids=cycle.winner_team_ids,
@@ -544,6 +587,8 @@ class TrainingLobbyService:
         lobby = self.get_lobby(lobby_id)
         team = self._team_workspace.get_team(team_id)
 
+        if lobby.roster is not None or team.lobby_id:
+            raise InvariantViolationError("Вступить можно только по приглашению из лобби")
         if team.game_id != lobby.game_id:
             raise InvariantViolationError("Команда может вступать только в лобби своей игры")
         for existing_team_id in lobby.teams:
@@ -560,6 +605,8 @@ class TrainingLobbyService:
     @_serialize_lobby_mutation
     def leave_team(self, lobby_id: str, team_id: str) -> Lobby:
         lobby = self.get_lobby(lobby_id)
+        if lobby.roster is not None:
+            raise InvariantViolationError("Используйте управление составом команды")
         self._ensure_team_can_leave(lobby=lobby, team_id=team_id)
         canceled_run_ids = self._cancel_active_training_runs_for_team(
             lobby=lobby,
@@ -567,6 +614,7 @@ class TrainingLobbyService:
             message="team_left_lobby",
         )
         lobby.leave_team(team_id)
+        lobby.guard_bindings.pop(self._team_workspace.get_team(team_id).captain_user_id, None)
         if canceled_run_ids:
             self._remove_canceled_groups_from_lobby(lobby=lobby, canceled_run_ids=canceled_run_ids)
             self._clear_lobby_derived_caches(lobby_id)
@@ -673,6 +721,8 @@ class TrainingLobbyService:
         access: LobbyAccess | None = None,
         access_code: str | None = None,
         max_teams: int | None = None,
+        tutor_mode: str | None = None,
+        tutor_model: str | None = None,
     ) -> Lobby:
         lobby = self.get_lobby(lobby_id)
         lobby.update_settings(
@@ -681,6 +731,10 @@ class TrainingLobbyService:
             access_code=access_code,
             max_teams=max_teams,
         )
+        if tutor_mode is not None:
+            lobby.tutor_mode = tutor_mode
+        if tutor_model is not None:
+            lobby.tutor_model = None if tutor_model == "default" else tutor_model
         self._repository.save(lobby)
         self.cleanup_training_match_archive(lobby_id=lobby_id)
         return lobby
@@ -694,7 +748,7 @@ class TrainingLobbyService:
         self._repository.delete(lobby_id)
 
     @_serialize_lobby_mutation
-    def create_duel(self, lobby_id: str, user_id: str, opponent_team_id: str) -> list[str]:
+    def create_duel(self, lobby_id: str, user_id: str, opponent_team_id: str, *, practice=False, practice_character=None) -> list[str]:
         lobby = self.get_lobby(lobby_id)
         if lobby.kind is not LobbyKind.TRAINING or lobby.status not in {LobbyStatus.OPEN, LobbyStatus.RUNNING}:
             raise InvariantViolationError("Дуэль доступна в открытом тренировочном лобби")
@@ -710,13 +764,21 @@ class TrainingLobbyService:
         if not game.is_multiplayer or not minimum <= 2 <= maximum:
             raise InvariantViolationError("Эта игра не поддерживает матч двух игроков")
         pair = {own, opponent_team_id}
+        if not all(self.team_has_network(lobby, team_id) for team_id in pair):
+            raise InvariantViolationError("Для дуэли оба игрока должны подтвердить учебную сеть")
+        if practice and (lobby.roster is None or not self.is_demo_bot(opponent_team_id)):
+            raise InvariantViolationError("Пробный запуск доступен только против демонстрационной команды")
         for team_id in pair:
+            if practice and team_id == own:
+                continue
             compatible = self._team_workspace.evaluate_compatibility(team_id=team_id, game_id=lobby.game_id, version_id=lobby.game_version_id)
             if not compatible.compatible:
                 raise InvariantViolationError("Для дуэли нужно заполнить код обоих игроков")
         runs = self._execution.list_runs(lobby_id=lobby_id, run_kind=RunKind.TRAINING_MATCH, include_result_payload=False)
         active = [run for run in runs if run.status in _ACTIVE_RUN_STATUSES]
         existing = next((run for run in active if run.team_id == own and run.execution_options.get("duel_opponent") == opponent_team_id), None)
+        if existing and (practice or existing.execution_options.get("practice")):
+            raise InvariantViolationError("Дождитесь окончания предыдущего запуска")
         if existing:
             peers = [run.run_id for run in active
                      if run.execution_options.get("duel_id") == existing.execution_options["duel_id"]]
@@ -726,13 +788,15 @@ class TrainingLobbyService:
         # even if its participants are finishing another match first.
         snapshots = {team_id: self._team_workspace.create_snapshot(
             team_id=team_id, game_id=lobby.game_id, version_id=lobby.game_version_id,
-        ).snapshot_id for team_id in (own, opponent_team_id)}
+        ).snapshot_id for team_id in (own, opponent_team_id) if not practice or team_id != own}
+        if practice:
+            snapshots[own] = self._practice_snapshot(lobby, user_id, own, opponent_team_id, practice_character)
         created: list[str] = []
         try:
             for team_id in (own, opponent_team_id):
                 run = self._execution.create_run(CreateRunInput(team_id=team_id, game_id=lobby.game_id,
                     requested_by=user_id, run_kind=RunKind.TRAINING_MATCH, lobby_id=lobby_id,
-                    version_id=lobby.game_version_id, execution_options={"duel_id": duel_id,
+                    version_id=lobby.game_version_id, execution_options={"duel_id": duel_id, "practice": practice,
                     "duel_team_ids": [own, opponent_team_id], "duel_snapshot_ids": snapshots,
                     "duel_opponent": opponent_team_id if team_id == own else own}))
                 created.append(run.run_id)
@@ -742,6 +806,45 @@ class TrainingLobbyService:
             raise
         self._clear_lobby_derived_caches(lobby_id)
         return created
+
+    def _practice_snapshot(self, lobby, uid, own, opponent, practice_character=None):
+        """Use the author's private draft with demo allies, leaving all published slots intact."""
+        from copy import deepcopy
+        from training_lobby.application.roster import validate_source
+
+        member = lobby.roster["members"][uid]
+        version = self._game_catalog.get_version(lobby.game_id, lobby.game_version_id)
+        if lobby.teams[own].training_only:
+            training = deepcopy(self._team_workspace.get_team(own))
+            training.lineup["name"] += " · проба"
+            for index, (slot, position) in enumerate(member["positions"].items(), 1):
+                revision, code = self._repository.draft(lobby.lobby_id, uid, position["character"], slot)
+                if not code.strip():
+                    raise InvariantViolationError(f"Сохраните программу персонажа № {index}")
+                validate_source(code, version.team_play["function"])
+                training.publish(slot, code).revision = revision
+            return self._team_workspace.capture(training, version).snapshot_id
+        role = member.get("character")
+        if not role:
+            raise InvariantViolationError("Сначала выберите персонажа")
+        if practice_character and practice_character != role:
+            if not version.team_play.get("closed_lineups") or not any(
+                item["key"] == practice_character for item in version.team_play["character_types"]
+            ):
+                raise InvariantViolationError("Проба с этим героем недоступна")
+            role = practice_character
+        revision, code = self._repository.draft(lobby.lobby_id, uid, role)
+        validate_source(code, version.team_play["function"])
+        demo = deepcopy(self._team_workspace.get_team(opponent))
+        demo.team_id = own
+        demo.lineup["name"] = self._team_workspace.get_team(own).name + " · проба"
+        roles = demo.lineup["characters"]
+        slot = next((s for s, value in roles.items() if value == role), member["slot"])
+        roles[slot] = role
+        demo.lineup["authors"] = {slot: uid}
+        demo.lineup["names_by_slot"] = {slot: member["name"]}
+        demo.publish(slot, code).revision = revision
+        return self._team_workspace.capture(demo, version).snapshot_id
 
     def _dispatch_waiting_duels(self, lobby: Lobby, runs: list[Run]) -> bool:
         groups: dict[str, list[Run]] = {}
@@ -758,6 +861,10 @@ class TrainingLobbyService:
             if not waiting:
                 continue
             teams = {run.team_id for run in group}
+            if not all(self.team_has_network(lobby, team_id) for team_id in teams):
+                self._cancel_unqueued_batch_runs(run_ids=[run.run_id for run in waiting], message="guard_authorization_required")
+                changed = True
+                continue
             expected = set(group[0].execution_options.get("duel_team_ids") or teams)
             if (len(group) != 2 or teams != expected or not teams <= lobby.teams.keys()
                     or any(run.status not in _ACTIVE_RUN_STATUSES for run in group)):
@@ -784,7 +891,7 @@ class TrainingLobbyService:
             self._clear_lobby_derived_caches(lobby.lobby_id)
         return changed
 
-    def _current_duel_groups(self, runs: list[Run]) -> list[LobbyMatchGroupView]:
+    def _current_duel_groups(self, runs: list[Run], lobby: Lobby) -> list[LobbyMatchGroupView]:
         grouped: dict[str, list[Run]] = {}
         for run in runs:
             if duel_id := run.execution_options.get("duel_id"):
@@ -797,15 +904,15 @@ class TrainingLobbyService:
             if not active and not all(run.status is RunStatus.FINISHED for run in items):
                 continue
             start = max((_datetime_or_none(run.finished_at) for run in items if run.finished_at), default=None)
-            count = max((self._replay_frames_count(self._ensure_payload(run)) for run in items), default=1)
-            elapsed = (now - start).total_seconds() if start else 0
-            duration = max(1, count * _LOBBY_REPLAY_FRAME_MS / 1000)
-            if not active and elapsed >= duration + _LOBBY_RESULT_SECONDS:
+            timing = longest_replay((self._ensure_payload(run) for run in items), _frame_ms(lobby))
+            elapsed_ms = (now - start) / MILLISECOND if start else 0
+            duration_ms = max(1000, timing.duration_ms)
+            if not active and elapsed_ms >= duration_ms + _LOBBY_RESULT_SECONDS * 1000:
                 continue
             views.append(self._build_match_group_view(group_id=duel_id, batch_id=duel_id,
                 run_ids=[run.run_id for run in items], runs_by_id={run.run_id: run for run in items},
-                archived=False, replay_started_at=start if elapsed < duration else None,
-                replay_frame_index=int(elapsed * 1000 / _LOBBY_REPLAY_FRAME_MS)))
+                archived=False, replay_started_at=start if elapsed_ms < duration_ms else None,
+                replay_frame_index=timing.index_at(elapsed_ms)))
         return views
 
     @_serialize_lobby_mutation
@@ -820,7 +927,7 @@ class TrainingLobbyService:
             include_result_payload=False,
         )
         current_run_ids = {run_id for group in self._current_match_groups(lobby) for run_id in group}
-        current_run_ids.update(run_id for group in self._current_duel_groups(runs) for run_id in group.run_ids)
+        current_run_ids.update(run_id for group in self._current_duel_groups(runs, lobby) for run_id in group.run_ids)
         finished_runs = [
             run
             for run in runs
@@ -1061,7 +1168,7 @@ class TrainingLobbyService:
         ready_team_ids = [
             state.team_id
             for state in lobby.teams.values()
-            if state.ready
+            if state.ready and self.team_has_network(lobby, state.team_id)
         ]
         ready_team_ids = [team_id for team_id in ready_team_ids if team_id not in busy_team_ids]
         ready_team_ids.sort(key=lambda team_id: not self.is_team_online(lobby.teams[team_id]))
@@ -1078,7 +1185,7 @@ class TrainingLobbyService:
             )
             scheduled = {team_id for group in scheduled_team_groups for team_id in group}
             tail = [team_id for team_id in ready_team_ids if team_id not in scheduled]
-            if tail:
+            if tail and lobby.roster is None:
                 offline = [
                     state.team_id for state in lobby.teams.values()
                     if not self.is_team_online(state) and state.team_id not in busy_team_ids
@@ -1369,6 +1476,8 @@ class TrainingLobbyService:
     def switch_game_version(self, lobby_id: str, version_id: str) -> Lobby:
         lobby = self.get_lobby(lobby_id)
         target_version = self._game_catalog.get_version(game_id=lobby.game_id, version_id=version_id)
+        if target_version.team_play != self._game_catalog.get_version(lobby.game_id, lobby.game_version_id).team_play:
+            raise InvariantViolationError("Изменились правила состава. Создайте новое лобби")
         self._game_catalog.assert_compatible_slot_schema(
             game_id=lobby.game_id,
             current_version_id=lobby.game_version_id,
@@ -1466,16 +1575,16 @@ class TrainingLobbyService:
                 (_datetime_or_none(run.finished_at) for run in terminal_runs),
                 default=None,
             )
-            replay_frame_count = max((self._replay_frames_count(run) for run in terminal_runs), default=1)
-            replay_seconds = max(1.0, replay_frame_count * _LOBBY_REPLAY_FRAME_MS / 1000)
+            timings = {run.run_id: replay_timing(run, _frame_ms(lobby)) for run in terminal_runs}
+            timing = max(timings.values(), key=lambda item: item.duration_ms)
+            replay_frame_count = timing.frame_count
+            replay_seconds = max(1.0, timing.duration_ms / 1000)
             replay_until = replay_started_at + timedelta(seconds=replay_seconds) if replay_started_at else None
             result_until = replay_until + timedelta(seconds=_LOBBY_RESULT_SECONDS) if replay_until else None
             now = utc_now()
             if replay_started_at and replay_until and now < replay_until:
-                frame_index = min(
-                    replay_frame_count - 1,
-                    max(0, int((now - replay_started_at).total_seconds() / (_LOBBY_REPLAY_FRAME_MS / 1000))),
-                )
+                elapsed_ms = (now - replay_started_at) / MILLISECOND
+                frame_index = timing.index_at(elapsed_ms)
                 current_match_groups = tuple(
                     self._build_match_group_view(
                         group_id=f"current-{index}",
@@ -1484,7 +1593,10 @@ class TrainingLobbyService:
                         runs_by_id={run.run_id: run for run in terminal_runs},
                         archived=False,
                         replay_started_at=replay_started_at,
-                        replay_frame_index=frame_index,
+                        replay_frame_index=max(
+                            (timings[rid] for rid in group if rid in timings),
+                            key=lambda item: item.duration_ms, default=timing,
+                        ).index_at(elapsed_ms),
                     )
                     for index, group in enumerate(groups)
                 )
@@ -1809,7 +1921,9 @@ class TrainingLobbyService:
             default=None,
         )
         frame_count = max((self._replay_frames_count(run) for run in payload_runs), default=1)
+        options = runs[0].execution_options if runs else {}
         return LobbyMatchGroupView(
+            kind="practice" if options.get("practice") else "duel" if options.get("duel_id") else "training",
             group_id=group_id,
             batch_id=batch_id,
             run_ids=tuple(run.run_id for run in runs),
@@ -1857,6 +1971,15 @@ class TrainingLobbyService:
             last_seen is not None
             and (utc_now() - last_seen).total_seconds() <= _LOBBY_ONLINE_VIEWER_TTL_SECONDS
         ) or any(self.is_team_online(state) for state in lobby.teams.values())
+
+    def team_has_network(self, lobby: Lobby, team_id: str) -> bool:
+        if not lobby.fair_mode:
+            return True
+        from training_lobby.application.guard import team_has_network
+        team = self._team_workspace.get_team(team_id)
+        if lobby.roster is not None and not self.is_demo_bot(team_id):
+            return all(team_has_network(lobby, member) for member in team.lineup["authors"].values())
+        return team_has_network(lobby, team.captain_user_id)
 
     def is_demo_bot(self, team_id: str) -> bool:
         cached = self._demo_bot_cache.get(team_id)

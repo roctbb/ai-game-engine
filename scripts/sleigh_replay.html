@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" />
+  <title>Погоня за санями · Кубок северного ветра</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+      height: 100dvh;
+      color: #fff;
+      background: #0d2441;
+      font: 600 clamp(12px, 2vmin, 16px) system-ui;
+    }
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 2vw;
+      background: #091e37;
+    }
+    button,
+    select {
+      border: 1px solid #5280a1;
+      border-radius: 11px;
+      padding: 0.58em 0.76em;
+      color: inherit;
+      background: #153754;
+      cursor: pointer;
+      font: inherit;
+    }
+    button:hover,
+    select:hover {
+      background: #235076;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    #play {
+      min-width: 6.5em;
+    }
+    #play,
+    #go {
+      background: #ffdf89;
+      color: #0e2643;
+      border-color: transparent;
+      font-weight: 800;
+    }
+    #go {
+      font-size: clamp(16px, 2.4vmin, 24px);
+      padding: 0.78em 1.65em;
+      border-radius: 999px;
+    }
+    #go:hover,
+    #play:hover {
+      background: #fff1b7;
+    }
+    #seek {
+      min-width: 100px;
+      max-width: 38vw;
+      flex: 1;
+      accent-color: #54cfff;
+      cursor: pointer;
+    }
+    #games {
+      max-width: 35vw;
+    }
+    #intro {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      align-content: center;
+      gap: 2vmin;
+      background: radial-gradient(ellipse at 50% 30%, #16517b, #071931 80%);
+      text-align: center;
+    }
+    #intro[hidden] {
+      display: none;
+    }
+    #intro img {
+      width: 100%;
+      height: 54vh;
+      object-fit: cover;
+      object-position: center 42%;
+      mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
+    }
+    h1,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(24px, 6.6vmin, 66px);
+      letter-spacing: -0.04em;
+    }
+    p {
+      font-size: clamp(14px, 2.4vmin, 24px);
+      color: #bae6ff;
+    }
+    @media (max-width: 1180px) {
+      #games {
+        max-width: 100%;
+        flex: 1;
+      }
+      #seek {
+        order: 10;
+        min-width: 85vw;
+        max-width: 100%;
+      }
+      footer {
+        gap: 4px;
+        padding: 5px;
+      }
+      button,
+      select {
+        padding: 0.51em 0.5em;
+      }
+    }
+    @media (max-width: 750px) {
+      footer {
+        display: grid;
+        grid-template-columns: repeat(20, minmax(0, 1fr));
+      }
+      footer button {
+        grid-column: span 5;
+      }
+      #games,
+      #seek {
+        grid-column: 1/-1;
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+      }
+      #play {
+        min-width: 4.5em;
+      }
+      #hit,
+      #pair,
+      #guard,
+      #delivery,
+      #wind {
+        grid-column: span 4;
+        padding-inline: 0;
+        font-size: min(2.7vw, 12px);
+      }
+      #hit {
+        grid-column: span 5;
+      }
+      #delivery {
+        grid-column: span 3;
+      }
+      #speed {
+        grid-column: 16 / -1;
+        grid-row: 2;
+      }
+      #intro img {
+        height: 42vh;
+      }
+    }
+    @media (max-width: 410px) {
+      footer {
+        font-size: 11px;
+        gap: 2px;
+      }
+      button,
+      select {
+        padding-inline: 0.32em;
+      }
+    }
+  </style>
+  <iframe sandbox="allow-scripts" title="Игровое поле"></iframe>
+  <footer>
+    <select id="games" aria-label="Матч"></select>
+    <button id="backward" aria-label="На ход назад">−1</button>
+    <button id="play">Пауза</button>
+    <button id="forward" aria-label="На ход вперёд">+1</button>
+    <input type="range" min="0" value="0" id="seek" aria-label="Ход" />
+    <button id="hit" title="Показать следующее попадание с замедлением">К попаданию</button>
+    <button id="guard" title="Показать, как блок или снеговик принимает удар за эльфа с подарком">К защите</button>
+    <button id="pair" title="Показать два броска одного Гринча за два хода подряд">Два броска</button>
+    <button id="delivery" title="Показать следующую доставку подарка" aria-label="К доставке">🎁 +10</button>
+    <button id="wind" title="Показать начало следующего периода ветра">К ветру</button>
+    <select id="speed" aria-label="Скорость">
+      <option value="0.5">½×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+    </select>
+  </footer>
+  <div id="intro">
+    <img alt="" src="__COVER__" />
+    <h1>Погоня за санями</h1>
+    <p>Кубок северного ветра <span id="format"></span></p>
+    <button id="go" disabled>Смотреть турнир</button>
+  </div>
+  <script type="application/json" id="data">
+    __DATA__
+  </script>
+  <script>
+    const $ = (q) => document.querySelector(q);
+    const { matches, renderer } = JSON.parse($('#data').textContent);
+    const tournament = matches.filter((m) => !m.is_practice);
+    const teamCount = new Set(tournament.flatMap((m) => m.frames[0].frame.teams.map((t) => t.id))).size;
+    function countLabel(n, words) {
+      const last = n % 10;
+      const many = n % 100 >= 11 && n % 100 <= 14;
+      return n + ' ' + words[many || !last || last > 4 ? 2 : last === 1 ? 0 : 1];
+    }
+    const series = tournament.filter((m) => !m.is_final);
+    const summary = teamCount ? [countLabel(teamCount, ['команда', 'команды', 'команд'])] : [];
+    if (series.length) summary.push(countLabel(series.length, ['матч', 'матча', 'матчей']));
+    if (matches.some((m) => m.is_final)) summary.push('решающий матч');
+    if (matches.some((m) => m.is_practice)) summary.push('тренировка');
+    $('#format').textContent = '· ' + summary.join(' · ');
+    if (matches.length === 1) $('#go').textContent = 'Смотреть матч';
+    else if (matches.every((m) => m.label)) $('#go').textContent = 'Сравнить повторы';
+    const plane = $('iframe'),
+      select = $('#games'),
+      play = $('#play'),
+      seek = $('#seek');
+    let timer,
+      playing = false,
+      match,
+      pairs = [],
+      tick = 0;
+    if (matches.length === 1) select.disabled = true;
+    for (const [j, m] of matches.entries()) {
+      const names = m.frames[0].frame.teams.map((t) => t.name).join(' — ');
+      const label = m.is_practice ? 'Тренировка' : m.is_final ? 'Финал' : series.indexOf(m) + 1;
+      select.add(new Option(label + ' · ' + (m.label || names), String(j)));
+    }
+    if (series.length) select.value = String(matches.indexOf(series[0]));
+    function send(type, payload) {
+      plane.contentWindow.postMessage({ type: 'agp.renderer.' + type, payload }, '*');
+    }
+    function fitFrame() {
+      send('layout', { width: plane.clientWidth, height: plane.clientHeight });
+    }
+    function show(n, animate = false) {
+      clearTimeout(timer);
+      tick = Math.max(0, Math.min(n, match.frames.length - 1));
+      seek.value = tick;
+      const row = match.frames[tick];
+      // Older tournaments did not reserve a separate pause for scoring.
+      const delivery = row.frame.effects.some((e) => e.kind === 'deliver');
+      const volley = row.frame.effects
+        .filter((e) => e.kind === 'shot')
+        .reduce((n, e) => n + (e.protected ? 1500 : e.impact === 'hit' ? 1200 : 680), 0);
+      const ms =
+        (delivery ? Math.min(2220, Math.max(220, volley) + 1150) : 220 + row.frame.replay_hold_ms) /
+        Number($('#speed').value);
+      send('state', { ...row, motion: { duration_ms: animate ? ms : 0 } });
+      if (tick === match.frames.length - 1) playing = false;
+      play.textContent = playing ? 'Пауза' : tick === match.frames.length - 1 ? 'Заново' : 'Старт';
+      $('#backward').disabled = tick === 0;
+      $('#forward').disabled = tick === match.frames.length - 1;
+      if (playing) timer = setTimeout(() => show(tick + 1, true), ms);
+      return ms;
+    }
+    function startsPair(row, i, rows) {
+      const next = rows[i + 1];
+      return next?.tick === row.tick + 1 && row.frame.effects.some(
+        (a) => a.kind === 'shot' && next.frame.effects.some((b) => b.kind === 'shot' && b.side === a.side)
+      );
+    }
+    function begin(at = 0, pair = false) {
+      $('#intro').hidden = true;
+      match = matches[Number(select.value)];
+      seek.max = String(match.frames.length - 1);
+      pairs = match.frames.filter(startsPair).map((row) => row.tick);
+      $('#pair').disabled = !pairs.length;
+      $('#guard').disabled = !match.frames.some(hasGuard);
+      send('init', { playerNames: match.names });
+      if (pair && pairs.includes(at)) return showPair(at);
+      playing = !at;
+      if (at) show(at - 1);
+      show(at, !!at);
+    }
+    function skip(n, animate = false) {
+      playing = false;
+      return show(n, animate);
+    }
+    function showPair(n) {
+      skip(n - 1);
+      const ms = skip(n, true);
+      timer = setTimeout(() => skip(n + 1, true), ms);
+    }
+    function toggle() {
+      if (playing) {
+        clearTimeout(timer);
+        playing = false;
+        play.textContent = 'Старт';
+      } else {
+        playing = true;
+        show(tick === match.frames.length - 1 ? 0 : tick + 1, true);
+      }
+    }
+    $('#go').onclick = () => begin();
+    select.onchange = () => begin();
+    play.onclick = toggle;
+    $('#backward').onclick = () => skip(tick - 1);
+    $('#forward').onclick = () => skip(tick + 1, true);
+    seek.oninput = () => skip(Number(seek.value));
+    function nextEvent(test) {
+      const events = match.frames.filter(test);
+      const event = events.find((row) => row.tick > tick) || events[0];
+      if (!event) return;
+      skip(event.tick - 1);
+      skip(event.tick, true);
+    }
+    $('#hit').onclick = () => nextEvent((row) => row.frame.effects.some((e) => e.impact === 'hit'));
+    const hasGuard = (row) => row.frame.effects.some((e) => e.protected);
+    $('#guard').onclick = () => nextEvent(hasGuard);
+    $('#pair').onclick = () => showPair(pairs.find((n) => n > tick) ?? pairs[0]);
+    $('#delivery').onclick = () => nextEvent((row) => row.frame.effects.some((e) => e.kind === 'deliver'));
+    $('#wind').onclick = () =>
+      nextEvent((row, i, rows) => row.frame.weather?.wind && !rows[i - 1]?.frame.weather?.wind);
+    addEventListener('keydown', (e) => {
+      if (!match || ['BUTTON', 'INPUT', 'SELECT'].includes(e.target.tagName)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggle();
+      }
+      if (e.code === 'ArrowRight') skip(tick + 1, true);
+      if (e.code === 'ArrowLeft') skip(tick - 1);
+    });
+    function openHighlight() {
+      const params = new URLSearchParams(location.hash.slice(1));
+      const i = Number(params.get('match')) - 1;
+      const turn = Number(params.get('turn'));
+      if (!Number.isInteger(i) || !matches[i] || !Number.isInteger(turn) || !matches[i].frames[turn]) return;
+      select.value = String(i);
+      begin(turn, params.get('pair') === '1');
+    }
+    addEventListener('message', (e) => {
+      if (e.source !== plane.contentWindow || e.data?.type !== 'agp.renderer.ready') return;
+      fitFrame();
+      new ResizeObserver(fitFrame).observe(plane);
+      $('#go').disabled = false;
+      addEventListener('hashchange', openHighlight);
+      openHighlight();
+    });
+    plane.srcdoc = renderer;
+  </script>
+</html>

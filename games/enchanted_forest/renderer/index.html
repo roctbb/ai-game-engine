@@ -1,0 +1,2301 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Заколдованный лес</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html {
+      background: #102842;
+    }
+    body {
+      margin: 0;
+      height: 100dvh;
+      overflow: hidden;
+      color: #fff;
+      font: 650 clamp(10px, 2.4vmin, 22px) system-ui;
+      display: grid;
+      place-items: center;
+    }
+    main {
+      width: min(99vw, 86cqh);
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.5cqh;
+    }
+    #board {
+      display: block;
+      width: 100%;
+      border-radius: 2%;
+      box-shadow:
+        0 0 0 2px #c7f7ffcc,
+        0 6px 26px #04142788;
+    }
+    #sky,
+    #weather {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    #sky {
+      z-index: -1;
+    }
+    header {
+      height: min(6cqh, 7vw);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 0 1%;
+      font-size: clamp(9px, 2.25vmin, 20px);
+    }
+    #event {
+      font-size: clamp(10px, 2.8vmin, 26px);
+      font-weight: 750;
+      text-shadow: 0 2px 6px #081630;
+    }
+    #bell {
+      color: #ffdc91;
+    }
+    #bell, #turn {
+      white-space: nowrap;
+    }
+    #turn {
+      color: #daf6ff;
+      font-variant-numeric: tabular-nums;
+    }
+    #tip {
+      position: fixed;
+      max-width: min(250px, 95vw);
+      overflow-wrap: anywhere;
+      pointer-events: none;
+      background: #071e35ee;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      white-space: pre-line;
+    }
+    header,
+    #teams,
+    #tip {
+      position: relative;
+      z-index: 2;
+    }
+    #tip {
+      position: fixed;
+      z-index: 3;
+    }
+    #teams {
+      display: flex;
+      align-items: center;
+      gap: 1%;
+      justify-content: space-between;
+    }
+    article {
+      position: relative;
+      isolation: isolate;
+      min-width: 0;
+      flex: 1;
+      background: #0e2742ee;
+      border-radius: 8px;
+      padding: 0.4cqh 1%;
+      border-top: 3px solid var(--tint);
+      box-shadow: 0 6px 12px #11213544;
+      font-size: clamp(9px, 2vmin, 16px);
+    }
+    .card-light {
+      --light: var(--tint);
+      position: absolute;
+      inset: -3px 0 0;
+      z-index: -1;
+      pointer-events: none;
+      opacity: 0;
+      border-radius: inherit;
+      background: linear-gradient(
+        110deg,
+        color-mix(in srgb, var(--light) var(--wash, 39%), transparent),
+        color-mix(in srgb, var(--light) 12%, transparent)
+      );
+      box-shadow:
+        inset 0 0 0 clamp(2px, .34cqh, 4px) color-mix(in srgb, var(--light) 58%, white),
+        inset 0 0 min(2.4cqh, 1em) color-mix(in srgb, var(--light) 60%, transparent),
+        0 0 2cqh color-mix(in srgb, var(--light) 76%, transparent);
+    }
+    article.star .card-light {
+      --light: #ffcb52;
+      --wash: 20%;
+    }
+    strong {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    small {
+      display: block;
+      color: #c5e1f4;
+      font-variant-numeric: tabular-nums;
+    }
+    article.star {
+      box-shadow: 0 0 0 2px #ffda75, 0 0 26px #ffb12b60;
+    }
+    article.star small {
+      color: #ffe493;
+      font-weight: 750;
+    }
+    b {
+      color: #fff2ad;
+      float: right;
+      margin-left: .45em;
+      font-variant-numeric: tabular-nums;
+    }
+    .inventory {
+      display: none;
+      color: inherit;
+      width: 100%;
+      background: transparent;
+      border: none;
+      border-radius: 0.6cqh;
+      padding: 0;
+      font: inherit;
+      cursor: pointer;
+      gap: 0.55cqh;
+      white-space: nowrap;
+    }
+    .inventory canvas {
+      width: 3.35cqh;
+      height: 3.35cqh;
+    }
+    .inventory > :not(.player-name) { flex-shrink: 0; }
+    .player-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .freeze-count:empty { display: none; }
+    .freeze-count {
+      padding: 0 .35em;
+      border-radius: .35em;
+      background: linear-gradient(#edffff, #74deff);
+      color: #07365b;
+      box-shadow: inset 0 0 0 1px #e6ffff;
+      font-weight: 850;
+      line-height: 1.3;
+      font-variant-numeric: tabular-nums;
+    }
+    .inventory .hit-count:not([hidden]) {
+      display: inline-flex;
+      align-items: center;
+      gap: .16em;
+      margin-left: .18em;
+      color: #ffda81;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+    }
+    .hit-count svg { width: 1.1em; height: 1.1em; }
+    .inventory.firing {
+      background: color-mix(in srgb, var(--tint) 36%, transparent);
+      box-shadow: inset 0 0 0 1px var(--tint);
+    }
+    .inventory.highlight,
+    .inventory:focus-visible {
+      background: #ffffff25;
+      outline: 1px solid var(--tint);
+    }
+    .inventory .gift-count {
+      color: #ffcf43;
+    }
+    .inventory > span:last-of-type {
+      margin-left: auto;
+      color: #c4e7fd;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (min-aspect-ratio: 23/20) {
+      main {
+        width: min(98vw, 155cqh);
+        grid-template-columns: min(94cqh, 67vw) minmax(0, 1fr);
+        grid-template-rows: 6cqh 94cqh;
+        column-gap: 3cqh;
+        row-gap: 0;
+        padding-bottom: 1cqh;
+      }
+      header {
+        grid-column: 1/3;
+        height: auto;
+        font-size: 2.65cqh;
+      }
+      #board {
+        align-self: center;
+        width: min(93cqh, 67vw);
+      }
+      #teams {
+        height: 93cqh;
+        flex-direction: column;
+        justify-content: center;
+        align-items: stretch;
+        gap: 2cqh;
+        min-width: 0;
+      }
+      article {
+        padding: 1.55cqh 2cqh;
+        flex: none;
+        border-radius: 2cqh;
+        box-shadow: 0 6px 12px #11213544;
+        border: 1px solid #ffffff25;
+        border-left: 1cqh solid var(--tint);
+        background: linear-gradient(115deg, #15415af7, #132e49ef);
+      }
+      .card-light {
+        inset: -1px -1px -1px -1cqh;
+      }
+      strong,
+      b {
+        font-size: 2.9cqh;
+      }
+      small {
+        font-size: 2.35cqh;
+        color: #d1edff;
+      }
+      .inventory {
+        display: flex;
+        justify-content: space-between;
+        font-size: 2.2cqh;
+        align-items: center;
+        font-weight: 500;
+        line-height: 1.6;
+      }
+      .inventory:first-of-type {
+        margin-top: 0.6cqh;
+        border-top: 1px solid #ffffff24;
+        padding-top: 0.45cqh;
+      }
+    }
+    @media (aspect-ratio < 23/20) and (min-height: 580px) {
+      #teams {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+      }
+      article {
+        padding: 4px 6px;
+      }
+      .inventory {
+        display: flex;
+        align-items: center;
+        font-size: clamp(9px, min(2.9vw, 1.77cqh), 13px);
+        gap: 0.3em;
+        line-height: 1.55;
+      }
+      .inventory canvas {
+        width: 1.5em;
+        height: 1.5em;
+      }
+      main {
+        width: min(98vw, 94cqh - min(230px, 36cqh));
+      }
+      main:has(article:last-child:nth-child(2)) {
+        width: min(98vw, 94cqh - min(120px, 19cqh));
+      }
+      #teams article {
+        font-size: clamp(10px, min(3.55vw, 1.8cqh), 15px);
+      }
+    }
+    @media (min-aspect-ratio: 23/20) and (max-aspect-ratio: 29/20) {
+      .inventory {
+        font-size: 1.95cqh;
+      }
+      strong,
+      b,
+      small {
+        font-size: 2.15cqh;
+      }
+    }
+    body {
+      container-type: size;
+    }
+    body[data-controls='overlay'] {
+      height: calc(100dvh - 57px);
+      padding-top: max(0px, 60px - 6dvh);
+    }
+    body[data-controls='overlay'] header {
+      width: min(100%, 100vw - 476px);
+      justify-self: center;
+    }
+    body[data-controls='compact'] header {
+      width: min(100%, 100vw - 100px);
+      justify-self: center;
+    }
+    @media (max-width: 960px) {
+      body[data-controls='overlay'] header {
+        width: min(100%, 100vw - 300px);
+        justify-self: start;
+        margin-left: max(0px, 50% - 50vw + 66px);
+        font-size: min(2.4cqh, 1.65vw);
+      }
+      body[data-controls='overlay'] #event {
+        font-size: min(2.6cqh, 1.75vw);
+      }
+    }
+    @media (max-width: 720px), (max-height: 640px), (aspect-ratio < 23/20) {
+      body[data-controls='overlay'] {
+        padding-top: 0;
+        margin-top: 51px;
+        height: calc(100dvh - 108px);
+      }
+      body[data-controls='overlay'] header {
+        width: 100%;
+        margin-left: 0;
+        font-size: min(2.6cqh, 2.7vw);
+      }
+      body[data-controls='overlay'] #event {
+        font-size: min(2.9cqh, 3vw);
+      }
+    }
+    @media (aspect-ratio < 23/20) and (min-height: 580px) {
+      body[data-controls] header, header {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        height: auto;
+        font-size: clamp(11px, 1.7cqh, 14px);
+        gap: 1px;
+      }
+      body[data-controls] #event, #event {
+        grid-area: 2 / 1 / 3 / -1;
+        --event-rise: 0px;
+        text-align: center;
+        font-size: clamp(11px, min(3.65vw, 2.5cqh), 15px);
+      }
+    }
+  </style>
+  <canvas id="sky"></canvas>
+  <main>
+    <header><span id="bell"></span><span id="event" aria-live="polite"></span><span id="turn"></span></header>
+    <canvas
+      id="board"
+      width="1624"
+      height="1624"
+      aria-label="Поле игры с домиками и новогодней ёлкой"
+    ></canvas>
+    <section id="teams"></section>
+  </main>
+  <canvas id="weather"></canvas>
+  <div id="tip" hidden></div>
+  <template id="hit-count">
+    <span class="hit-count" title="Попадания снежками">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="13" r="9" />
+        <circle cx="11" cy="13" r="4.8" />
+        <path d="M11 13 20 4M17 7V4l3-3v3h3l-3 3z" />
+      </svg><span></span>
+    </span>
+  </template>
+  <script>
+    const $ = (q) => document.querySelector(q),
+      board = $('#board'),
+      ctx = board.getContext('2d');
+    const palette = ['#ed4267', '#3466e4', '#a348d1', '#f48724'],
+      ink = '#173653',
+      white = '#f6ffff';
+    const roles = { elf: 'Эльф', deer: 'Олень', grinch: 'Гринч' };
+    let playerNames = {};
+    function playerName(p) {
+      const bySlot = playerNames[p.team_id] || {};
+      const name = bySlot[p.slot]?.trim();
+      // One teacher may control all the characters on a practice team.
+      const sameName = (q) => bySlot[q.slot]?.trim() === name;
+      const peers = model.players.filter((q) =>
+        q.team_id === p.team_id && (name ? sameName(q) : !bySlot[q.slot] && q.role === p.role),
+      );
+      const number = peers.length > 1 ? ' ' + (1 + peers.findIndex((q) => q.slot === p.slot)) : '';
+      return (name || roles[p.role]) + number;
+    }
+    const events = {
+      quiet: 'Северное сияние',
+      tailwind: 'Попутный ветер · +2 к дальности',
+      gifts: 'Звездопад · ×2 подарков',
+      snowfall: 'Снегопад · ×2 снежков',
+      blizzard: 'Вьюга · разлёт подарков',
+      big_bases: 'Ярмарка · базы расширены',
+    };
+    const cell = 28,
+      coord = (v) => cell * (v + 0.5);
+    let boardWidth = innerWidth;
+    new ResizeObserver(([entry]) => { boardWidth = entry.contentRect.width; }).observe(board);
+    let model, prev, start, duration, colors, animation, pendingScore;
+    const ground = document.createElement('canvas');
+    ground.width = ground.height = 1624;
+    let c = ctx,
+      signature = '';
+    function dot(x, y, r, color, ry = r) {
+      c.beginPath();
+      c.ellipse(x, y, r, ry, 0, 0, Math.PI * 2);
+      c.fillStyle = color;
+      c.fill();
+    }
+    function rect(x, y, w, h, r, color) {
+      c.beginPath();
+      c.roundRect(x, y, w, h, r);
+      c.fillStyle = color;
+      c.fill();
+    }
+    function shape(points, color, line = 0) {
+      c.beginPath();
+      points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      if (line) {
+        c.lineWidth = line;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.strokeStyle = color;
+        c.stroke();
+      } else {
+        c.closePath();
+        c.fillStyle = color;
+        c.fill();
+      }
+    }
+    function local(pos, fn, scale = 1) {
+      c.save();
+      c.translate(coord(pos[0]), coord(pos[1]));
+      c.scale(scale, scale);
+      fn();
+      c.restore();
+    }
+    function star(x, y, r, color = '#ffd85b') {
+      shape(
+        Array.from({ length: 10 }, (_, i) => [
+          x + Math.sin((i * Math.PI) / 5) * r * (i % 2 ? 0.46 : 1),
+          y - Math.cos((i * Math.PI) / 5) * r * (i % 2 ? 0.46 : 1),
+        ]),
+        color,
+      );
+    }
+    function pine(seed, big = false) {
+      dot(1, 8, 13, '#355d8955', 5);
+      rect(-2, 1, 5, 9, 2, '#765047');
+      for (let i = 0; i < 3; i++) {
+        const w = 13 - i * 2.7,
+          b = 8 - i * 6;
+        shape(
+          [
+            [-w, b - 1],
+            [0, b - 16],
+            [w, b - 1],
+            [w * 0.48, b + 1],
+            [0, b + 2],
+            [-w * 0.48, b + 1],
+          ],
+          ['#125061', '#176775', '#23847e'][i],
+        );
+        shape(
+          [
+            [-w * 0.8, b - 4],
+            [0, b - 16],
+            [w * 0.8, b - 4],
+            [w * 0.36, b - 6],
+            [0, b - 3],
+            [-w * 0.25, b - 5],
+          ],
+          i === 2 ? white : '#bae4ed',
+        );
+        if (big) {
+          for (let j = -1; j <= 1; j++)
+            dot(
+              j * w * 0.56,
+              b - 2 - Math.abs(j) * 1.5,
+              1.35,
+              ['#ffee8b', '#f96261', '#79f3ff'][(j + i + 1) % 3],
+            );
+        } else if ((seed + i) % 9 === 0) dot(1, b - 2, 1.5, '#ffde87');
+      }
+      if (big) star(0, -21, 5);
+    }
+    function cabin(color, lights) {
+      dot(1, 10, 19, '#27496b55', 6);
+      rect(-14, -7, 28, 21, 3, ink);
+      rect(-12, -7, 24, 19, 1, '#975032');
+      rect(6, -16, 5, 12, 1, ink);
+      rect(5, -18, 7, 3, 1, white);
+      shape(
+        [
+          [-19, -2],
+          [0, -19],
+          [19, -2],
+          [14, 2],
+          [0, -10],
+          [-14, 2],
+        ],
+        ink,
+      );
+      shape(
+        [
+          [-18, -4],
+          [0, -18],
+          [18, -4],
+          [14, 0],
+          [0, -10],
+          [-14, 0],
+        ],
+        color,
+      );
+      shape(
+        [
+          [-18, -6],
+          [0, -21],
+          [18, -6],
+          [15, -4],
+          [0, -15],
+          [-15, -4],
+        ],
+        white,
+      );
+      rect(-4, 1, 8, 12, 2, ink);
+      dot(1, 7, 1, '#ffda80');
+      for (const [i, x, y] of [[1, -8.5, 5], [2, 8.5, 5], [3, 0, -5]]) {
+        const lit = lights >= i;
+        const frame = i === 3
+          ? (r, fill) => dot(x, y, r, fill)
+          : (r, fill) => rect(x - r, y - r - 0.6, 2 * r, 2 * r + 1.2, 1, fill);
+        frame(4, ink);
+        if (lit) {
+          c.shadowBlur = 12;
+          c.shadowColor = '#ffab18';
+        }
+        frame(3.1, lit ? '#ffd244' : '#35537a');
+        c.shadowBlur = 0;
+        if (lit) frame(2, '#fffbd0');
+      }
+    }
+    function roofStar(pos, age, crowded) {
+      local(pos, () => {
+        const pulse = Math.sin(Math.PI * Math.min(1, age / 520));
+        c.translate(0, crowded ? -14 : -24 - 5 * pulse);
+        const scale = crowded ? 0.62 : 1 + pulse * 0.45;
+        c.scale(scale, scale);
+        c.shadowBlur = 19;
+        c.shadowColor = '#ffaa13';
+        star(0, 0, 13, '#87512a');
+        c.shadowBlur = 0;
+        star(0, 0, 11);
+        star(0, 0, 6, '#fffcd2');
+      });
+    }
+
+    // Each burst stays inside the space above its roof, including at the top
+    // corners, where there are only 49 drawing units above the ridge.
+    let celebrating = [], saluteAt = 0, saluteMs = 0;
+    function firework(x, y, radius, color, t) {
+      if (t <= 0 || t >= 1) return;
+      const gold = '#ffae19';
+      if (t < 0.28) {
+        const path = (u) => [x * u, -15 + (y + 15) * (2 * u - u * u)];
+        const p = t / 0.28;
+        const tip = path(p);
+        shape([path(Math.max(0, p - 0.43)), tip], color, 4.2);
+        shape([path(Math.max(0, p - 0.29)), tip], '#fff6b0', 2);
+        star(...tip, 5, gold);
+        star(...tip, 3, white);
+        return;
+      }
+      const u = (t - 0.28) / 0.72;
+      // Air resistance slows the sparks while gravity bends their trails.
+      const spread = (v) => 1 - (1 - v) ** 3;
+      const tail = Math.max(0, u - 0.18);
+      const count = x ? 10 : 18;
+      const halo = radius * 1.1;
+      const glow = c.createRadialGradient(x, y, 0, x, y, halo);
+      glow.addColorStop(0, '#fffacb');
+      glow.addColorStop(0.35, color + '88');
+      glow.addColorStop(1, color + '00');
+      c.globalAlpha = 1 - u;
+      dot(x, y, halo, glow);
+      for (let i = 0; i < count; i++) {
+        const a = i * Math.PI * 2 / count + x * 0.02;
+        const r = radius * (i % 2 ? 0.73 : 1);
+        const point = (v) => [
+          x + Math.cos(a) * r * 1.2 * spread(v),
+          y + Math.sin(a) * r * 0.83 * spread(v) + radius * 0.58 * v * v,
+        ];
+        const tip = point(u), tint = i % 2 ? gold : color;
+        c.globalAlpha = Math.min(1, (1 - u) * 2.4);
+        const size = (x ? 3.2 : 4.1) * (1 - 0.55 * u) * (1 + 0.2 * Math.sin(i + 24 * u));
+        shape([point(tail), tip], tint, size);
+        if (i % 3 === 0) {
+          star(...tip, size * 1.58, tint);
+          star(...tip, size * 0.83, white);
+        } else {
+          dot(...tip, size * 0.88, tint);
+          dot(...tip, size * 0.48, white);
+        }
+      }
+      c.globalAlpha = 1;
+    }
+    function salute(color, t) {
+      firework(0, -42, 23, color, t / 0.82);
+      firework(-32, -31, 16, color, (t - 0.11) / 0.82);
+      firework(32, -31, 16, color, (t - 0.18) / 0.82);
+    }
+    function lightWave(color, t, victory) {
+      // Neighbouring cabins are 28 cells apart. Only the star reaches past the tree.
+      const radius = cell * (0.6 + (victory ? 24 : 13) * (1 - (1 - t) ** 1.5));
+      const trail = Math.min(radius, cell * (victory ? 5 : 3.5));
+      const band = c.createRadialGradient(0, 0, radius - trail, 0, 0, radius + 5);
+      band.addColorStop(0, color + '00');
+      band.addColorStop(0.58, color + '55');
+      band.addColorStop(0.9, color + 'c0');
+      band.addColorStop(1, color + '00');
+      c.globalAlpha = Math.min(1, t * 9, (1 - t) * 3);
+      dot(0, 0, radius + 5, band);
+      c.beginPath();
+      c.arc(0, 0, radius, 0, 2 * Math.PI);
+      c.lineWidth = victory ? 8 : 6;
+      c.strokeStyle = color;
+      c.stroke();
+      c.lineWidth = 2;
+      c.strokeStyle = victory ? '#ffe48d' : white;
+      c.stroke();
+      for (let i = 0; i < 24; i++) {
+        const a = i * Math.PI / 12;
+        const r = (victory ? 8 : 6) * Math.sin(3 * a + t * 8) ** 2;
+        if (r > 1) star(Math.cos(a) * radius, Math.sin(a) * radius, r, white);
+      }
+    }
+    function parcel(i) {
+      const tint = ['#c33353', '#8250bf', '#d34b35'][i % 3];
+      dot(1, 7, 10, '#355a8144', 3);
+      rect(-7, -5, 14, 13, 2, tint);
+      rect(-8, -6, 16, 5, 1, tint);
+      rect(-7, -2, 14, 2, 0, '#74244566');
+      rect(-1.5, -6, 3, 14, 0, '#ffcf51');
+      for (const n of [-1, 1]) {
+        dot(3 * n, -7, 3.8, '#ffba33', 3);
+        dot(3 * n, -7, 1.8, tint, 1.3);
+      }
+    }
+    // The colour ring identifies the team; the silhouette identifies the role.
+    // The swept-up tuft, wide cheek tufts and low brows stay visible at cell size.
+    const grinch = {
+      face: new Path2D(
+        'M0 -11 Q5 -10 7.7 -4 L10.6 -3 L9.5 -1.6 L12 .3 L10.6 1.2 L11.6 3.2 L9.3 3 Q7 7 3 8.5 L0 10.1 Q-7 7 -9.5 3.4 L-11.5 4 L-10.6 1.5 L-12 0 L-9 -1.6 L-10.4 -3.1 L-7.7 -3.6 Q-5 -9 0 -11Z',
+      ),
+      tuft: new Path2D(
+        'M-1 -8 C-1 -11 -5 -12 -3 -16 Q-2 -13 0 -12 Q0 -16 4 -17 Q1 -14 2 -12 Q4 -14 6 -13 Q2 -11 2 -8Z',
+      ),
+      brows: new Path2D(
+        'M-8.3 -5.8 Q-5 -5.5 -.2 -2.5 L-.6 -.65 Q-4.1 -2.9 -6 -3.1 Z M8.7 -5.8 Q5.4 -5.3 .2 -2.5 L.6 -.65 Q4 -2.7 6.7 -3.4 Z',
+      ),
+      frown: new Path2D('M-3.1 5.3 Q-.3 3.5 3.1 6'),
+    };
+    function grinchPortrait() {
+      const shadow = '#264715';
+      c.strokeStyle = shadow;
+      c.lineWidth = 1.6;
+      c.lineJoin = 'round';
+      c.stroke(grinch.tuft);
+      c.fillStyle = '#92dc27';
+      c.fill(grinch.tuft);
+      const fur = c.createRadialGradient(2, -2, 2, 0, 0, 11);
+      fur.addColorStop(0, '#c6fb4a');
+      fur.addColorStop(0.65, '#8bd621');
+      fur.addColorStop(1, '#57a51b');
+      c.stroke(grinch.face);
+      c.fillStyle = fur;
+      c.fill(grinch.face);
+      for (const s of [-1, 1]) {
+        dot(s * 3.4, -1.2, 3.0, '#fff6bb', 1.78);
+        dot(s * 2.9, -1.2, 1.22, '#1c2a15', 1.46);
+        dot(s * 2.6, -1.55, 0.4, white);
+      }
+      c.fillStyle = '#203513';
+      c.fill(grinch.brows);
+      dot(0, 1.36, 1.68, '#35680e', 1.16);
+      dot(0.32, 1, 1.1, '#68ac19', 0.55);
+      c.strokeStyle = '#38520e';
+      c.lineWidth = 1.3;
+      c.lineCap = 'round';
+      c.stroke(grinch.frown);
+    }
+    function portrait(role, color) {
+      const brown = '#53291b',
+        amber = '#e28b3a';
+      dot(0, 1, 13.4, ink);
+      dot(0, 1, 12, color);
+      if (role === 'deer') {
+        for (const s of [-1, 1]) {
+          shape(
+            [
+              [s * 4, -5],
+              [s * 9, -11],
+              [s * 8, -16],
+            ],
+            brown,
+            3.4,
+          );
+          shape(
+            [
+              [s * 8, -10],
+              [s * 13, -12],
+              [s * 13, -15],
+            ],
+            brown,
+            2.7,
+          );
+          dot(s * 9, -4, 4.1, brown, 3.8);
+          dot(s * 9, -4, 2.9, amber, 2.3);
+        }
+        dot(0, 0, 9, brown, 9.5);
+        dot(0, 0, 8, amber, 8.5);
+        dot(0, 4, 6.6, '#ffe6b4', 4.4);
+        for (const s of [-1, 1]) dot(s * 4, -1.7, 1.65, brown, 1.9);
+        dot(0, 3.4, 3.6, '#941431', 3.1);
+        dot(0, 2.9, 3, '#ff3142', 2.4);
+        dot(-1.1, 2.2, 1, white);
+      } else if (role === 'elf') {
+        for (const s of [-1, 1]) {
+          shape(
+            [
+              [s * 6, 7],
+              [s * 13, -2],
+              [s * 6, 0],
+            ],
+            brown,
+          );
+          shape(
+            [
+              [s * 6, 5],
+              [s * 11.5, -1],
+              [s * 6, 1],
+            ],
+            '#ffa782',
+          );
+        }
+        dot(0, 1.5, 8.6, '#692c1c');
+        dot(0, 2, 7.6, '#ffd3a0');
+        shape(
+          [
+            [-10, -2],
+            [1, -16],
+            [7, -14],
+            [10, -3],
+          ],
+          '#064231',
+        );
+        shape(
+          [
+            [-8, -4],
+            [2, -15],
+            [6, -13],
+            [9, -4],
+          ],
+          '#00a263',
+        );
+        rect(-10, -5, 20, 4, 2, '#fff6de');
+        dot(6.7, -14, 3.2, '#895921');
+        dot(6.7, -14, 2.4, '#ffe052');
+        for (const s of [-1, 1]) {
+          dot(s * 3.4, 1, 1.45, ink, 1.8);
+          dot(s * 5, 4, 1.6, '#ff8971', 1.1);
+        }
+        shape(
+          [
+            [-2, 5],
+            [0, 6],
+            [2, 5],
+          ],
+          '#8b2930',
+          1.35,
+        );
+      } else {
+        grinchPortrait();
+      }
+    }
+    function hero(p, color, jump) {
+      dot(1, 10, 13, '#06264555', 5);
+      c.translate(0, -jump);
+      portrait(p.role, color);
+      // The engine decrements immunity before resolving the next volley.
+      if (p.immune > 1 && !p.frozen) {
+        c.beginPath();
+        c.arc(0, 0, 14, 0, Math.PI * 2);
+        c.strokeStyle = '#0083da';
+        c.lineWidth = 2.5;
+        c.stroke();
+        c.strokeStyle = white;
+        c.lineWidth = 1.1;
+        c.stroke();
+      }
+    }
+    // Keep the beveled ice inside one cell. The number comes from the
+    // simulation, so it remains correct when pausing, seeking or speeding up.
+    function iceBlock(turns) {
+      const glass = c.createLinearGradient(-7, -13, 5, 13);
+      glass.addColorStop(0, '#d4ffffef');
+      glass.addColorStop(0.45, '#48cfff80');
+      glass.addColorStop(1, '#0076cdbb');
+      rect(-13.5, -13.5, 27, 27, 5, glass);
+      c.strokeStyle = '#075592';
+      c.lineWidth = 1.8;
+      c.stroke();
+      shape([[-12, -10], [-9, -13], [9, -13], [12, -10], [8, -7], [-8, -7]], '#e6ffff');
+      shape([[-12, -10], [-8, -7], [-9, 7], [-12, 10]], '#84f6ff');
+      shape([[12, -10], [12, 9], [8, 7], [8, -7]], '#1595eb');
+      shape([[-12, 10], [-8, 7], [8, 7], [12, 10], [9, 13], [-9, 13]], '#65dcff');
+      shape([[-12, 3], [-12, -9], [-9, -12], [4, -12]], white, 1.8);
+      shape([[7, 11], [11, 9], [11, 5]], white, 1.5);
+      c.font = '900 20px system-ui';
+      c.textBaseline = 'middle';
+      c.textAlign = 'center';
+      c.lineJoin = 'round';
+      c.lineWidth = 4;
+      c.strokeStyle = '#043465';
+      c.strokeText(turns, 0, 0);
+      c.fillStyle = white;
+      c.fillText(turns, 0, 0);
+    }
+    // One dot per item. Keep indicators within the column, even in a crowd.
+    // Each new snowball gathers from ice crystals and lands on its own pip.
+    const packing = new Map();
+    function packSnow(x, y, side, t) {
+      const gather = Math.min(1, t / 0.38);
+      const arc = Math.max(0, Math.min(1, (t - 0.38) / 0.57));
+      const bx = x + (side * 13 - x) * (1 - arc) + side * 4 * Math.sin(Math.PI * arc);
+      const by = y + 20 * (1 - arc) ** 2 - 3 * Math.sin(Math.PI * arc);
+      const size = 2.15 + 5.3 * gather * (1 - arc);
+      if (gather < 1) {
+        for (let k = 0; k < 7; k++) {
+          const angle = (k * Math.PI * 2) / 7 + side * t * 5;
+          const d = 13 - 9 * gather;
+          const a = bx + d * Math.cos(angle),
+            b = by + d * Math.sin(angle);
+          dot(a, b, 2.8, '#047cd1');
+          dot(a, b, 1.7, white);
+        }
+      }
+      if (t < 1) {
+        dot(bx, by, size + 2.3, '#0160b0');
+        dot(bx, by, size + 0.9, '#45deff');
+        dot(bx, by - 0.6, size * 0.85, white);
+        dot(bx - size * 0.3, by - size * 0.36, size * 0.28, '#b7eaff');
+      } else {
+        const fade = Math.max(0, 1 - (t - 1) / 1.2);
+        c.globalAlpha = fade;
+        c.strokeStyle = '#008ccc';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.arc(x, y, 4 + 8 * (1 - fade), 0, Math.PI * 2);
+        c.stroke();
+        c.globalAlpha = 1;
+        dot(x, y, 2.15 + 0.9 * fade, white);
+      }
+    }
+    function inventory(p, pos, jump, packed, now) {
+      const rows = [];
+      if (p.gifts) rows.push([p.gifts, '#ffc52d']);
+      if (p.snow) rows.push([Math.min(p.snow, 5), white]);
+      if (p.snow > 5) rows.push([p.snow - 5, white]);
+      if (!rows.length) return;
+      const top = Math.max(1, coord(pos[1]) - jump - (packed ? 7 : 12) - rows.length * 6);
+      c.save();
+      c.translate(coord(pos[0]), top);
+      const snow = packing.get(keyOf(p));
+      let index = 0;
+      const arrivals = [];
+      rows.forEach(([count, color], i) => {
+        const width = count * 5.25 + 2;
+        rect(-width / 2, i * 6, width, 6.6, 3.3, '#102b46');
+        for (let j = 0; j < count; j++) {
+          const x = (j - (count - 1) / 2) * 5.25,
+            y = i * 6 + 3.3;
+          if (color === white && snow && index >= snow.first) {
+            const side =
+              snow.count === 2 ? (index === snow.first ? -1 : 1) : pos[0] === model.size - 1 ? -1 : 1;
+            arrivals.push([x, y, side, (now - snow.at) / snow.travel]);
+          } else dot(x, y, 2.15, color);
+          if (color === white) index++;
+        }
+      });
+      for (const arrival of arrivals) packSnow(...arrival);
+      c.restore();
+    }
+    function baseZones(team) {
+      // Old recordings describe either a single rectangle or just the cabin.
+      const [x, y] = team.home;
+      return team.base_zones ?? [team.base ?? [x - 1, y - 1, x + 1, y + 1]];
+    }
+    function inBase(zones, x, y) {
+      return zones.some(([a, b, u, v]) => a <= x && x <= u && b <= y && y <= v);
+    }
+    function paintBase(team, color, fair) {
+      const zones = baseZones(team);
+      const lights = [];
+      c.save();
+      for (const [x1, y1, x2, y2] of zones) {
+        const x = x1 * cell, y = y1 * cell, w = (x2 + 1 - x1) * cell, h = (y2 + 1 - y1) * cell;
+        if (zones.length === 1) {
+          rect(x, y, w, h, 12, color + 'e0');
+          rect(x + 3, y + 3, w - 6, h - 6, 10, '#ffffffb0');
+        } else {
+          rect(x, y, w, h, 0, color + 'e0');
+          rect(x, y, w, h, 0, '#ffffffb0');
+        }
+        for (let a = x1; a <= x2; a++) {
+          for (let b = y1; b <= y2; b++) {
+            const cx = coord(a), cy = coord(b);
+            rect(cx - 12, cy - 12, 24, 24, 5, color + '22');
+            if (!fair) continue;
+            // Keep the join between the two arms of the same sector invisible.
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              if (inBase(zones, a + dx, b + dy)) continue;
+              const edgeX = cx + dx * (cell / 2 - 1.5), edgeY = cy + dy * (cell / 2 - 1.5);
+              if (zones.length > 1) {
+                const rx = dy * cell / 2, ry = dx * cell / 2;
+                shape([[edgeX - rx, edgeY - ry], [edgeX + rx, edgeY + ry]], color, 3);
+              }
+              lights.push([edgeX - dx * 1.5, edgeY - dy * 1.5]);
+            }
+          }
+        }
+      }
+      if (fair && team.base_zones) {
+        // The camp accepts gifts over the entire sector. Its stock stays by the cabin.
+        const [hx, hy] = team.home;
+        const x = (hx - 1) * cell, y = (hy - 1) * cell;
+        rect(x, y, 3 * cell, 3 * cell, 10, color + '4a');
+        c.lineWidth = 3;
+        c.strokeStyle = color;
+        c.stroke();
+        c.beginPath();
+        c.roundRect(x + 3, y + 3, 3 * cell - 6, 3 * cell - 6, 8);
+        c.strokeStyle = '#ffffffdf';
+        c.lineWidth = 1.8;
+        c.stroke();
+      }
+      c.shadowBlur = 9;
+      c.shadowColor = '#ffb121';
+      for (const [x, y] of lights) dot(x, y, 2.6, '#fff3a4');
+      c.restore();
+    }
+    function terrain(f) {
+      const bases = Object.keys(colors).map((id) => [id, baseZones(f.teams[id])]);
+      const key = JSON.stringify([f.size, f.walls, bases]);
+      if (key === signature) return;
+      signature = key;
+      const center = Math.floor(f.size / 2);
+      const side = f.size * cell,
+        half = side / 2;
+      if (board.width !== 2 * side) board.width = board.height = ground.width = ground.height = 2 * side;
+      c = ground.getContext('2d');
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      const ice = c.createRadialGradient(half, half, 30, half, half, side * 0.65);
+      ice.addColorStop(0, '#fff5cf');
+      ice.addColorStop(0.24, '#edfaff');
+      ice.addColorStop(0.64, '#c4e3f2');
+      ice.addColorStop(1, '#8bbeec');
+      c.fillStyle = ice;
+      c.fillRect(0, 0, side, side);
+      for (let y = 0; y < f.size; y++)
+        for (let x = 0; x < f.size; x++) {
+          rect(x * 28 + 1, y * 28 + 1, 26, 26, 5, (x + y) % 2 ? '#ffffff30' : '#ffffff1d');
+          if ((x * 31 + y * 73) % 7 === 0) star(coord(x) + 5, coord(y) - 5, 2);
+        }
+      const skip = new Set([String([center, center])]);
+      for (const [id, t] of Object.entries(f.teams)) {
+        skip.add(String(t.home));
+        paintBase(t, colors[id], f.event === 'big_bases');
+      }
+      for (const p of f.walls.filter((p) => !skip.has(String(p))).sort((a, b) => a[1] - b[1]))
+        local(p, () => pine(p[0] * 9 + p[1]), 0.91 + ((p[0] * 3 + p[1] * 7) % 5) * 0.032);
+      local(
+        [center, center],
+        () => {
+          c.shadowColor = '#ffbf47';
+          c.shadowBlur = 22;
+          pine(0, true);
+        },
+        1.44,
+      );
+      c = ctx;
+    }
+    // Each frame describes the path since the previous tick, including one-cell hits.
+    // One simultaneous volley. Run the step once and keep every shooter on the
+    // field until the last close-up, even if the first shot hit that shooter.
+    const stepAt = 0.21,
+      impactAt = 0.46;
+    const freezeAt = new Map();
+    let flights = [],
+      resolveAt = 0,
+      shotMs = 0,
+      bursts = [],
+      arriving = new Map(),
+      building = new Set();
+    function legacyCues(f) {
+      // Replays recorded before the engine provided exact paths.
+      const cues = [],
+        old = new Set(prev.gifts.map(String)),
+        next = new Set(f.gifts.map(String));
+      for (const pos of f.gifts) if (!old.has(String(pos))) cues.push({ kind: 'spawn', pos });
+      for (const pos of prev.gifts) if (!next.has(String(pos))) cues.push({ kind: 'pickup', pos });
+      for (const ball of f.balls ?? [])
+        cues.push({ ...ball, kind: 'flight', start: ball.pos.map((v, k) => v - ball.delta[k] * 2) });
+      f.players.forEach((p, i) => {
+        const a = prev.players[i];
+        if (p.frozen && !a.frozen) {
+          const movedHome = Math.hypot(a.pos[0] - p.pos[0], a.pos[1] - p.pos[1]) > 2;
+          cues.push({ kind: 'hit', pos: movedHome ? a.pos : p.pos });
+          if (movedHome)
+            cues.push({ kind: 'return', start: a.pos, pos: p.pos, team_id: p.team_id, slot: p.slot });
+        }
+      });
+      for (const [id, home] of Object.entries(f.teams)) {
+        const before = prev.teams[id];
+        if (before && home.lights > before.lights) cues.push({ kind: 'light', pos: home.home });
+        else if (before && before.loose !== home.loose)
+          cues.push({ kind: before.loose > home.loose ? 'steal' : 'deliver', pos: home.home });
+      }
+      const hp = (frame, [x, y]) => frame.drifts.find((d) => d[0] === x && d[1] === y)?.[2];
+      for (const d of f.drifts) {
+        const oldHp = hp(prev, d);
+        if (oldHp !== d[2]) cues.push({ kind: oldHp ? 'dig' : 'build', pos: d.slice(0, 2) });
+      }
+      for (const d of prev.drifts) if (!hp(f, d)) cues.push({ kind: 'break', pos: d.slice(0, 2) });
+      return cues;
+    }
+    function prepareCues(f) {
+      flights = [];
+      resolveAt = 0;
+      shotMs = 0;
+      arriving.clear();
+      building.clear();
+      freezeAt.clear();
+      if (!duration) {
+        packing.clear();
+        bursts = [];
+        return;
+      }
+      // Comparing inventories also covers recordings made before collect cues existed.
+      f.players.forEach((p, i) => {
+        const first = prev.players[i].snow;
+        if (prev.players[i].frozen && !p.frozen)
+          bursts.push({ kind: 'thaw', at: start, life: Math.min(230, duration), pos: p.pos });
+        if (first < p.snow) {
+          const travel = Math.max(145, Math.min(350, duration));
+          packing.set(keyOf(p), { first, count: p.snow - first, at: start, travel });
+        } else if (p.snow < first) packing.delete(keyOf(p));
+      });
+      const cues = f.effects ?? legacyCues(f);
+      flights = cues.filter((cue) => cue.kind === 'flight');
+      const count = flights.length;
+      if (count && flights[0].impact) {
+        shotMs = duration / count;
+        resolveAt = (count - 1 + 0.84) / count;
+      }
+      let shotIndex = 0;
+      for (const cue of cues) {
+        const { kind, pos } = cue;
+        if (kind === 'collect' || (kind === 'light' && celebrating.length)) continue;
+        if (kind === 'scatter') {
+          bursts.push({ ...cue, at: start, life: Math.max(460, Math.min(1150, duration * 4)) });
+          continue;
+        }
+        if (kind === 'flight' && !cue.impact) continue;
+        if (kind === 'drop' || kind === 'spawn') arriving.set(String(pos), cue);
+        if (kind === 'build') building.add(String(pos));
+        const type = cue.impact || kind;
+        let delay = 0;
+        if (kind === 'flight') {
+          delay = (shotIndex++ + impactAt) / count;
+          const target = cue.impact === 'hit' && shotTarget(cue);
+          if (target && !freezeAt.has(keyOf(target))) freezeAt.set(keyOf(target), delay);
+        } else if (['return', 'drop'].includes(kind)) delay = resolveAt || 0.67;
+        else if (['pickup', 'deliver', 'steal', 'light'].includes(kind)) delay = resolveAt || 0.55;
+        // A return can finish during the freeze but never delay the next legal move.
+        const travel =
+          kind === 'return' && cue.start
+            ? Math.min((shotMs || duration) * 1.22, 185 + 7 * Math.hypot(pos[0] - cue.start[0], pos[1] - cue.start[1]))
+            : 0;
+        bursts.push({
+          ...cue,
+          kind: type,
+          travel,
+          at: start + duration * delay + travel,
+          life: kind === 'flight' && shotIndex < count
+            ? shotMs * (1 - impactAt)
+            : Math.min(520, Math.max(145, duration * 2.15)),
+        });
+      }
+    }
+    function between(a, b, u) {
+      return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+    }
+    function missile(pos, delta, team) {
+      local(pos, () => {
+        c.rotate(Math.atan2(delta[1], delta[0]));
+        const tail = c.createLinearGradient(-34, 0, 0, 0);
+        tail.addColorStop(0, team + '00');
+        tail.addColorStop(0.64, team);
+        tail.addColorStop(1, '#1ad9ff');
+        shape(
+          [
+            [-34, 0],
+            [-2, -7],
+            [2, 0],
+            [-2, 7],
+          ],
+          tail,
+        );
+        shape(
+          [
+            [-22, 0],
+            [0, 0],
+          ],
+          white,
+          2.4,
+        );
+        for (const s of [-1, 1]) {
+          dot(-12, s * 6, 1.9, '#048ece');
+          dot(-19, s * 5, 1.3, white);
+        }
+        c.shadowColor = '#08caff';
+        c.shadowBlur = 15;
+        dot(0, 0, 8, '#075192');
+        c.shadowBlur = 0;
+        dot(0, 0, 6.6, '#42dfff');
+        dot(0, -1.2, 5.1, white);
+        dot(-2, -3, 1.8, '#fff');
+      });
+    }
+    function windParcel({ start, pos }, u) {
+      // The tile is marked immediately even when the wind spans several ticks.
+      const k = Math.min(1, u / 0.72);
+      const dx = pos[0] - start[0],
+        dy = pos[1] - start[1];
+      const point = (t) => {
+        const curl = Math.sin(Math.PI * t) * 0.19;
+        return [start[0] + dx * t - dy * curl, start[1] + dy * t + dx * curl];
+      };
+      local(pos, () => {
+        c.globalAlpha = Math.min(1, (1 - u) * 4);
+        const r = 11 + (k === 1 ? (12 * (u - 0.72)) / 0.28 : 0);
+        c.strokeStyle = k < 1 ? '#029ad8' : '#f69c18';
+        c.lineWidth = 2.4;
+        c.beginPath();
+        c.arc(0, 0, r, 0, Math.PI * 2);
+        c.stroke();
+        if (k === 1)
+          for (let i = 0; i < 5; i++) {
+            const a = (i * 2 * Math.PI) / 5 + u;
+            star(r * Math.cos(a), r * Math.sin(a), 4);
+          }
+      });
+      if (k >= 1) return;
+      c.save();
+      const tail = Array.from({ length: 9 }, (_, i) => point(Math.max(0, k - (8 - i) * 0.035)).map(coord));
+      shape(tail, '#047ac8a6', 7);
+      shape(tail, white, 2.4);
+      for (let i = 0; i < 8; i += 2) dot(tail[i][0] + 4, tail[i][1] + (i % 4 ? 6 : -6), 2.6, white);
+      c.restore();
+      local(
+        point(k),
+        () => {
+          c.rotate(k * Math.PI * 2);
+          c.shadowColor = '#0a7dce';
+          c.shadowBlur = 12;
+          parcel(pos[0] + pos[1]);
+        },
+        1 + 0.38 * Math.sin(k * Math.PI),
+      );
+    }
+    function homeArc({ start, pos }, t) {
+      // Project a parabolic arc onto the board. Bend towards the centre near
+      // the top edge, where an upwards arc would clip the portrait.
+      const dx = pos[0] - start[0],
+        dy = pos[1] - start[1];
+      const lift = 4 * t * (1 - t);
+      const height = Math.min(5, 0.9 + Math.hypot(dx, dy) * 0.13);
+      const [x, y] = between(start, pos, t);
+      const side = start[0] + pos[0] < model.size ? 1 : -1;
+      const bend = side * Math.min(2.4, Math.abs(dy) * 0.14);
+      const middle = (start[1] + pos[1]) / 2;
+      const rise = middle < height + 1 ? -height : Math.min(height, (middle - 0.75) / 2);
+      return [x + bend * lift, y - rise * lift];
+    }
+    function homeTrail(cue, t, fade = 1) {
+      const color = colors[cue.team_id];
+      const tail = Array.from({ length: 14 }, (_, i) =>
+        homeArc(cue, Math.max(0, t - (13 - i) * 0.04 * fade)).map(coord),
+      );
+      c.save();
+      for (let i = 1; i < tail.length; i++) {
+        const [x, y] = tail[i];
+        const weight = i / 13;
+        const path = [tail[i - 1], tail[i]];
+        c.globalAlpha = weight * fade;
+        shape(path, color, 3 + weight * 11);
+        shape(path, white, 1 + weight * 4);
+        const side = i % 2 ? 1 : -1;
+        dot(x + side * 6, y + side * (19 - i * 0.6), 3.2, color);
+        dot(x + side * 6, y + side * (19 - i * 0.6), 2.2, white);
+      }
+      c.restore();
+    }
+    function flyHome(cue, player, now, focused) {
+      const t = 1 - (cue.at - now) / cue.travel;
+      const color = colors[player.team_id];
+      const pos = homeArc(cue, t);
+      const lift = 4 * t * (1 - t);
+      const tilt = cue.pos[0] > cue.start[0] ? 1 : -1;
+      local(between(cue.start, cue.pos, t), () => dot(0, 10, 12 - lift * 4, '#082c5280', 4));
+      homeTrail(cue, t);
+      if (focused) mark(pos, color);
+      local(
+        pos,
+        () => {
+          c.rotate(tilt * lift * 0.58);
+          c.shadowBlur = 12;
+          c.shadowColor = color;
+          dot(0, 0, 16, white);
+          c.shadowBlur = 0;
+          portrait(player.role, color);
+          if (player.frozen) {
+            c.rotate(-tilt * lift * 0.58);
+            iceBlock(player.frozen);
+          }
+        },
+        0.96 + 0.55 * lift,
+      );
+      inventory(player, pos, 12 * lift, false, now);
+    }
+    function burst(cue, u) {
+      if (cue.kind === 'scatter') return windParcel(cue, u);
+      if (cue.kind === 'thaw') {
+        return local(cue.pos, () => {
+          c.globalAlpha = 1 - u;
+          for (let i = 0; i < 6; i++) {
+            c.rotate(Math.PI / 3);
+            const r = 13 + 9 * u;
+            shape([[r, -3], [r + 4, 1], [r, 4]], i % 2 ? '#36caff' : white);
+          }
+        });
+      }
+      if (cue.kind === 'melt') {
+        return local(cue.pos, () => {
+          c.globalAlpha = 1 - u;
+          dot(0, 7, 11 + 6 * u, '#108acc', 4.5);
+          dot(0, 6, 9 + 5 * u, '#92f5ff', 3.2);
+          for (const x of [-10, -5, 0, 5, 10]) {
+            const y = 6 - (18 - Math.abs(x)) * Math.sin(u * Math.PI);
+            dot(x * (1 + u), y, 2.4 - u, white);
+          }
+        });
+      }
+      const { kind, pos } = cue;
+      if (kind === 'return' && cue.travel && u < 0.5) homeTrail(cue, 1, 1 - 2 * u);
+      const gold = ['spawn', 'pickup', 'drop', 'deliver', 'light'].includes(kind);
+      const color =
+        kind === 'return' ? colors[cue.team_id] : gold ? '#ff9b0a' : kind === 'steal' ? '#ff3362' : '#008bec';
+      const big = ['hit', 'light', 'break', 'return'].includes(kind);
+      const small = ['miss', 'dig', 'spawn'].includes(kind);
+      const radius = small ? 15 : big ? 33 : 22;
+      const progress = 1 - (1 - u) ** 3;
+      local(pos, () => {
+        c.globalAlpha = 1 - u;
+        const ring = radius * (0.21 + 0.79 * progress);
+        c.beginPath();
+        c.arc(0, 0, ring, 0, Math.PI * 2);
+        c.lineWidth = big ? 4 : 2.1;
+        c.strokeStyle = color;
+        c.stroke();
+        c.lineWidth = big ? 1.8 : 1;
+        c.strokeStyle = white;
+        c.stroke();
+        if (big && kind !== 'return') {
+          c.globalAlpha = Math.max(0, 1 - 3 * u);
+          dot(0, 0, ring, white);
+        }
+        const count = big ? 14 : small ? 5 : 8;
+        c.globalAlpha = Math.min(1, 1.6 * (1 - u));
+        for (let i = 0; i < count; i++) {
+          const a = (i * 2 * Math.PI) / count + pos[0] * 2.33 + pos[1] + 0.3 * u;
+          const d = (0.5 + 0.19 * (i % 4)) * radius * (0.55 + 0.86 * progress);
+          const x = Math.cos(a) * d,
+            y = Math.sin(a) * d + 6 * u * u;
+          const r = (big ? 4.6 : 3.3) * (1 - u * 0.58);
+          if (gold) {
+            dot(x, y, r * 0.79, color);
+            star(x, y, r * 1.36);
+          } else {
+            shape(
+              [
+                [x * 0.77, y * 0.77],
+                [x, y],
+              ],
+              color,
+              r * 1.48,
+            );
+            dot(x, y, r * 0.7, white);
+          }
+        }
+        if (kind === 'light' && !model.winning_lights) {
+          c.translate(0, -14 - 23 * progress);
+          c.rotate(u * 0.8);
+          star(0, 0, 14);
+        }
+      });
+      if (cue.start && (kind === 'steal' || kind === 'deliver') && u < 0.74) {
+        const k = u / 0.74;
+        local(
+          between(cue.start, pos, k),
+          () => {
+            c.translate(0, -17 * Math.sin(k * Math.PI));
+            c.rotate(k * 0.65);
+            parcel(kind === 'steal' ? 0 : 2);
+          },
+          0.86,
+        );
+      }
+    }
+    function drawGift(g, t) {
+      const cue = arriving.get(String(g));
+      if (!cue || t >= 1) return local(g, () => parcel(g[0] + g[1]));
+      const dropping = cue.kind === 'drop';
+      const k = dropping ? Math.max(0, (t - resolveAt) / (1 - resolveAt)) : t;
+      if (!k) return;
+      const bounce = Math.sin(k * Math.PI);
+      local(
+        dropping ? between(cue.start, g, k) : g,
+        () => {
+          c.translate(0, dropping ? -17 * bounce : -16 * (1 - k) ** 2);
+          c.rotate((dropping ? 1.2 : 0.26) * bounce);
+          c.shadowColor = '#ffbf26';
+          c.shadowBlur = 14 * bounce;
+          parcel(g[0] + g[1]);
+        },
+        Math.min(1, k * 3) + 0.26 * bounce,
+      );
+    }
+    function snowWall(hp, t) {
+      // The blocks shrink from the top. The three dark pips are remaining digs.
+      c.translate(0, 10);
+      c.scale(1, t + 0.39 * Math.sin(Math.PI * t));
+      c.translate(0, -10);
+      dot(0, 9, 14, '#125b8099', 4);
+      const top = 1 - hp * 3.7;
+      rect(-13.5, top, 27, 11 - top, 4, '#144a77');
+      rect(-12, top + 1, 24, 8 - top, 3, '#65cef5');
+      rect(-11, top + 1, 22, 4, 2, '#c2efff');
+      if (hp > 1) rect(-12, 0, 24, 1.4, 0, '#278ab9');
+      rect(-0.8, top + 1, 1.6, 2 - top, 0.6, '#278ab9');
+      rect(-12, top + 1, 24, 3.8, 2, white);
+      for (const [x, r] of [
+        [-8, 4.2],
+        [-1.2, 6.3],
+        [6.8, 4.9],
+      ])
+        dot(x, top + 1, r, white, r * 0.56);
+      for (let i = 0; i < hp; i++) dot((i - (hp - 1) / 2) * 6.6, 5.3, 2.25, '#0f416a');
+    }
+    // Each close-up has a local clock. The board and the turn counter share
+    // the original game clock, so a replay never creates extra turns.
+    function activeShot(t) {
+      if (!shotMs || t >= 1) return null;
+      const cursor = t * flights.length;
+      const index = Math.min(flights.length - 1, Math.floor(cursor));
+      return { shot: flights[index], index, u: cursor - index };
+    }
+    function drawCues(now, t, active) {
+      if (!flights.length || t >= 1) {
+        for (const b of model.balls ?? []) missile(b.pos, b.delta, colors[b.team_id]);
+      } else {
+        // Old replays have moving projectiles without a recorded impact.
+        for (const b of active ? [active.shot] : flights) {
+          const u = active ? active.u : t;
+          if (b.impact && u < stepAt) continue;
+          const k = b.impact ? (u - stepAt) / (impactAt - stepAt) : u;
+          const end = between(b.start, b.pos, Math.min(1, k));
+          const path = [b.start.map(coord), end.map(coord)];
+          c.save();
+          c.globalAlpha = 0.85 * (k > 1 ? (1 - u) / (1 - impactAt) : 1);
+          shape(path, colors[b.team_id], 5);
+          shape(path, white, 2.2);
+          c.restore();
+          if (k <= 1) missile(end, b.pos.map((v, i) => v - b.start[i]), colors[b.team_id]);
+        }
+      }
+      bursts = bursts.filter((e) => now < e.at + e.life);
+      for (const cue of bursts) if (now >= cue.at) burst(cue, (now - cue.at) / cue.life);
+    }
+
+    // Transform only the board. The clock, scores and hit testing stay in screen space.
+    const wide = { scale: 1, x: 0, y: 0 };
+    let camera = wide;
+    function frameShot(shot) {
+      if (!shot) return wide;
+      const side = model.size * cell;
+      const span = Math.max(...shot.pos.map((v, i) => Math.abs(v - shot.start[i])));
+      const scale = Math.min(shot.impact === 'hit' ? 2.15 : 1.85, model.size / (span + 5));
+      const [x, y] = between(shot.start, shot.pos, 0.5).map((v) =>
+        Math.max(side * (1 - scale), Math.min(0, side / 2 - coord(v) * scale)),
+      );
+      return { scale, x, y };
+    }
+    function pan(a, b, t) {
+      const ease = t * t * (3 - 2 * t);
+      const mix = (x, y) => x + (y - x) * ease;
+      return { scale: mix(a.scale, b.scale), x: mix(a.x, b.x), y: mix(a.y, b.y) };
+    }
+    function shotCamera(active) {
+      if (!active || shotMs < 160 || reduced) return wide;
+      const { shot, index, u } = active;
+      const here = frameShot(shot);
+      // Pan directly between nearby throws. For distant ones, pull back while
+      // crossing the board instead of whipping the whole map across the screen.
+      const arriving = u < stepAt;
+      if (!arriving && u < 1 - stepAt) return here;
+      const other = frameShot(flights[index + (arriving ? -1 : 1)]);
+      const gap = Math.hypot(here.x - other.x, here.y - other.y) / (model.size * cell);
+      const middle = other === wide ? wide : pan(pan(here, other, 0.5), wide, Math.min(0.94, gap));
+      return pan(middle, here, (arriving ? u : 1 - u) / stepAt);
+    }
+
+    const outcomes = { hit: 'Попадание!', shield: 'Щит', wall: 'Преграда', miss: 'Промах' };
+    const freezeDuration = (turns) => turns + (turns === 1 ? ' ход' : ' хода');
+    function shotTarget(shot) {
+      if (shot.target) return shot.target;
+      if (shot.impact !== 'hit' && shot.impact !== 'shield') return null;
+      // Old recordings only have the landing cell. A returning hero has
+      // already reached home in the snapshot; near home it may stay in place.
+      const cell = String(shot.pos);
+      return model.effects?.find((cue) => cue.kind === 'return' && String(cue.start) === cell)
+        || model.players.find((p) => p.team_id !== shot.team_id && String(p.pos) === cell);
+    }
+
+    // Work in screen coordinates so the text stays the same size as the camera moves.
+    // Try below each hero first, then move sideways or above near the edge of the ice.
+    function shotCaptions(shot, px, py, ax, ay, size, side, u, textScale) {
+      const occupied = [];
+      const block = (x, y, w, h) => occupied.push({ x, y, w, h });
+      block(px, py, size, size);
+      block(ax, ay, size, size);
+      const length = Math.hypot(ax - px, ay - py);
+      for (let d = 14; d < length; d += 14)
+        block(px + (ax - px) * d / length, py + (ay - py) * d / length, 14, 14);
+      function place(x, y, w, h, direction, result = false) {
+        const clamp = (v, span) => Math.min(side - span / 2 - 10, Math.max(span / 2 + 10, v));
+        const offsets = [0, direction * (w / 2 - 10), direction * (w / 2 + 18), direction * (w / 2 + size * .7)];
+        offsets.push(-offsets[1], -offsets[2], -offsets[3]);
+        let best;
+        for (const sign of result ? [-1, 1] : [1, -1]) {
+          const distance = size * (result || sign < 0 ? 1.16 : 0.68) + h / 2;
+          for (const dx of offsets) {
+            const cx = clamp(x + dx, w), cy = clamp(y + sign * distance, h);
+            const collisions = occupied.filter((b) =>
+              Math.abs(cx - b.x) < (w + b.w) / 2 + 7 && Math.abs(cy - b.y) < (h + b.h) / 2 + 7,
+            ).length;
+            const cost = collisions * side + Math.abs(cx - x)
+              + (sign === (result ? -1 : 1) ? 0 : 2.8 * size);
+            if (!best || cost < best.cost) best = { x: cx, y: cy, cost };
+          }
+        }
+        block(best.x, best.y, w, h);
+        return best;
+      }
+      function tag(hero, x, y, dir) {
+        if (!hero) return;
+        const name = rowByPlayer.get(keyOf(hero))?.label.textContent;
+        if (!name) return;
+        c.save();
+        c.font = '750 22px system-ui';
+        const letters = Array.from(name).slice(0, 24);
+        let text = letters.join('');
+        while (c.measureText(text).width > 202) {
+          letters.pop();
+          text = letters.join('').trimEnd() + '…';
+        }
+        const w = Math.ceil(c.measureText(text).width) + 32, h = 38;
+        const pos = place(x, y, w * textScale, h * textScale, dir);
+        c.translate(pos.x, pos.y);
+        c.scale(textScale, textScale);
+        const color = colors[hero.team_id];
+        const dy = pos.y > y ? -1 : 1;
+        const offset = (x - pos.x) / textScale;
+        const dx = Math.max(12 - w / 2, Math.min(w / 2 - 12, offset));
+        if (Math.abs(offset - dx) > 16) {
+          const angle = Math.atan2(pos.y - y, pos.x - x);
+          const link = [[dx, dy * 12], [offset + Math.cos(angle) * size * .51 / textScale,
+            (y - pos.y + Math.sin(angle) * size * .51) / textScale]];
+          shape(link, '#0c203f', 6);
+          shape(link, color, 3.5);
+        } else {
+          shape([[dx - 10, dy * 18], [offset, dy * 28], [dx + 10, dy * 18]], color);
+        }
+        rect(-w / 2, -h / 2, w, h, 13, color);
+        rect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 10, '#0c203f');
+        c.textBaseline = 'middle';
+        c.textAlign = 'center';
+        c.fillStyle = white;
+        c.fillText(text, 0, 0);
+        c.restore();
+      }
+      c.save();
+      c.globalAlpha *= Math.max(0, Math.min(1, (u - 0.09) / 0.1, (0.9 - u) / 0.09));
+      const dir = px < ax ? -1 : 1;
+      tag(shot, px, py, dir);
+      if (u >= impactAt) tag(shotTarget(shot), ax, ay, -dir);
+      c.restore();
+      return (width) => place(ax, ay, width * textScale, 50 * textScale, -dir, true);
+    }
+    function shotOverlay({ shot, index, u }) {
+      if (shotMs < 160 || reduced) return;
+      const side = model.size * cell;
+      const { scale, x, y } = camera;
+      const tint = colors[shot.team_id];
+      const hit = shot.impact === 'hit';
+      const landed = u >= impactAt;
+      const accent = hit ? '#ffdb68' : shot.impact === 'shield' ? '#78edff' : '#f0f8ff';
+      // Aim marks and the result are attached to the actual landing cell.
+      const edge = (v) => Math.max(0, Math.min(model.size - 1, v));
+      const ax = coord(edge(shot.pos[0])) * scale + x, ay = coord(edge(shot.pos[1])) * scale + y;
+      const px = coord(shot.start[0]) * scale + x, py = coord(shot.start[1]) * scale + y;
+      c.save();
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      c.globalAlpha = Math.min(1, u / stepAt, (1 - u) / 0.16);
+      const shade = c.createRadialGradient((px + ax) / 2, (py + ay) / 2, 0, (px + ax) / 2, (py + ay) / 2, side * 0.72);
+      shade.addColorStop(0.46, '#09265300');
+      shade.addColorStop(1, '#061d46a6');
+      c.fillStyle = shade;
+      c.fillRect(0, 0, side, side);
+      const since = Math.max(0, (u - impactAt) / (1 - impactAt));
+      const size = cell * scale;
+      const radius = size * (landed ? 0.64 + since * 0.55 : 0.95 - u * 0.55);
+      c.save();
+      c.translate(ax, ay);
+      for (let i = 0; i < 4; i++) {
+        c.rotate(Math.PI / 2);
+        const corner = [[-radius, -0.62 * radius], [-radius, -radius], [-0.62 * radius, -radius]];
+        shape(corner, '#0f2c51ce', 7);
+        shape(corner, landed ? accent : white, 3.6);
+        if (landed && hit) star(radius * 1.24, 0, 9 * (1 - since));
+      }
+      c.restore();
+      // Keep short names at about 11 CSS pixels even on a phone.
+      const textScale = Math.min(1.5, Math.max(1, side / (2 * boardWidth)));
+      const resultPosition = shotCaptions(shot, px, py, ax, ay, size, side, u, textScale);
+      if (landed) {
+        const outside = shot.pos.some((v) => v < 0 || v >= model.size);
+        const target = hit && shotTarget(shot);
+        const turns = target && model.players.find((p) => keyOf(p) === keyOf(target))?.frozen;
+        const usesInitiative = target && model.effects?.some(
+          (cue) => cue.kind === 'initiative' && keyOf(cue) === keyOf(target),
+        ) && !flights.slice(0, index).some((other) => other.target && keyOf(other.target) === keyOf(target));
+        const title = turns
+          ? 'Попадание!  ' + (usesInitiative ? '⚡ ' : '') + '❄ ' + freezeDuration(turns)
+          : outside ? outcomes.miss : outcomes[shot.impact] || outcomes.miss;
+        const number = flights.length > 1 ? (index + 1) + '/' + flights.length : '';
+        c.font = '800 25px system-ui';
+        const extra = number ? 58 : 0;
+        const w = Math.ceil(c.measureText(title).width) + 32 + extra;
+        const position = resultPosition(w);
+        c.translate(position.x, position.y);
+        const pop = 1 + 0.07 * Math.sin(since * Math.PI) * (1 - since);
+        c.scale(pop * textScale, pop * textScale);
+        rect(-w / 2 - 2, -25, w + 4, 50, 16, accent);
+        rect(-w / 2, -23, w, 46, 14, '#0d2b4d');
+        c.textBaseline = 'middle';
+        c.textAlign = 'center';
+        c.fillStyle = accent;
+        c.fillText(title, extra / 2, 0);
+        if (number) {
+          rect(-w / 2 + 5, -18, extra, 36, 10, tint);
+          c.fillStyle = white;
+          c.font = '800 21px system-ui';
+          c.fillText(number, -w / 2 + 5 + extra / 2, 0);
+        }
+      }
+      c.restore();
+    }
+    function paint(now) {
+      if (!model) return;
+      // The animation frame's timestamp can predate performance.now() in draw(),
+      // especially when multiple projectors update in the same frame.
+      now = Math.max(start, now);
+      const f = model,
+        t = duration ? Math.min(1, (now - start) / duration) : 1;
+      const active = activeShot(t);
+      if (pendingScore && t >= (resolveAt || 0.55)) {
+        pendingScore = false;
+        scoreboard(f);
+        if (f.finish_reason) header(f);
+      }
+      camera = shotCamera(active);
+      c.setTransform(2 * camera.scale, 0, 0, 2 * camera.scale, 2 * camera.x, 2 * camera.y);
+      c.drawImage(ground, 0, 0, f.size * cell, f.size * cell);
+      const visibleTeams = pendingScore ? prev.teams : f.teams;
+      const saluting = celebrating.length && now >= saluteAt && now < saluteAt + saluteMs;
+      const progress = saluting ? (now - saluteAt) / saluteMs : 0;
+      // Paint all waves below the cabins, gifts and players, even on a shared finish.
+      if (saluting) {
+        for (const id of celebrating) {
+          const team = visibleTeams[id];
+          local(team.home, () => lightWave(colors[id], progress, team.lights >= f.winning_lights));
+        }
+      }
+      for (const [id, team] of Object.entries(visibleTeams)) {
+        local(team.home, () => {
+          if (saluting && celebrating.includes(id)) salute(colors[id], progress);
+          cabin(colors[id], team.lights ?? 0);
+          if (!team.stock_cells)
+            for (let i = 0; i < 4; i++) dot(i * 7 - 10, 18, 3, i < team.loose ? '#ffcd42' : ink);
+        });
+        team.stock_cells?.forEach((q, i) => local(q, () => parcel(i), 0.92));
+      }
+      const inFlight = new Set();
+      const returns = new Map();
+      for (const cue of bursts) {
+        if (cue.kind === 'return' && cue.travel && now < cue.at) returns.set(keyOf(cue), cue);
+        if (cue.kind !== 'scatter') continue;
+        // A fast courier can collect a gift before the visual trail fades.
+        if (!f.gifts.some((g) => g[0] === cue.pos[0] && g[1] === cue.pos[1])) cue.life = 0;
+        if (now < cue.at + cue.life * 0.72) inFlight.add(String(cue.pos));
+      }
+      for (const g of f.gifts) if (!inFlight.has(String(g))) drawGift(g, t);
+      for (const [x, y, h, remaining] of f.drifts)
+        local([x, y], () => {
+          if (remaining <= 3) {
+            dot(0, 10, 15, '#1cbfea', 5);
+            dot(0, 10, 14, '#8ef8ff', 4);
+          }
+          snowWall(h, building.has(String([x, y])) ? t : 1);
+        });
+      for (const [key, cue] of packing) if (now - cue.at >= cue.travel * 2.2) packing.delete(key);
+      const labels = [],
+        airborne = [];
+      const focus = pointing || hovering || tracked;
+      const step = shotMs ? Math.min(1, t * flights.length / stepAt) : t;
+      f.players.forEach((p, i) => {
+        const old = prev?.players[i];
+        const key = keyOf(p);
+        // Simultaneous hits are shown in sequence. Keep the first hit visible
+        // through later close-ups, with the same count in the team panel.
+        const remaining = t < (freezeAt.get(key) ?? 0) ? 0 : p.frozen;
+        showFreeze(rowByPlayer.get(key), remaining);
+        const route = returns.get(key);
+        // If playback speeds up mid-flight, the next legal move takes precedence.
+        const trip = route && route.pos[0] === p.pos[0] && route.pos[1] === p.pos[1] ? route : null;
+        if (trip && now >= trip.at - trip.travel) {
+          airborne.push(() => flyHome(trip, p, now, key === focus));
+          return;
+        }
+        // The victim can have stepped onto the line of fire. Its hit cell is
+        // recorded in the return cue, not necessarily in the previous frame.
+        const dest = trip?.start ?? p.pos;
+        const before = old?.pos || dest;
+        if (old && p.frozen && !old.frozen && t < (resolveAt || 0.67)) p = old;
+        const moving = String(before) !== String(dest);
+        const pos = between(before, dest, step);
+        const above = ([x, y]) => x === dest[0] && y === dest[1] - 1;
+        const tight = dest[1] === 0 || f.players.some((a) => above(a.pos))
+          || Object.values(visibleTeams).some((team) => above(team.home));
+        if (key === focus) mark(pos, colors[p.team_id]);
+        const jump = moving ? Math.sin(step * Math.PI) * 3 : 0;
+        const raised = tight && (p.snow || p.gifts);
+        const scale = raised ? 0.76 : 0.96;
+        const offset = raised ? 5 : 1;
+        local(pos, () => {
+          c.translate(0, offset);
+          hero(p, colors[p.team_id], jump);
+        }, scale);
+        // Draw above hit and landing particles, below inventory.
+        if (remaining) {
+          labels.push(() => local(pos, () => {
+            c.translate(0, offset - jump);
+            iceBlock(remaining);
+          }, scale));
+        }
+        labels.push(() => inventory(p, pos, jump, tight, now));
+      });
+      drawCues(now, t, active);
+      labels.forEach((draw) => draw());
+      airborne.forEach((draw) => draw());
+      const starAge = duration ? now - start - (resolveAt || 0.55) * duration : Infinity;
+      const showStar = !pendingScore && f.finish_reason === 'star';
+      if (showStar) {
+        for (const team of Object.values(f.teams)) {
+          if (team.lights < f.winning_lights) continue;
+          const [x, y] = team.home;
+          const crowded = [...team.stock_cells, ...f.players.map((p) => p.pos)]
+            .some(([a, b]) => a === x && b === y - 1);
+          roofStar(team.home, starAge, crowded);
+        }
+      }
+      if (active) shotOverlay(active);
+      paintShots(active);
+      if (t < 1 || saluting || bursts.length || packing.size || (showStar && starAge < 520))
+        animation = requestAnimationFrame(paint);
+    }
+    const rowByPlayer = new Map(),
+      cards = new Map();
+    const keyOf = (p) => p.team_id + ':' + p.slot;
+    let cardSet = '',
+      tracked = '',
+      hovering = '',
+      pointing = '';
+    function markPlayer() {
+      const current = pointing || hovering || tracked;
+      for (const [key, row] of rowByPlayer) {
+        row.button.classList.toggle('highlight', current === key);
+        row.button.setAttribute('aria-pressed', String(tracked === key));
+      }
+      cancelAnimationFrame(animation);
+      paint(performance.now());
+    }
+    function makeRow(p, tint) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'inventory';
+      const portraitCanvas = document.createElement('canvas');
+      portraitCanvas.width = portraitCanvas.height = 80;
+      portraitCanvas.setAttribute('aria-hidden', 'true');
+      c = portraitCanvas.getContext('2d');
+      c.setTransform(2.4, 0, 0, 2.4, 40, 43);
+      portrait(p.role, tint);
+      c = ctx;
+      const label = document.createElement('span'),
+        freeze = document.createElement('span'),
+        load = document.createElement('span');
+      label.className = 'player-name';
+      freeze.className = 'freeze-count';
+      const gifts = document.createElement('span'),
+        snow = document.createElement('span');
+      gifts.className = 'gift-count';
+      load.append(gifts, snow);
+      button.append(portraitCanvas, label, freeze);
+      const badge = p.role === 'grinch' ? $('#hit-count').content.firstElementChild.cloneNode(true) : null;
+      if (badge) button.append(badge);
+      button.append(load);
+      const key = keyOf(p);
+      button.onpointerenter = button.onfocus = () => {
+        hovering = key;
+        markPlayer();
+      };
+      button.onpointerleave = button.onblur = () => {
+        hovering = '';
+        markPlayer();
+      };
+      button.onclick = () => {
+        tracked = tracked === key ? '' : key;
+        markPlayer();
+      };
+      button.setAttribute('aria-pressed', 'false');
+      rowByPlayer.set(key, { button, label, freeze, gifts, snow, badge });
+      return button;
+    }
+    function showFreeze(row, turns) {
+      if (row.frozen === turns) return;
+      row.frozen = turns;
+      row.freeze.textContent = turns ? '❄ ' + turns : '';
+      const pause = turns ? ' · Пропустит ещё ' + freezeDuration(turns) : '';
+      row.button.title = row.identity + pause + ' · Показать на поле';
+      row.description = row.summary + pause;
+      const hits = row.hits == null ? '' : ' · попадания ' + row.badge.lastElementChild.textContent;
+      row.button.setAttribute('aria-label', row.description + hits);
+    }
+    // The total belongs to the replay snapshot. The current shot appears in it
+    // only after impact, so jumping back or skipping ahead never double-counts.
+    function paintShots(active) {
+      for (const [key, row] of rowByPlayer) {
+        const firing = active && keyOf(active.shot) === key;
+        row.button.classList.toggle('firing', Boolean(firing));
+        if (!row.badge || row.hits == null) continue;
+        const pending = active && (row.hitIndex > active.index || (row.hitIndex === active.index && active.u < impactAt));
+        const count = String(row.hits - (pending ? 1 : 0));
+        const number = row.badge.lastElementChild;
+        if (number.textContent === count) continue;
+        number.textContent = count;
+        row.button.setAttribute('aria-label', row.description + ' · попадания ' + count);
+        if (firing && !pending && !reduced) {
+          row.badge.animate(
+            [{ transform: 'scale(1.38)', color: '#ffffff' }, { transform: 'scale(1)', color: '#ffda81' }],
+            { duration: Math.min(320, shotMs), easing: 'ease-out' },
+          );
+        }
+      }
+    }
+    function scoreboard(f, snapshot = f) {
+      const signature = JSON.stringify(f.players.map((p) => [p.team_id, p.slot, p.role]));
+      if (signature !== cardSet) {
+        cardSet = signature;
+        rowByPlayer.clear();
+        cards.clear();
+        tracked = hovering = pointing = '';
+        $('#teams').replaceChildren();
+        // The player array preserves the starting order. A streamed frame may
+        // serialize the teams dictionary in a different order than the first frame.
+        const teamIds = [...new Set(f.players.map((p) => p.team_id))];
+        colors = Object.fromEntries(teamIds.map((id, i) => [id, palette[i]]));
+        for (const id of teamIds) {
+          const article = document.createElement('article');
+          article.style.setProperty('--tint', colors[id]);
+          const light = document.createElement('span'),
+            title = document.createElement('strong'),
+            score = document.createElement('b'),
+            line = document.createElement('small');
+          light.className = 'card-light';
+          article.append(light, score, title, line);
+          const members = f.players.filter((p) => p.team_id === id);
+          for (const p of members) article.append(makeRow(p, colors[id]));
+          cards.set(id, { article, light, title, score, line });
+          $('#teams').append(article);
+        }
+      }
+      const top = Math.max(...Object.values(f.scores));
+      for (const [id, team] of Object.entries(f.teams)) {
+        const { article, light, title, score, line } = cards.get(id);
+        const initiative = f.turns_left && team.initiative;
+        const winner = !f.turns_left && f.scores[id] === top;
+        article.classList.toggle('star', winner && f.finish_reason === 'star');
+        // The score can appear before the camera returns from a shot. Start
+        // with the window and fade out with the wave, even at replay speed.
+        if (!duration) {
+          light.getAnimations().forEach((a) => a.cancel());
+        } else if (team.lights > prev.teams[id].lights) {
+          const ms = celebrating.includes(id) ? saluteAt + saluteMs - performance.now() : 750;
+          light.animate([
+            { opacity: 0.55 },
+            { opacity: 1, offset: 0.09 },
+            { opacity: 1, offset: 0.42, easing: 'ease-in-out' },
+            { opacity: 0 },
+          ], Math.max(0, ms));
+        }
+        title.textContent = (winner ? '★ ' : initiative ? '⚡ ' : '') + team.name;
+        title.title = team.name + (initiative ? ' · Инициатива сокращает первую заморозку на один ход' : '');
+        score.textContent = f.scores[id];
+        const total = team.lights * 4 + team.loose, goal = f.winning_lights * 4;
+        const progress = goal ? 'Подарки ' + total + (total <= goal ? '/' + goal : '') : '✦ ' + team.lights;
+        line.textContent = progress + ' · запас ' + team.loose + '/4';
+      }
+      for (const [i, p] of f.players.entries()) {
+        const row = rowByPlayer.get(keyOf(p));
+        const { label, gifts, snow, badge } = row;
+        const team = f.teams[p.team_id];
+        label.textContent = playerName(p);
+        row.frozen = null;
+        row.identity = label.textContent + (playerNames[p.team_id]?.[p.slot] ? ' · ' + roles[p.role] : '');
+        row.summary = team.name + ' · ' + row.identity
+          + ' · подарки ' + p.gifts + ' · снежки ' + p.snow;
+        if (badge) {
+          row.hits = snapshot.players[i].hits;
+          badge.hidden = row.hits == null;
+          row.hitIndex = flights.findIndex((shot) => shot.impact === 'hit' && keyOf(shot) === keyOf(p));
+        }
+        gifts.textContent = p.capacity ? '● ' + p.gifts + '/' + p.capacity : '';
+        snow.textContent = p.max_snow ? ' ● ' + p.snow + '/' + p.max_snow : '';
+        const packed = packing.get(keyOf(p));
+        if (packed?.at === start && !pendingScore) {
+          snow.getAnimations().forEach((a) => a.cancel());
+          snow.animate(
+            [
+              { backgroundColor: '#057ac9', color: white, textShadow: '0 0 6px #5feaff' },
+              { backgroundColor: 'transparent' },
+            ],
+            { duration: Math.max(350, packed.travel * 2), easing: 'ease-out' },
+          );
+        } else if (!duration) snow.getAnimations().forEach((a) => a.cancel());
+      }
+    }
+    function mark(target, color) {
+      if (!target) return;
+      local(target, () => {
+        for (const [width, stroke] of [
+          [6, ink],
+          [4, white],
+          [2.4, color],
+        ]) {
+          c.beginPath();
+          c.arc(0, 0, 17, 0, Math.PI * 2);
+          c.lineWidth = width;
+          c.strokeStyle = stroke;
+          c.stroke();
+        }
+      });
+    }
+    // Older instant-throw recordings identify the shooter by the launch cell.
+    // Only reconstruct totals if we have seen every earlier turn in this match.
+    const oldHits = new Map();
+    function readShotStats(f) {
+      if (!f.tick) oldHits.clear();
+      if (!f.effects || f.players.some((p) => p.hits != null)) return f;
+      const effects = f.effects.map((cue) => {
+        if (cue.kind !== 'flight' || cue.slot || !prev || !cue.start) return cue;
+        const shooter = prev.players.find((p) => p.team_id === cue.team_id && String(p.pos) === String(cue.start));
+        return { ...cue, slot: shooter?.slot };
+      });
+      if (!oldHits.has(f.tick) && (!f.tick || (prev && oldHits.has(prev.tick)))) {
+        const counts = new Map(oldHits.get(f.tick - 1));
+        for (const shot of effects) {
+          if (shot.kind !== 'flight') continue;
+          if (!shot.impact || !shot.slot) return f;
+          if (shot.impact === 'hit') counts.set(keyOf(shot), (counts.get(keyOf(shot)) || 0) + 1);
+        }
+        oldHits.set(f.tick, counts);
+      }
+      const totals = oldHits.get(f.tick);
+      if (!totals) return { ...f, effects };
+      return { ...f, effects, players: f.players.map((p) => ({ ...p, hits: totals.get(keyOf(p)) || 0 })) };
+    }
+    function header(f) {
+      $('#bell').textContent = '✦  ' + f.bell + ' / 12';
+      const soon = { blizzard: 'вьюга', big_bases: 'ярмарка' }[f.next_event];
+      const warning = soon && f.event_left <= 10;
+      const eventTitle = f.event === 'big_bases' && f.turns_left === f.event_left
+        ? 'Финальная ярмарка'
+        : events[f.event];
+      const notice = warning ? eventTitle.split(' · ')[0] + ' · скоро ' + soon : eventTitle;
+      const caption = f.turns_left ? notice
+        : f.finish_reason === 'star' ? '★ Победная звезда'
+        : f.finish_reason === 'turn_limit' ? 'Итоги по очкам' : 'Итоги матча';
+      if ($('#event').textContent !== caption) $('#event').textContent = caption;
+      $('#event').style.color = warning || f.finish_reason === 'star' ? '#ffe393' : '';
+      $('#turn').textContent = 'Ход ' + f.tick + ' / ' + (f.turn_limit ?? f.tick + f.turns_left);
+      if (lastBell !== f.bell) {
+        lastBell = f.bell;
+        if (!reduced)
+          $('#event').animate(
+            [
+              { opacity: 0, transform: 'translateY(var(--event-rise, -7px))' },
+              { opacity: 1, transform: 'translateY(0)' },
+            ],
+            { duration: 380 },
+          );
+      }
+    }
+    function draw(f, ms = 0) {
+      if (!f?.players) return;
+      prev = model && f.tick === model.tick + 1 ? model : null;
+      f = readShotStats(f);
+      model = f;
+      start = performance.now();
+      duration = prev && !reduced ? Math.max(0, f.replay_hold_ms ? ms : Math.min(700, ms)) : 0;
+      celebrating = duration && f.winning_lights && f.replay_hold_ms
+        ? Object.keys(f.teams).filter((id) => f.teams[id].lights > prev.teams[id].lights)
+        : [];
+      if (celebrating.length) {
+        // Let the camera return to the whole board before firing the rockets.
+        // Without a volley, movement still takes just one ordinary turn.
+        const volley = f.effects?.some((e) => e.kind === 'flight');
+        duration *= volley ? 0.6 : 180 / (180 + f.replay_hold_ms);
+        saluteAt = start + duration * (volley ? 1 : 0.55);
+        saluteMs = ms - (saluteAt - start);
+      }
+      prepareCues(f);
+      // Reveal the score and the windows together, after any close-ups.
+      pendingScore = Boolean(shotMs || (duration && f.effects?.some((e) => ['deliver', 'steal'].includes(e.kind))));
+      header(pendingScore && f.finish_reason ? prev : f);
+      scoreboard(pendingScore ? prev : f, f);
+      terrain(f);
+      cancelAnimationFrame(animation);
+      paint(start);
+      if (reduced) effects(start);
+      if (pointer) updateTip(pointer);
+    }
+    let pointer = null;
+    board.onpointermove = (e) => {
+      pointer = { clientX: e.clientX, clientY: e.clientY };
+      updateTip(pointer);
+    };
+    function updateTip(e) {
+      if (!model) return;
+      const box = board.getBoundingClientRect(),
+        x = Math.floor((model.size * (e.clientX - box.x) / box.width - camera.x / cell) / camera.scale),
+        y = Math.floor((model.size * (e.clientY - box.y) / box.height - camera.y / cell) / camera.scale);
+      const base = Object.entries(model.teams).find(([, team]) => inBase(baseZones(team), x, y));
+      const drift = model.drifts.find(([a, b]) => a === x && b === y);
+      const p = model?.players.find((p) => String(p.pos) === String([x, y])),
+        tip = $('#tip');
+      const key = p ? keyOf(p) : '';
+      if (pointing !== key) {
+        pointing = key;
+        markPlayer();
+      }
+      tip.hidden = false;
+      let zone = '';
+      if (base?.[1].base_zones && model.event === 'big_bases') {
+        const [hx, hy] = base[1].home;
+        const away = Math.max(Math.abs(hx - x), Math.abs(hy - y));
+        if (away === 0) zone = 'Домик · вход закрыт\n';
+        else if (!drift) {
+          const owner = p && p.team_id !== base[0] ? ' · ' + base[1].name : '';
+          zone = (away === 1 ? 'Сдача и кража' : 'Только сдача') + owner + '\n';
+        }
+      }
+      tip.textContent =
+        (p
+          ? model.teams[p.team_id].name +
+            ' · ' +
+            playerName(p) +
+            (playerNames[p.team_id]?.[p.slot] ? ' · ' + roles[p.role] : '') +
+            '\nПодарки ' +
+            p.gifts +
+            ' · Снежки ' +
+            p.snow +
+            '\n' +
+            (p.frozen ? 'Пропуск ходов · ' + p.frozen + '\n' : p.immune > 1 ? 'Защита · ' + (p.immune - 1) + '\n' : '')
+          : drift
+            ? 'Сугроб · осталось копнуть ' +
+              drift[2] +
+              ' из 3\n' +
+              (drift[3] != null ? 'Ходов до таяния: ' + drift[3] + '\n' : '')
+            : base
+              ? base[1].name +
+                ' · счёт ' +
+                model.scores[base[0]] +
+                '\nГирлянды ' +
+                base[1].lights +
+                ' · запас ' +
+                base[1].loose +
+                '\n'
+              : '') +
+        (base?.[1].stock_cells?.some(([a, b]) => a === x && b === y) ? 'Подарок в запасе\n' : '') +
+        zone +
+        '(' +
+        x +
+        ', ' +
+        y +
+        ')';
+      tip.style.left = Math.max(0, Math.min(innerWidth - tip.offsetWidth - 4, e.clientX + 10)) + 'px';
+      tip.style.top = Math.max(0, Math.min(innerHeight - tip.offsetHeight - 4, e.clientY + 10)) + 'px';
+    }
+    board.onpointerleave = () => {
+      pointer = null;
+      $('#tip').hidden = true;
+      pointing = '';
+      markPlayer();
+    };
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let lastBell = 0;
+    const sky = $('#sky'),
+      weather = $('#weather');
+    function landscape() {
+      const w = innerWidth,
+        h = innerHeight,
+        ratio = Math.min(2, devicePixelRatio);
+      for (const canvas of [sky, weather]) {
+        canvas.width = w * ratio;
+        canvas.height = h * ratio;
+        canvas.getContext('2d').setTransform(ratio, 0, 0, ratio, 0, 0);
+      }
+      c = sky.getContext('2d');
+      const twilight = c.createLinearGradient(0, 0, 0, h);
+      [
+        [0, '#0c2245'],
+        [0.45, '#20628a'],
+        [0.69, '#84b9cc'],
+        [1, '#183756'],
+      ].forEach(([stop, color]) => twilight.addColorStop(stop, color));
+      c.fillStyle = twilight;
+      c.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 2) {
+        const k = x / h,
+          end = h * (0.22 + 0.1 * Math.sin(7 * k) + 0.035 * Math.cos(19 * k));
+        const ray = c.createLinearGradient(0, 0, 0, end);
+        ray.addColorStop(0, '#3fe8bd00');
+        ray.addColorStop(0.83, '#49f6c6');
+        ray.addColorStop(1, '#9bffea00');
+        c.globalAlpha = 0.22 + 0.055 * Math.sin(x * 0.45) + 0.06 * Math.sin(x * 0.081);
+        c.fillStyle = ray;
+        c.fillRect(x, 0, 2, end);
+      }
+      c.globalAlpha = 1;
+      for (let i = 1; i < 280; i++)
+        dot((i * 359.3) % w, (i * 133.7) % (h * 0.62), 0.45 + (i % 5) * 0.2, '#d7f0ff9a');
+      c.save();
+      c.shadowColor = '#fffbe7';
+      c.shadowBlur = h * 0.08;
+      dot(0.13 * w, 0.24 * h, 0.046 * h, '#fff6d8');
+      c.restore();
+      for (let layer = 0; layer < 3; layer++) {
+        const color = ['#416c94', '#274f78', '#163760'][layer];
+        for (let i = -1; i < (w / h) * 4 + 2; i++) {
+          const x = i * h * 0.26 + layer * h * 0.12,
+            y = h * (0.4 + layer * 0.106 + 0.092 * Math.cos(i * 13.9 + layer));
+          shape(
+            [
+              [x - h * 0.36, h],
+              [x - h * 0.18, y + h * 0.145],
+              [x - h * 0.085, y + h * 0.085],
+              [x, y],
+              [x + h * 0.32, h],
+            ],
+            color,
+          );
+          shape(
+            [
+              [x - h * 0.085, y + h * 0.085],
+              [x, y],
+              [x + h * 0.066, y + h * 0.083],
+              [x + 0.014 * h, y + 0.047 * h],
+              [x - 0.025 * h, y + 0.058 * h],
+              [x - 0.04 * h, y + 0.052 * h],
+            ],
+            '#b8def244',
+          );
+        }
+      }
+      for (let layer = 0; layer < 4; layer++) {
+        const size = h * (0.025 + layer * 0.013);
+        for (let x = 0, i = 0; x < w + size; x += size * 0.67, i++) {
+          const y =
+            h * (0.6 + 0.12 * layer + 0.075 * Math.cos((x / h) * 5 + layer) + 0.044 * Math.sin(i * 37));
+          const shade = ['#2a5870', '#153c5b', '#102f4f', '#0a203d'][layer];
+          rect(x - size, y, size * 2, h, 0, shade);
+          for (let j = 0; j < 4; j++) {
+            const r = size * (0.36 + j * 0.18),
+              b = y - size * (2.15 - 0.72 * j);
+            shape(
+              [
+                [x - r, b],
+                [x, b - 1.42 * size],
+                [x + r, b],
+              ],
+              shade,
+            );
+            shape(
+              [
+                [x - r * 0.74, b - 0.34 * size],
+                [x, b - 1.42 * size],
+                [x + r * 0.5, b - 0.68 * size],
+                [x, b - 0.92 * size],
+              ],
+              '#96bed93b',
+            );
+          }
+        }
+      }
+      c = ctx;
+    }
+    let lastWeather = 0;
+    function effects(now) {
+      if (!reduced) requestAnimationFrame(effects);
+      if (!model || now - lastWeather < 32) return;
+      lastWeather = now;
+      const w = innerWidth,
+        h = innerHeight,
+        t = now / 1000;
+      c = weather.getContext('2d');
+      c.clearRect(0, 0, w, h);
+      const kind = model.event;
+      if (kind === 'snowfall') {
+        const frost = c.createRadialGradient(w / 2, h / 2, h * 0.33, w / 2, h / 2, h * 0.78);
+        frost.addColorStop(0, '#c6f5ff00');
+        frost.addColorStop(1, '#d6f7ff47');
+        c.fillStyle = frost;
+        c.fillRect(0, 0, w, h);
+      }
+      if (kind === 'blizzard') {
+        const gust = c.createLinearGradient(0, 0, w, h);
+        gust.addColorStop(0, '#b6eaff66');
+        gust.addColorStop(0.4, '#a8ddff09');
+        gust.addColorStop(1, '#66deff6b');
+        c.fillStyle = gust;
+        c.fillRect(0, 0, w, h);
+        const n = Math.min(240, Math.max(65, (w * h) / 5500));
+        for (let i = 0; i < n; i++) {
+          const x = ((137.7 * i + t * (360 + 97 * (i % 5))) % (w + 190)) - 100;
+          const y = ((i * 71.9 + t * 38 + 28 * Math.sin(i + 0.008 * x)) % (h + 96)) - 40;
+          const length = i % 4 === 0 ? 85 : 12;
+          c.beginPath();
+          c.moveTo(x - length, y - 15);
+          c.quadraticCurveTo(x - length * 0.5, y + 9 * Math.sin(i + t), x, y);
+          c.lineWidth = (i % 3) + 0.7;
+          c.strokeStyle = '#faffff70';
+          c.stroke();
+          dot(x, y, 1.3 + (i % 2), '#f3ffffbc');
+        }
+        c = ctx;
+        return;
+      }
+      for (let i = 1; i <= (kind === 'snowfall' ? Math.ceil((w * h) / 1750) : 85); i++) {
+        const radius = 0.7 + (i % 7) * 0.26;
+        const x = (i * 167.71 + 24 * Math.sin(t + i) + w) % w;
+        const y = (i * 137.1 + t * radius * (kind === 'snowfall' ? 43 : 14)) % h;
+        if (kind === 'tailwind') {
+          const k = ((i * 391 + t * 420) % (w + 160)) - 80;
+          shape(
+            [
+              [k - 24, y + 3],
+              [k, y],
+              [k + 22, y],
+            ],
+            '#f7fbffa6',
+            radius * 0.7,
+          );
+          dot(k + 22, y, radius, white);
+        } else if (kind === 'gifts') {
+          c.globalAlpha = 0.65 + 0.35 * Math.sin(3 * t + i);
+          star(x, y, 2 * radius + 1);
+          c.globalAlpha = 1;
+        } else {
+          dot(x, y, radius, '#ffffffb8');
+          if (kind === 'snowfall' && i % 13 === 0) {
+            for (let j = 0; j < 3; j++) {
+              const a = t * 0.55 + (j * Math.PI) / 3,
+                dx = Math.cos(a) * 5,
+                dy = Math.sin(a) * 5;
+              shape(
+                [
+                  [x - dx, y - dy],
+                  [x + dx, y + dy],
+                ],
+                '#ffffffd6',
+                1.25,
+              );
+            }
+          }
+        }
+      }
+      c = ctx;
+    }
+    addEventListener('resize', landscape);
+    landscape();
+    if (!reduced) requestAnimationFrame(effects);
+    function ready() {
+      parent.postMessage(
+        { type: 'agp.renderer.ready', payload: { version: '1.0.0', overlayControls: true } },
+        '*',
+      );
+    }
+    function present({ frame, motion, tick }) {
+      // A replay recorded before the role was renamed still uses its original game package.
+      if (frame?.players?.some((p) => p.role === 'snowman')) {
+        frame = { ...frame, players: frame.players.map((p) => p.role === 'snowman' ? { ...p, role: 'grinch' } : p) };
+      }
+      // Older replays contain exact trajectories but no slow-motion schedule.
+      // A synchronised screening always follows the server's recorded timing.
+      if (motion?.local_scale && !reduced && frame?.tick === model?.tick + 1) {
+        const shots = (frame.effects || []).filter((cue) => cue.kind === 'flight' && cue.impact);
+        const duration = shots.reduce((ms, shot) => ms + (shot.impact === 'hit' ? 1200 : 680), 0);
+        const extra = Math.min(2000, duration - 180);
+        if (extra > (frame.replay_hold_ms || 0)) {
+          parent.postMessage({ type: 'agp.renderer.hold', payload: { tick, replay_hold_ms: extra } }, '*');
+          draw({ ...frame, replay_hold_ms: extra }, (180 + extra) * motion.local_scale);
+          return;
+        }
+      }
+      draw(frame, motion?.duration_ms ?? 180);
+    }
+    addEventListener('message', (e) => {
+      const m = e.data || {},
+        p = m.payload || m;
+      if (m.type === 'agp.renderer.init') playerNames = p.playerNames || {};
+      if (m.type === 'agp.renderer.layout') document.body.dataset.controls = p.controls;
+      if (m.type === 'agp.renderer.state') present(p);
+    });
+    if (parent === window)
+      fetch('preview.json')
+        .then((r) => r.json())
+        .then((p) => draw(p.frame));
+    ready();
+  </script>
+</html>

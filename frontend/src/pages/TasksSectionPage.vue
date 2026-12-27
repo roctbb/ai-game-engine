@@ -49,14 +49,16 @@
     <p v-else-if="!filteredTasks.length" class="text-muted">
       Задачи не найдены
     </p>
-    <article
+    <RouterLink
       v-for="task in filteredTasks"
+      :to="{ name: 'task', params: { gameId: task.game_id } }"
       :key="task.game_id"
-      class="agp-card p-3 arena-material-task"
+      class="agp-card agp-card-link p-3 arena-material-task"
     >
       <div>
         <h2>{{ task.title }}</h2>
         <p>{{ task.description }}</p>
+        <LearningRouteHint :slug="task.slug" class="mb-2" />
         <div class="d-flex gap-2 flex-wrap">
           <span v-if="task.difficulty" class="agp-pill agp-pill--neutral">{{
             difficultyLabel(task.difficulty)
@@ -69,17 +71,16 @@
           >
         </div>
       </div>
-      <RouterLink
-        class="btn btn-outline-primary"
-        :to="{ name: 'task', params: { gameId: task.game_id } }"
-        >Открыть</RouterLink
-      >
-    </article>
+      <AppIcon name="next" class="text-muted" />
+    </RouterLink>
   </section>
 </template>
 <script setup lang="ts">
+import AppIcon from "../components/AppIcon.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import LearningRouteHint from "../components/LearningRouteHint.vue";
+import { routeOrder } from "../lib/learningRoutes";
 import LoadingSkeleton from "../components/LoadingSkeleton.vue";
 import {
   listSingleTaskCatalog,
@@ -101,7 +102,7 @@ const selectedDifficulty = ref(
 const sectionTasks = computed(() =>
   tasks.value.filter(
     (task) => (task.learning_section || "Другое") === routeSection.value,
-  ),
+  ).sort(routeOrder),
 );
 const topicOptions = computed(() =>
   Array.from(new Set(sectionTasks.value.flatMap((task) => task.topics))).sort(),

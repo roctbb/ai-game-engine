@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from dataclasses import replace
 from copy import deepcopy
 from threading import RLock
@@ -60,9 +61,21 @@ class InMemoryRunRepository:
     def list(self) -> list[Run]:
         return deepcopy(sorted(self._items.values(), key=lambda run: run.created_at, reverse=True))
 
+    def run_times(self, run_ids: set[str]) -> dict[str, datetime]:
+        with self._lock:
+            times = {}
+            for rid in run_ids:
+                run = self._items.get(rid)
+                if run and run.started_at:
+                    times[rid] = run.started_at
+                elif run and run.status is RunStatus.FINISHED and run.finished_at:
+                    times[rid] = run.finished_at
+            return times
+
     def list_filtered(
         self,
         *,
+        run_ids: set[str] | None = None,
         team_id: str | None = None,
         game_id: str | None = None,
         lobby_id: str | None = None,
@@ -75,6 +88,8 @@ class InMemoryRunRepository:
     ) -> list[Run]:
         runs: list[Run] = []
         for run in self._items.values():
+            if run_ids is not None and run.run_id not in run_ids:
+                continue
             if team_id is not None and run.team_id != team_id:
                 continue
             if game_id is not None and run.game_id != game_id:

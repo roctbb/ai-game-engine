@@ -66,7 +66,7 @@
             </div>
 
             <div class="lc-field">
-              <label class="form-label small">Лимит игроков</label>
+              <label class="form-label small">{{ teamPlay ? 'Лимит команд' : 'Лимит игроков' }}</label>
               <input
                 v-model.number="form.max_teams"
                 type="number"
@@ -80,6 +80,7 @@
 
           </div>
 
+          <GuardRoomFields v-model:enabled="form.fair_mode" v-model:room-id="form.guard_room_id" :disabled="!canManage || isCreating" />
           <div v-if="form.access === 'code'" class="lc-field">
             <label class="form-label small">Код входа</label>
             <div class="input-group">
@@ -110,9 +111,11 @@
       </article>
 
       <aside v-if="selectedGame" class="agp-card p-4 lc-preview">
+        <GameArtwork :slug="selectedGame.slug" class="lc-art" />
         <p class="lc-kicker mb-2">Выбранная игра</p>
         <h2 class="h5 mb-1">{{ selectedGame.title }}</h2>
         <p class="small text-muted mb-3">{{ selectedGame.description || 'Описание игры пока не заполнено.' }}</p>
+        <LearningRouteHint :slug="selectedGame.slug" class="mb-3" />
         <div class="lc-preview-pills">
           <span class="agp-pill agp-pill--neutral">{{ modeLabel(selectedGame.mode) }}</span>
           <span class="agp-pill agp-pill--neutral">{{ matchFlowLabel(selectedGame) }}</span>
@@ -123,7 +126,7 @@
         <div v-if="selectedRequiredSlots.length" class="lc-role-preview">
           <span>Роли для кода</span>
           <div>
-            <strong v-for="slot in selectedRequiredSlots" :key="slot">{{ slot }}</strong>
+            <strong v-for="slot in teamPlay?.character_types.map(t=>t.title) || selectedRequiredSlots" :key="slot">{{ slot }}</strong>
           </div>
         </div>
       </aside>
@@ -132,6 +135,8 @@
 </template>
 
 <script setup lang="ts">
+import LearningRouteHint from '../components/LearningRouteHint.vue';
+import GameArtwork from '../components/GameArtwork.vue';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
@@ -142,6 +147,7 @@ import {
   type LobbyAccess,
 } from '../lib/api';
 import { useSessionStore } from '../stores/session';
+import GuardRoomFields from '../components/GuardRoomFields.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -155,6 +161,8 @@ const games = ref<GameDto[]>([]);
 const titleTouched = ref(false);
 
 const form = reactive({
+  fair_mode: false,
+  guard_room_id: '',
   game_id: '',
   title: '',
   access: 'public' as LobbyAccess,
@@ -169,6 +177,7 @@ const lobbyGames = computed(() =>
     .sort((a, b) => a.title.localeCompare(b.title))
 );
 const selectedGame = computed(() => lobbyGames.value.find((game) => game.game_id === form.game_id) ?? null);
+const teamPlay = computed(() => selectedGame.value?.versions.find(v=>v.version_id===selectedGame.value?.active_version_id)?.team_play);
 const selectedRequiredSlots = computed(
   () =>
     selectedGame.value?.versions.find((version) => version.version_id === selectedGame.value?.active_version_id)
@@ -177,6 +186,7 @@ const selectedRequiredSlots = computed(
 const defaultLobbyTitle = computed(() => (selectedGame.value ? `Лобби / ${selectedGame.value.title}` : ''));
 const playerLimitHint = computed(() => {
   if (!selectedGame.value) return 'Сколько учеников сможет участвовать в этом лобби.';
+  if (teamPlay.value) return `В команде ${selectedRequiredSlots.value.length} чел. Для пробных запусков оставьте ещё одно место под команду ботов.`;
   return `Матчи стартуют от ${selectedGame.value.min_players_per_match ?? 2} игроков, максимум ${selectedGame.value.max_players_per_match ?? 2}.`;
 });
 
@@ -189,6 +199,7 @@ const canCreate = computed(() => {
   if (!form.game_id || !form.title.trim()) return false;
   if (!Number.isFinite(form.max_teams) || form.max_teams < 2 || form.max_teams > 512) return false;
   if (form.access === 'code' && !form.access_code.trim()) return false;
+  if (form.fair_mode && !form.guard_room_id) return false;
   return true;
 });
 
@@ -276,6 +287,8 @@ async function createNewLobby(): Promise<void> {
   try {
     const created = await createLobby({
       game_id: form.game_id,
+      fair_mode: form.fair_mode,
+      guard_room_id: form.fair_mode ? form.guard_room_id : null,
       title: form.title.trim(),
       kind: 'training',
       access: form.access,
@@ -313,7 +326,8 @@ onMounted(async () => {
 .lc-access-toggle strong { font-weight: 500; }
 .lc-access-toggle button.active { border-color: var(--agp-primary); color: var(--agp-primary); background: var(--agp-primary-soft); }
 .lc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 20px; margin-top: 20px; border-top: 1px solid var(--agp-border); }
-.lc-preview { display: grid; gap: 12px; }
+.lc-preview { display: grid; gap: 12px; overflow: hidden; }
+.lc-art { margin: -1.5rem -1.5rem 0; }
 .lc-preview p, .lc-preview h2 { margin: 0 !important; }
 .lc-kicker { color: var(--agp-text-muted); font-size: 12px; }
 .lc-preview-pills { display: flex; flex-wrap: wrap; gap: 8px; }

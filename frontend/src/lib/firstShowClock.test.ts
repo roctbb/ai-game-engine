@@ -1,10 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
+import { replayHolds } from './replayTiming';
 import { firstShowPosition, sampleFirstShow } from './firstShowClock';
 
 const start = '2026-11-11T12:00:00Z';
 const timeline = { started_at: start, frame_ms: 500 };
 
 describe('shared first-show clock', () => {
+  it('applies consecutive frame holds once to every viewer, including when rejoining', () => {
+    const sample = sampleFirstShow({ ...timeline, frame_ms: 180 }, start, 0, 0)!;
+    const values = [false, 300, 180, '30', 0, 2001, -3, 0.5];
+    const holds = replayHolds(values.map((ms) => ({ frame: { replay_hold_ms: ms } })));
+    expect(holds).toEqual([[1, 300], [2, 180]]);
+    for (const [ms, frame] of [[179, 0], [180, 1], [659, 1], [660, 2], [1019, 2], [1020, 3]]) {
+      expect(firstShowPosition(sample, 8, ms, holds).frame).toBe(frame);
+    }
+    const late = sampleFirstShow(sample.timeline, '2026-11-11T12:00:00.800Z', 0, 0)!;
+    expect(firstShowPosition(late, 8, 0, holds).frame).toBe(2);
+    expect(firstShowPosition(late, 8, 220, holds).frame).toBe(3);
+  });
   it('joins an ongoing match at the elapsed frame, including network transit', () => {
     const sample = sampleFirstShow(timeline, '2026-11-11T12:00:10Z', 100, 300)!;
     expect(firstShowPosition(sample, 200, 800)).toEqual({ waiting: false, following: true, frame: 21 });

@@ -65,11 +65,13 @@ from team_workspace.infrastructure.sqlalchemy_repository import (
     SqlAlchemyTeamSnapshotRepository,
 )
 from training_lobby.application.service import TrainingLobbyService
+from training_lobby.application.guard import LobbyGuardService
 from training_lobby.infrastructure.in_memory_repository import InMemoryLobbyRepository
 from training_lobby.infrastructure.sqlalchemy_repository import SqlAlchemyLobbyRepository
 from training_lobby.infrastructure.redis_presence import RedisLobbyViewerPresence
 from shared.config.settings import settings
 from shared.db.base import Base
+from arena_tutor.history import TutorHistory
 from shared.db.session import create_sqlalchemy_engine
 import shared.db.models as _db_models
 from redis import Redis
@@ -93,6 +95,8 @@ class _DistributedLockClient(Protocol):
 
 @dataclass(slots=True)
 class ServiceContainer:
+    tutor_history: TutorHistory
+    guard: LobbyGuardService
     administration: AdministrationService
     game_catalog: GameCatalogService
     team_workspace: TeamWorkspaceService
@@ -187,7 +191,7 @@ def _build_container() -> ServiceContainer:
         game_repo = InMemoryGameRepository()
         team_repo = InMemoryTeamRepository()
         team_snapshot_repo = InMemoryTeamSnapshotRepository()
-        lobby_repo = InMemoryLobbyRepository()
+        lobby_repo = InMemoryLobbyRepository(team_repo)
         competition_repo = InMemoryCompetitionRepository()
         replay_repo = InMemoryReplayRepository()
 
@@ -264,6 +268,7 @@ def _build_container() -> ServiceContainer:
         team_workspace=team_workspace,
         execution=execution,
         mutation_lock_client=matchmaking_lock_client,
+        lobby_network_checker=lambda lobby_id, team_id: training_lobby.team_has_network(training_lobby.get_lobby(lobby_id), team_id),
     )
     antiplagiarism = AntiplagiarismService(
         competition=competition,
@@ -275,6 +280,8 @@ def _build_container() -> ServiceContainer:
     _seed_manifest_games(game_catalog, lock_client=matchmaking_lock_client)
 
     return ServiceContainer(
+        tutor_history=TutorHistory(sql_session_factory if use_core_sqlalchemy else None),
+        guard=LobbyGuardService(training_lobby),
         administration=administration,
         game_catalog=game_catalog,
         team_workspace=team_workspace,
@@ -345,6 +352,7 @@ def _update_existing_game(game_catalog: GameCatalogService, manifest: GameManife
             semver=manifest.semver,
             required_slots=reg.required_slots,
             required_worker_labels=dict(reg.required_worker_labels),
+            team_play=reg.team_play,
         )
     except ConflictError:
         refreshed = game_catalog.get_game(game.game_id)

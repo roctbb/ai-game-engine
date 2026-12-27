@@ -36,6 +36,11 @@ class GameVersion:
     required_slots: tuple[SlotDefinition, ...]
     required_worker_labels: dict[str, str]
     created_at: object
+    team_play: dict | None = None
+
+    @property
+    def frame_ms(self) -> int:
+        return (self.team_play or {}).get("frame_ms", 500)
 
     @property
     def required_slot_keys(self) -> tuple[str, ...]:
@@ -129,6 +134,7 @@ class Game:
         semver: str,
         required_slots: tuple[SlotDefinition, ...],
         required_worker_labels: dict[str, str] | None = None,
+        team_play: dict | None = None,
     ) -> GameVersion:
         if any(version.semver == semver for version in self.versions.values()):
             raise ConflictError(f"Версия {semver} уже существует для игры {self.slug}")
@@ -148,6 +154,7 @@ class Game:
             semver=semver,
             required_slots=required_slots,
             required_worker_labels=labels,
+            team_play=team_play,
             created_at=utc_now(),
         )
         self.versions[version.version_id] = version

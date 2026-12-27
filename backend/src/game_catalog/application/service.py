@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from game_catalog.application.repositories import GameRepository
 from game_catalog.domain.model import (
@@ -20,6 +20,7 @@ class RegisterGameInput:
     mode: GameMode
     semver: str
     required_slots: tuple[SlotDefinition, ...]
+    team_play: dict | None = None
     required_worker_labels: dict[str, str] = field(default_factory=dict)
     description: str | None = None
     difficulty: str | None = None
@@ -52,6 +53,7 @@ class GameCatalogService:
             semver=data.semver,
             required_slots=data.required_slots,
             required_worker_labels=data.required_worker_labels,
+            team_play=data.team_play,
         )
         self._repository.save(game)
         return game
@@ -122,12 +124,14 @@ class GameCatalogService:
         semver: str,
         required_slots: tuple[SlotDefinition, ...],
         required_worker_labels: dict[str, str] | None = None,
+        team_play: dict | None = None,
     ) -> GameVersion:
         game = self._get_game(game_id)
         version = game.add_version(
             semver=semver,
             required_slots=required_slots,
             required_worker_labels=required_worker_labels,
+            team_play=team_play,
         )
         self._repository.save(game)
         return version
@@ -152,6 +156,22 @@ class GameCatalogService:
         game.learning_section = data.learning_section
         game.topics = data.topics
         game.mode = data.mode
+        # Refresh labels and optional tournament features for this game version.
+        if data.team_play:
+            labels = {item["key"]: item for item in data.team_play["character_types"]}
+            for key, version in game.versions.items():
+                if version.semver != data.semver or not version.team_play:
+                    continue
+                roles = []
+                for item in version.team_play["character_types"]:
+                    label = labels.get(item["key"], item)
+                    roles.append({**item, "title": label["title"], "description": label["description"]})
+                config = {**version.team_play, "character_types": roles}
+                if {item["key"]: item.get("maximum") for item in roles} == {
+                    key: item.get("maximum") for key, item in labels.items()
+                }:
+                    config["closed_lineups"] = data.team_play.get("closed_lineups")
+                game.versions[key] = replace(version, team_play=config)
         game.set_match_player_bounds(
             min_players_per_match=data.min_players_per_match,
             max_players_per_match=data.max_players_per_match,

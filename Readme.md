@@ -1,5 +1,11 @@
 # AI-GAME-ENGINE
 
+[Нейрослав через GeekClass — настройка и проверка перед хакатоном](docs/ARENA_TUTOR.md)
+
+[Командный хакатон «Заколдованный лес» — проведение, правила и техническая проверка](docs/ENCHANTED_FOREST_TEAMS.md)
+
+[Как провести турнир с ведущим и показать матчи на проекторе](docs/HOSTED_TOURNAMENT.md)
+
 ## Launch engine for product:
 - legacy stack removed; use v2 platform stack below
 
@@ -26,6 +32,9 @@
 
 ## Основное ТЗ для кодогенерации
 - См. `docs/SYSTEM_SPEC_V2.md`
+
+## Учебная сеть и честный режим
+- Настройка лобби, авторизация устройства через Guard и уведомления преподавателю: [FAIR_MODE.md](docs/FAIR_MODE.md).
 
 ## Визуальный дизайн-бриф frontend
 - См. `docs/FRONTEND_VISUAL_BRIEF_V1.md`

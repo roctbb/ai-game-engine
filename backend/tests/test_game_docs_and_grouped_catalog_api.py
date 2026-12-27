@@ -17,6 +17,26 @@ def test_game_docs_endpoint_returns_manifest_payload(client) -> None:
     assert "make_move" in payload["links"][0]["content"]
 
 
+def test_public_game_docs_require_only_the_slug(client) -> None:
+    guest = {"X-Test-No-Session": "1"}
+    games = client.get("/api/v1/games").json()
+    game = next(item for item in games if item["slug"] == "sleigh_chase_v1")
+    private = f"/api/v1/games/{game['game_id']}"
+    response = client.get("/api/v1/public/games/sleigh_chase_v1/docs", headers=guest)
+    assert response.status_code == 200
+    docs = client.get(f"{private}/docs").json()
+    assert response.json() == {
+        "title": game["title"],
+        "slug": game["slug"],
+        "player_instruction": docs["player_instruction"],
+        "links": [link for link in docs["links"] if link["path"] != "README.md"],
+    }
+    assert "<!-- page elf -->" in response.json()["links"][0]["content"]
+    assert client.get("/api/v1/public/games/missing/docs", headers=guest).status_code == 404
+    for url in ("/api/v1/games", private, f"{private}/docs", f"{private}/templates", "/api/v1/lobbies"):
+        assert client.get(url, headers=guest).status_code == 401
+
+
 def test_embedded_games_have_player_docs(client) -> None:
     games = client.get("/api/v1/games")
     assert games.status_code == 200

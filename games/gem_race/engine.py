@@ -83,12 +83,12 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     slot_scores = {slot: collected[slot] * 100 - invalid[slot] * 10 for slot in _SLOTS}
     scores = {role_team[slot]: max(0, slot_scores[slot]) for slot in _SLOTS}
     placements = _placements(role_team, slot_scores)
-    winner_slot = max(_SLOTS, key=lambda slot: (slot_scores[slot], collected[slot]))
+    winners = _winner_slots(slot_scores)
     metrics: dict[str, object] = {
         "turns": turns,
-        "winner_slot": winner_slot,
-        "winner_slots": _winner_slots(slot_scores),
-        "is_tie": _is_tie(slot_scores),
+        "winner_slot": winners[0] if len(winners) == 1 else None,
+        "winner_slots": winners,
+        "is_tie": len(winners) > 1,
         "gems_left": len(gems),
         "gems_total": _GEMS_TOTAL,
         "walls_total": len(walls) - len(_BORDER_WALLS),
@@ -104,6 +104,8 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     frames.append(_frame(len(frames), "finished", positions, walls, gems, collected, invalid, slot_scores, labels=role_name))
     payload: dict[str, object] = {"status": "finished", "metrics": metrics, "frames": frames, "events": events, "scores": scores}
     payload["placements"] = placements
+    if len(winners) > 1:
+        payload["tie_resolution"] = "explicit_tie"
     return payload
 
 
@@ -314,12 +316,12 @@ def _winner_slots(slot_scores: dict[str, int]) -> list[str]:
     best = max(slot_scores.values()) if slot_scores else 0
     return [slot for slot in _SLOTS if slot_scores.get(slot, 0) == best]
 
-def _is_tie(slot_scores: dict[str, int]) -> bool:
-    return len(_winner_slots(slot_scores)) > 1
 
 def _placements(role_team: dict[str, str], slot_scores: dict[str, int]) -> dict[str, int]:
-    ordered = sorted(_SLOTS, key=lambda slot: slot_scores[slot], reverse=True)
-    return {role_team[slot]: index + 1 for index, slot in enumerate(ordered)}
+    return {
+        role_team[slot]: 1 + sum(score > slot_scores[slot] for score in slot_scores.values())
+        for slot in _SLOTS
+    }
 
 
 def _frame(

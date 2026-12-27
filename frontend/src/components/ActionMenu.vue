@@ -22,21 +22,30 @@ export interface ActionMenuItem {
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue';
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 
-withDefaults(defineProps<{ items: ActionMenuItem[]; label?: string; compact?: boolean }>(), { label: 'Действия', compact: false });
-const emit = defineEmits<{ select: [id: string] }>();
+const props = withDefaults(defineProps<{
+  items: ActionMenuItem[];
+  label?: string;
+  compact?: boolean;
+  preferAbove?: boolean;
+}>(), { label: 'Действия' });
+const emit = defineEmits<{ select: [id: string]; toggle: [open: boolean] }>();
 const trigger = ref<HTMLButtonElement | null>(null);
 const menu = ref<HTMLElement | null>(null);
 const open = ref(false);
+watch(() => props.items, () => { if (open.value) place(); }, { flush: 'post' });
 
 function place(): void {
   if (!trigger.value || !menu.value) return;
   const anchor = trigger.value.getBoundingClientRect();
   const bounds = menu.value.getBoundingClientRect();
   const left = Math.max(8, Math.min(anchor.right - bounds.width, window.innerWidth - bounds.width - 8));
-  const top = anchor.bottom + bounds.height + 6 <= window.innerHeight - 8 ? anchor.bottom + 6 : Math.max(8, anchor.top - bounds.height - 6);
+  const above = anchor.top - bounds.height - 6;
+  const below = anchor.bottom + 6;
+  const fitsBelow = below + bounds.height <= window.innerHeight - 8;
+  const top = (props.preferAbove && above >= 8) || !fitsBelow ? Math.max(8, above) : below;
   Object.assign(menu.value.style, { left: `${left}px`, top: `${top}px` });
 }
 
@@ -47,6 +56,7 @@ function entries(): HTMLElement[] {
 async function show(focus = false, last = false): Promise<void> {
   if (open.value) return;
   open.value = true;
+  emit('toggle', true);
   document.addEventListener('pointerdown', outside);
   document.addEventListener('keydown', escape);
   window.addEventListener('resize', place);
@@ -59,6 +69,7 @@ async function show(focus = false, last = false): Promise<void> {
 function close(restore = true): void {
   if (!open.value) return;
   open.value = false;
+  emit('toggle', false);
   document.removeEventListener('pointerdown', outside);
   document.removeEventListener('keydown', escape);
   window.removeEventListener('resize', place);

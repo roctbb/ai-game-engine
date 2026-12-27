@@ -23,6 +23,15 @@ async def _execution_maintenance_loop() -> None:
             logger.exception("Execution maintenance failed")
 
 
+async def _guard_monitor_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(get_container().guard.poll_all)
+        except Exception:
+            logger.exception("Guard monitoring failed")
+        await asyncio.sleep(max(1, settings.guard_poll_interval_seconds))
+
+
 async def start_training_lobby_matchmaking_loop() -> None:
     global _matchmaking_task
     if not settings.training_lobby_auto_matchmaking_enabled:
@@ -56,9 +65,13 @@ async def _training_lobby_matchmaking_loop() -> None:
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await start_training_lobby_matchmaking_loop()
     maintenance = asyncio.create_task(_execution_maintenance_loop())
+    guard_monitor = asyncio.create_task(_guard_monitor_loop())
     try:
         yield
     finally:
+        guard_monitor.cancel()
+        with suppress(asyncio.CancelledError):
+            await guard_monitor
         maintenance.cancel()
         with suppress(asyncio.CancelledError):
             await maintenance

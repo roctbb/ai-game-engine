@@ -247,6 +247,20 @@ def test_admin_can_add_unique_demo_bots_with_one_lobby_call(client) -> None:
     assert updated.status_code == 200
 
 
+def test_team_lobby_membership_matches_card_before_choosing_a_team(client, container, teacher_headers) -> None:
+    game = next(game for game in container.game_catalog.list_games() if game.slug == "enchanted_forest_v1")
+    lobby_id = _create_lobby(client, game_id=game.game_id, headers=teacher_headers)
+    headers = _student_headers(client, "new-player")
+    url = f"/api/v1/lobbies/{lobby_id}"
+    assert client.get(url, headers=headers).json()["my_status"] == "not_in_lobby"
+    joined = client.post(url + "/join", json={}, headers=headers).json()
+    card = next(row for row in client.get("/api/v1/lobbies", headers=headers).json() if row["lobby_id"] == lobby_id)
+    detail = client.get(url, headers=headers).json()
+    for data in (joined, card, detail):
+        assert data["my_status"] == "joined"
+        assert data["my_team_id"] is None
+
+
 def test_student_join_play_stop_without_team_id(client, teacher_headers) -> None:
     game = _create_game(client, teacher_headers)
     lobby_id = _create_lobby(client, game_id=game["game_id"], headers=teacher_headers)

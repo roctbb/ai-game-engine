@@ -4,7 +4,7 @@ export const record = (value: unknown): ReplayRecord => value && typeof value ==
 const labels: Record<string, string> = {
   key: 'Подобран ключ', gate_opened: 'Открыты ворота', locked_gate: 'Нужен ключ', escaped: 'Выход достигнут',
   blocked_move: 'Путь заблокирован', invalid_action: 'Недопустимая команда', invalid_move: 'Недопустимый ход',
-  bot_error: 'Ошибка Python', compile_error: 'Ошибка Python', runtime_error: 'Ошибка Python', turn_skipped: 'Ход пропущен',
+  bot_timeout: 'Ошибка Python', bot_crash: 'Ошибка Python', bot_error: 'Ошибка Python', compile_error: 'Ошибка Python', runtime_error: 'Ошибка Python', turn_skipped: 'Ход пропущен',
   respawn: 'Возрождение', crash: 'Змейка погибла', reverse_blocked: 'Разворот заблокирован', death: 'Игрок выбыл', eliminated: 'Игрок выбыл', collision: 'Столкновение', food: 'Подобрана еда',
   apple: 'Подобрано яблоко', coin: 'Подобрана монета', collected: 'Подобран предмет', goal: 'Цель достигнута',
   win: 'Победа', winner: 'Победа', finish: 'Завершение', shot: 'Выстрел', hit: 'Попадание',
@@ -32,7 +32,7 @@ export function replayMoments(events: ReplayRecord[], frames: ReplayRecord[]): R
     return [{ id: String(i), tick, frame: frameForTick(frames, tick), label,
       detail: [action && `Команда: ${action}`, message, coords].filter(Boolean).join(' · '),
       tone: /error|invalid|blocked|locked|death|crash|collision|eliminat/.test(type) ? 'error' as const : 'event' as const,
-      line: typeof event.line === 'number' && event.line > 0 ? event.line : undefined,
+      line: typeof event.line === 'number' && event.line > 0 ? event.line : Number(message.match(/^(?:Строка|line) (\d+)\b/i)?.[1]) || undefined,
       role: typeof actor === 'string' || typeof actor === 'number' ? String(actor) : undefined }];
   }).sort((a, b) => a.tick - b.tick);
   const grouped: ReplayMoment[] = [];

@@ -70,7 +70,13 @@ def list_replays(
     items = container.spectator_replay.list_replays(
         ListReplaysQuery(game_id=game_id, run_kind=run_kind, limit=limit)
     )
-    return [_to_response(item) for item in items]
+    run_ids = {item.run_id for item in items if item.run_kind is RunKind.COMPETITION_MATCH}
+    if not run_ids:
+        return [_to_response(item) for item in items]
+    runs = container.execution.list_runs(run_ids=run_ids, include_result_payload=False)
+    visible = {run.run_id for run in container.competition.published_runs(runs)}
+    return [_to_response(item) for item in items
+            if item.run_kind is not RunKind.COMPETITION_MATCH or item.run_id in visible]
 
 
 def _shadow_primary_run_id(run: Run) -> str | None:

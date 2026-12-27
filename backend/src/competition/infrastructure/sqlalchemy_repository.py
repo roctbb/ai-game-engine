@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import datetime
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from competition.domain.lineups import LineupRules, LineupSelection
+from competition.domain.show import HostedShow
 from competition.domain.model import (
     Competition,
     CompetitionCodePolicy,
@@ -39,6 +42,14 @@ class SqlAlchemyCompetitionRepository:
             rows = session.scalars(select(CompetitionOrm).order_by(desc(CompetitionOrm.created_at))).all()
             return [_map_competition_from_orm(row) for row in rows]
 
+    def list_hosted(self, competition_ids: set[str]) -> list[Competition]:
+        with self._session_factory() as session:
+            rows = session.scalars(select(CompetitionOrm).where(
+                CompetitionOrm.competition_id.in_(competition_ids),
+                CompetitionOrm.presentation_mode == CompetitionPresentationMode.HOSTED.value,
+            ))
+            return [_map_competition_from_orm(row) for row in rows]
+
     def list_by_lobby(self, lobby_id: str) -> list[Competition]:
         with self._session_factory() as session:
             rows = session.scalars(
@@ -54,6 +65,10 @@ def _map_competition_to_orm(competition: Competition) -> CompetitionOrm:
     for team_id, entrant in competition.entrants.items():
         entrants_json[team_id] = {
             "ready": entrant.ready,
+            "display_name": entrant.display_name,
+            "member_names": list(entrant.member_names),
+            "crest": entrant.crest,
+            "program_snapshot_id": entrant.program_snapshot_id,
             "banned": entrant.banned,
             "blocker_reason": entrant.blocker_reason,
             "registered_at": entrant.registered_at.isoformat(),
@@ -64,10 +79,12 @@ def _map_competition_to_orm(competition: Competition) -> CompetitionOrm:
         rounds_json.append(
             {
                 "round_index": round_item.round_index,
+                "show": round_item.show.snapshot() if round_item.show else None,
                 "status": round_item.status.value,
                 "matches": [
                     {
                         "match_id": match.match_id,
+                        "selection": asdict(match.selection) if match.selection else None,
                         "round_index": match.round_index,
                         "team_ids": list(match.team_ids),
                         "status": match.status.value,
@@ -104,6 +121,7 @@ def _map_competition_to_orm(competition: Competition) -> CompetitionOrm:
         match_size=competition.match_size,
         status=competition.status.value,
         entrants_json=entrants_json,
+        lineup_rules=asdict(competition.lineup_rules) if competition.lineup_rules else None,
         rounds_json=rounds_json,
         current_round_index=competition.current_round_index,
         winner_team_ids_json=list(competition.winner_team_ids),
@@ -129,6 +147,10 @@ def _map_competition_from_orm(row: CompetitionOrm) -> Competition:
             banned=bool(raw.get("banned", False)),
             blocker_reason=(str(raw["blocker_reason"]) if raw.get("blocker_reason") else None),
             registered_at=registered_at,
+            display_name=raw.get("display_name"),
+            member_names=tuple(raw.get("member_names", [])),
+            crest=raw.get("crest"),
+            program_snapshot_id=raw.get("program_snapshot_id"),
         )
 
     rounds: list[CompetitionRound] = []
@@ -172,6 +194,7 @@ def _map_competition_from_orm(row: CompetitionOrm) -> Competition:
             matches.append(
                 CompetitionMatch(
                     match_id=str(raw_match.get("match_id", "")),
+                    selection=LineupSelection(**raw_match["selection"]) if raw_match.get("selection") else None,
                     round_index=int(raw_match.get("round_index", raw_round.get("round_index", 1))),
                     team_ids=tuple(str(team_id) for team_id in team_ids_raw),
                     status=match_status,
@@ -203,6 +226,7 @@ def _map_competition_from_orm(row: CompetitionOrm) -> Competition:
             CompetitionRound(
                 round_index=int(raw_round.get("round_index", 1)),
                 status=round_status,
+                show=HostedShow.restore(raw_round["show"]) if raw_round.get("show") else None,
                 matches=matches,
             )
         )
@@ -228,6 +252,7 @@ def _map_competition_from_orm(row: CompetitionOrm) -> Competition:
         match_size=row.match_size,
         status=CompetitionStatus(row.status),
         entrants=entrants,
+        lineup_rules=LineupRules(**row.lineup_rules) if row.lineup_rules else None,
         rounds=rounds,
         current_round_index=row.current_round_index,
         winner_team_ids=tuple(str(item) for item in (row.winner_team_ids_json or [])),

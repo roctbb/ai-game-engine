@@ -4,18 +4,15 @@
 
 <script setup lang="ts">
 import { basicSetup } from 'codemirror';
-import { history, historyKeymap, indentWithTab, defaultKeymap } from '@codemirror/commands';
+import { indentWithTab } from '@codemirror/commands';
 import { Compartment, EditorState, RangeSet, type Extension } from '@codemirror/state';
 import { python } from '@codemirror/lang-python';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import {
-  drawSelection,
   EditorView,
-  highlightActiveLine,
   keymap,
-  lineNumbers,
   Decoration,
   gutterLineClass,
   GutterMarker,
@@ -54,7 +51,16 @@ function errorExtension(doc: EditorState['doc']): Extension {
   const at = doc.line(Math.max(1, props.errorLine)).from;
   return [EditorView.decorations.of(Decoration.set([Decoration.line({ class: 'arena-code-error' }).range(at)])), gutterLineClass.compute([], () => RangeSet.of([new ErrorGutter().range(at)]))];
 }
-function updateColorTheme(): void { editorView?.dispatch({ effects: themeCompartment.reconfigure(darkMedia.matches ? oneDark : []) }); }
+const lightSyntax = syntaxHighlighting(HighlightStyle.define([
+  { tag: tags.keyword, color: '#8132a8', fontWeight: '600' },
+  { tag: [tags.function(tags.variableName), tags.definition(tags.variableName)], color: '#2057ba' },
+  { tag: [tags.standard(tags.variableName), tags.propertyName], color: '#00696d' },
+  { tag: [tags.string, tags.special(tags.string)], color: '#117444' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#aa4804' },
+  { tag: tags.operator, color: '#9e305d' },
+  { tag: tags.comment, color: 'var(--agp-text-muted)', fontStyle: 'italic' },
+]));
+function updateColorTheme(): void { editorView?.dispatch({ effects: themeCompartment.reconfigure(darkMedia.matches ? oneDark : lightSyntax) }); }
 
 function resolveLanguage(): Extension {
   if (props.language === 'python') {
@@ -69,6 +75,10 @@ function ensureEditor(): void {
   }
 
   const updateListener = EditorView.updateListener.of((update) => {
+    if (update.selectionSet || update.docChanged) {
+      const { from, to, empty } = update.state.selection.main;
+      selected.value = empty ? undefined : [update.state.doc.lineAt(from).number, update.state.doc.lineAt(to - 1).number];
+    }
     if (!update.docChanged || props.readonly) {
       return;
     }
@@ -99,15 +109,11 @@ function ensureEditor(): void {
     doc: props.modelValue ?? '',
     extensions: [
       basicSetup,
-      syntaxHighlighting(HighlightStyle.define([{ tag: tags.comment, class: 'arena-code-comment' }])),
-      history(),
-      lineNumbers(),
-      drawSelection(),
-      highlightActiveLine(),
-      keymap.of([{ key: 'Mod-Enter', run: () => { if (!props.readonly) emit('run'); return true; } }, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+      indentUnit.of('    '),
+      keymap.of([{ key: 'Mod-Enter', run: () => { if (!props.readonly) emit('run'); return true; } }, indentWithTab]),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': props.language === 'python' ? 'Редактор кода Python' : 'Редактор кода' }),
-      themeCompartment.of(darkMedia.matches ? oneDark : []),
+      themeCompartment.of(darkMedia.matches ? oneDark : lightSyntax),
       errorCompartment.of([]),
       editorTheme,
       languageCompartment.of(resolveLanguage()),
@@ -132,7 +138,9 @@ function focusLine(line: number): void {
   editorView.dispatch({ selection: { anchor: target.from, head: target.to }, effects: EditorView.scrollIntoView(target.from, { y: 'center' }) });
   editorView.focus();
 }
-defineExpose({ focusLine });
+const selected = ref<[number, number]>();
+function selectedLines() { return selected.value; }
+defineExpose({ focusLine, selectedLines });
 watch(() => props.focusLine, line => { if (line) focusLine(line); });
 
 onMounted(() => {
@@ -196,10 +204,9 @@ watch(
 .agp-code-editor :deep(.cm-editor),
 .agp-code-editor :deep(.cm-tooltip) { background: var(--agp-surface); color: var(--agp-text); }
 .agp-code-editor :deep(.cm-gutters) { background: var(--agp-surface); color: var(--agp-text-muted); border-color: var(--agp-border); }
-.agp-code-editor :deep(.cm-activeLine) { background: transparent; }
+.agp-code-editor :deep(.cm-activeLine) { background: color-mix(in srgb, var(--agp-primary) 5%, transparent); }
 .agp-code-editor :deep(.cm-activeLineGutter) { background: var(--agp-primary-soft); color: var(--agp-primary); }
 .agp-code-editor :deep(.cm-cursor) { border-left-color: var(--agp-text); }
-.agp-code-editor :deep(.arena-code-comment) { color: var(--agp-text-muted); }
 .agp-code-editor :deep(.arena-code-error) { background: var(--arena-error-soft); box-shadow: inset 3px 0 var(--agp-danger); }
 .agp-code-editor :deep(.arena-code-error span) { color: var(--agp-text); }
 .agp-code-editor :deep(.arena-error-gutter) { color: var(--agp-danger); background: var(--arena-error-soft); font-weight: 700; }

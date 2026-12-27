@@ -27,6 +27,7 @@ class CatalogGameOrm(Base):
 
 
 class CatalogGameVersionOrm(Base):
+    team_play: Mapped[dict | None] = mapped_column(SqlJson, nullable=True)
     __tablename__ = "catalog_game_versions"
 
     version_id: Mapped[str] = mapped_column(String(64), primary_key=True)

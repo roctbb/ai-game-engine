@@ -1,0 +1,178 @@
+import { describe, it, expect } from 'vitest';
+import type { CompetitionDto, CompetitionMatchDto, LobbyDto, LobbyMatchGroupDto } from './api';
+import {
+  activePosition,
+  fullRoles,
+  templateSlot,
+  draftKey,
+  rosterPlayers,
+  teamTournaments,
+  statusText,
+  tournamentTeams,
+  trainingMatches,
+  type Roster,
+  type Team,
+} from './teamLobby';
+
+it('matches a starter to the chosen character even if the player occupies another seat', () => {
+  const slots = ['p1', 'p2', 'p3'];
+  const roles = ['elf', 'gunner', 'snowman'];
+  for (const slot of slots) {
+    roles.forEach((character, i) => {
+      expect(templateSlot({ slot, character }, slots, roles)).toBe(slots[i]);
+    });
+  }
+  const p = { slot: 'p3', character: 'elf' };
+  expect(templateSlot(p, slots, ['elf', 'elf', 'other'])).toBe('p3');
+  expect(templateSlot(p, slots, [])).toBe('p3');
+  expect(templateSlot(undefined, slots, roles)).toBe('');
+});
+
+const team: Team = {
+  id: 'a',
+  name: 'Кометы',
+  captain: 'a1',
+  ready: true,
+  bot: false,
+  training_only: false,
+  queued: false,
+};
+const lab = { ...team, id: 'b', captain: 'staff', training_only: true };
+const demo = { ...team, id: 'c', captain: 'bot', bot: true };
+const roster: Roster = {
+  me: 'staff',
+  staff: true,
+  size: 3,
+  bounds: [2, 4],
+  locked: false,
+  teams: [demo, lab, team],
+  invites: {},
+  types: [],
+  members: {
+    a2: { name: 'Оля', team_id: 'a', slot: 'p2', character: 'elf' },
+    a1: { name: 'Ира', team_id: 'a', slot: 'p1', character: 'deer' },
+    free: { name: 'Аня' },
+    staff: {
+      name: 'Учитель',
+      team_id: 'b',
+      positions: {
+        p1: { slot: 'p1', character: 'elf', code: 'first' },
+        p3: { slot: 'p3', character: 'grinch' },
+        p2: { slot: 'p2', character: 'elf', code: 'second' },
+      },
+    },
+  },
+};
+const slots = ['p1', 'p2', 'p3'];
+const lineup = ['deer', 'elf', 'grinch'];
+
+describe('командное лобби', () => {
+  it('учитывает лимит роли у союзников, исключая собственное место и запасные программы', () => {
+    const types = [
+      { key: 'elf', title: 'Эльф', description: '', maximum: 1 },
+      { key: 'grinch', title: 'Гринч', description: '', maximum: 2 },
+      { key: 'deer', title: 'Олень', description: '' },
+    ];
+    const players = rosterPlayers(team, roster, slots, lineup);
+    expect([...fullRoles(types, players, 'p1')]).toEqual(['elf']);
+    expect(fullRoles(types, players, 'p2').size).toBe(0);
+    const pair = players.map(p => ({ ...p, character: 'grinch' }));
+    expect(fullRoles(types, pair, 'p1').size).toBe(0);
+    expect([...fullRoles(types, pair, 'p3')]).toEqual(['grinch']);
+    expect([...fullRoles(types, rosterPlayers(lab, roster, slots, lineup), 'p1')]).toEqual(['elf']);
+  });
+  it('открывает личный запасной черновик, сохраняя основного героя и его код', () => {
+    const elf = { slot: 'p1', character: 'elf', code: 'other', published: 2, revision: 3 };
+    const author = { ...roster.members.a1, code: 'main', reserves: { elf } };
+    const data = { ...roster, me: 'a1', members: { ...roster.members, a1: author } };
+    expect(activePosition(data, '', 'elf')).toEqual(elf);
+    expect(draftKey('room', data, elf)).toBe('arena:draft:room:a1:elf');
+    expect(activePosition(data, '', 'missing')).toEqual(author);
+    expect(activePosition(data, '')?.code).toBe('main');
+  });
+
+  it('показывает игроков в порядке мест, отдельно от свободных игроков и ботов', () => {
+    expect(rosterPlayers(team, roster, slots, lineup).map((m) => m.name)).toEqual(['Ира', 'Оля']);
+    expect(rosterPlayers(lab, roster, slots, lineup).map((m) => m.slot)).toEqual(slots);
+    expect(rosterPlayers(demo, roster, slots, lineup).map((m) => m.character)).toEqual(lineup);
+    expect(tournamentTeams(roster.teams)).toEqual([team]);
+  });
+  it('различает два черновика для одной роли у преподавателя и сохраняет ключ ученика', () => {
+    const first = activePosition(roster, 'p1')!;
+    const second = activePosition(roster, 'p2')!;
+    expect(first.code).toBe('first');
+    expect(second.code).toBe('second');
+    expect(draftKey('room', roster, first)).not.toBe(draftKey('room', roster, second));
+    const student = { ...roster, me: 'a2', staff: false };
+    expect(draftKey('room', student, activePosition(student, 'p1')!)).toBe('arena:draft:room:a2:elf');
+  });
+  it('отличает текущий матч от ожидания соперника и готовности', () => {
+    const queued = { ...team, queued: true };
+    const lobby = { playing_team_ids: ['a'] } as LobbyDto;
+    expect(statusText(queued, lobby, 3, 3)).toBe('В матче');
+    lobby.playing_team_ids = [];
+    expect(statusText(queued, lobby, 3, 3)).toBe('В очереди');
+    expect(statusText(team, lobby, 3, 3)).toBe('Готовы');
+  });
+  it('выбирает нужную запись и скрывает счёт до конца тренировки', () => {
+    const group: LobbyMatchGroupDto = {
+      kind: 'duel',
+      group_id: 'g',
+      batch_id: 'batch',
+      team_ids: ['a', 'b'],
+      run_ids: ['first', 'second'],
+      status: 'replay',
+      started_at: null,
+      finished_at: null,
+      replay_frame_count: 241,
+      replay_frame_index: 6,
+      winner_team_ids: [],
+      scores_by_team: { a: 42, b: 84 },
+    };
+    const name = (id: string) => id;
+    expect(trainingMatches([group], name, 'a', 'c')).toEqual([]);
+    const [row] = trainingMatches([group], name, 'b', 'a');
+    expect(row.runId).toBe('second');
+    expect(row.title).toBe('Дуэль');
+    expect(row.teams[0].score).toBeUndefined();
+    group.status = 'finished';
+    group.finished_at = '2026-12-27T10:10:01Z';
+    expect(trainingMatches([group], name)[0].playedAt).toBe(group.finished_at);
+    expect(trainingMatches([group], name, undefined, 'b')[0].teams[1].score).toBe(84);
+  });
+  it('не раскрывает будущие матчи и очки при показе серии по очереди', () => {
+    const match: CompetitionMatchDto = {
+      match_id: 'm',
+      played_at: '2026-12-27T10:14:32Z',
+      round_index: 1,
+      team_ids: ['a', 'b'],
+      status: 'running',
+      run_ids_by_team: { a: 'ra', b: 'rb' },
+      scores_by_team: { a: 3, b: 5 },
+      placements_by_team: {},
+      advanced_team_ids: [],
+      tie_break_reason: null,
+    };
+    const series = {
+      rounds: [{ round_index: 1, matches: [match] }],
+      title: 'Финал',
+      presentation_mode: 'sequential',
+    } as CompetitionDto;
+    expect(teamTournaments([series], 'c')).toEqual([]);
+    expect(teamTournaments([series], 'a')[0].matches[0].runId).toBeUndefined();
+    expect(teamTournaments([series], 'a')[0].matches[0].playedAt).toBeNull();
+    series.broadcast = {
+      run_id: 'ra',
+      match_id: 'm',
+      round_index: 1,
+      match_number: 1,
+      match_count: 1,
+      phase: 'playing',
+    };
+    expect(teamTournaments([series], 'a', 'b')[0].matches[0].runId).toBe('rb');
+    expect(teamTournaments([series], 'a')[0].matches[0].teams[0].score).toBeUndefined();
+    match.status = 'finished';
+    expect(teamTournaments([series], 'a')[0].matches[0].playedAt).toBe(match.played_at);
+    expect(teamTournaments([series], 'a')[0].matches[0].teams[0].score).toBe(3);
+  });
+});

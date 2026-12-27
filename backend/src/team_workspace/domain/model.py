@@ -4,6 +4,7 @@ import ast
 from io import StringIO
 import tokenize
 from dataclasses import dataclass, field
+from copy import deepcopy
 
 from shared.kernel import ForbiddenError, InvariantViolationError, new_id, utc_now
 
@@ -17,6 +18,15 @@ class TeamSlotCode:
 
 
 @dataclass(frozen=True, slots=True)
+class RoleProgram:
+    code: str
+    revision: int
+
+
+RolePrograms = dict[str, dict[str, RoleProgram]]
+
+
+@dataclass(frozen=True, slots=True)
 class TeamSnapshot:
     snapshot_id: str
     team_id: str
@@ -25,6 +35,35 @@ class TeamSnapshot:
     codes_by_slot: dict[str, str]
     revisions_by_slot: dict[str, int]
     created_at: object
+    lineup: dict = field(default_factory=dict)
+    # Only the unpublished tournament library includes reserves. Execution
+    # snapshots contain exactly one program per slot.
+    role_programs: RolePrograms = field(default_factory=dict)
+
+    def programs_for(self, slot: str) -> dict[str, RoleProgram]:
+        default = self.lineup["characters"][slot]
+        return {
+            **self.role_programs.get(slot, {}),
+            default: RoleProgram(self.codes_by_slot[slot], self.revisions_by_slot[slot]),
+        }
+
+    def select(self, characters: dict[str, str], *, initiative: bool) -> TeamSnapshot:
+        programs = {}
+        for slot in self.codes_by_slot:
+            program = self.programs_for(slot).get(characters.get(slot, ""))
+            if program is None:
+                raise InvariantViolationError("Для этого героя нет опубликованной программы")
+            programs[slot] = program
+        return TeamSnapshot(
+            snapshot_id=new_id("snap"),
+            team_id=self.team_id,
+            game_id=self.game_id,
+            version_id=self.version_id,
+            codes_by_slot={slot: value.code for slot, value in programs.items()},
+            revisions_by_slot={slot: value.revision for slot, value in programs.items()},
+            created_at=utc_now(),
+            lineup={**self.lineup, "characters": characters.copy(), "initiative": initiative},
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +79,9 @@ class Team:
     name: str
     captain_user_id: str
     slots: dict[str, TeamSlotCode] = field(default_factory=dict)
+    lobby_id: str | None = None
+    lineup: dict = field(default_factory=dict)
+    role_programs: RolePrograms = field(default_factory=dict)
 
     @staticmethod
     def create(game_id: str, name: str, captain_user_id: str) -> "Team":
@@ -51,14 +93,36 @@ class Team:
         )
 
     def update_slot_code(self, actor_user_id: str, slot_key: str, code: str) -> TeamSlotCode:
-        if actor_user_id != self.captain_user_id:
+        if self.lobby_id or actor_user_id != self.captain_user_id:
             raise ForbiddenError("Редактировать код может только капитан")
+        return self.publish(slot_key, code)
+
+    @staticmethod
+    def _normalize(code: str) -> str:
         if _contains_forbidden_input_call(code):
             raise InvariantViolationError(
                 "В пользовательском коде запрещено использовать input(); "
                 "используйте API игры/SDK для получения состояния."
             )
-        normalized = code.rstrip() + "\n"
+        return code.rstrip() + "\n"
+
+    def publish_reserve(self, slot: str, role: str, code: str, revision: int) -> None:
+        program = RoleProgram(self._normalize(code), revision)
+        self.role_programs.setdefault(slot, {})[role] = program
+
+    def switch_character(self, slot: str, role: str, *, keep_programs: bool) -> None:
+        characters = self.lineup["characters"]
+        old = self.slots.pop(slot, None)
+        if keep_programs:
+            reserves = self.role_programs.setdefault(slot, {})
+            if old and slot in characters:
+                reserves[characters[slot]] = RoleProgram(old.code, old.revision)
+            if program := reserves.pop(role, None):
+                self.slots[slot] = TeamSlotCode(slot, program.code, program.revision, utc_now())
+        characters[slot] = role
+
+    def publish(self, slot_key: str, code: str) -> TeamSlotCode:
+        normalized = self._normalize(code)
         previous = self.slots.get(slot_key)
         revision = 1 if previous is None else previous.revision + 1
         slot = TeamSlotCode(
@@ -77,7 +141,9 @@ class Team:
             missing_required_slots=tuple(sorted(missing)),
         )
 
-    def create_snapshot(self, version_id: str, required_slot_keys: tuple[str, ...]) -> TeamSnapshot:
+    def create_snapshot(
+        self, version_id: str, required_slot_keys: tuple[str, ...], *, include_reserves: bool = False
+    ) -> TeamSnapshot:
         compatibility = self.compatibility(required_slot_keys)
         if not compatibility.compatible:
             missing = ", ".join(compatibility.missing_required_slots)
@@ -92,6 +158,8 @@ class Team:
             codes_by_slot={key: slot.code for key, slot in selected_slots.items()},
             revisions_by_slot={key: slot.revision for key, slot in selected_slots.items()},
             created_at=utc_now(),
+            lineup=deepcopy(self.lineup),
+            role_programs=deepcopy(self.role_programs) if include_reserves else {},
         )
 
 

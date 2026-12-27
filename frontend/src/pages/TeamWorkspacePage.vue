@@ -1,5 +1,7 @@
 <template>
   <section class="arena-player-workspace">
+    <ArenaTutor v-if="workspace && tutorLobby && canEditWorkspace" :game-id="workspace.game_id" :lobby-id="tutorLobby"
+      :slot="selectedSlotKey" :code="editorCode" :selection="tutorEditor?.selectedLines" @line="tutorEditor?.focusLine($event)" />
     <header>
       <RouterLink class="agp-back-link" :to="backTarget" aria-label="Назад"
         >←</RouterLink
@@ -11,7 +13,7 @@
       ><RouterLink
         v-if="workspace"
         class="btn btn-outline-secondary"
-        :to="{ name: 'game-docs', params: { gameId: workspace.game_id } }"
+        :to="{ name: 'game-docs', params: { gameId: workspace.game_id }, query: { lobby_id: tutorLobby } }"
         >Условие</RouterLink
       ><button
         v-if="canEditWorkspace"
@@ -99,7 +101,7 @@
           Остаться
         </button>
       </div>
-      <CodeEditor
+      <CodeEditor ref="tutorEditor"
         v-model="editorCode"
         :readonly="!canEditWorkspace"
         @run="saveSelectedSlotCode"
@@ -108,6 +110,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import ArenaTutor from '../components/ArenaTutor.vue';
 import LoadingSkeleton from "../components/LoadingSkeleton.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -176,6 +179,8 @@ const isEditorDirty = computed(
   () => editorCode.value !== savedSelectedSlotCode.value,
 );
 
+const tutorEditor = ref<InstanceType<typeof CodeEditor>>();
+const tutorLobby = ref<string>();
 async function loadWorkspace(): Promise<void> {
   const teamId = String(route.params.teamId || "").trim();
   if (!teamId) {
@@ -188,6 +193,7 @@ async function loadWorkspace(): Promise<void> {
   try {
     const payload = await getWorkspace(teamId);
     workspace.value = payload;
+    tutorLobby.value = undefined;
     if (templatesGameId.value !== payload.game_id) {
       templatesBySlot.value = {};
       demoStrategiesBySlot.value = {};
@@ -403,6 +409,7 @@ onMounted(async () => {
       const run = await getRun(route.query.from_run);
       if (run.team_id !== workspace.value.team_id)
         throw new Error("Код относится к другому игроку");
+      if (run.run_kind === 'training_match') tutorLobby.value = run.lobby_id || undefined;
       const snapshot = await getRunCode(run.run_id);
       const slot =
         typeof route.query.slot === "string"

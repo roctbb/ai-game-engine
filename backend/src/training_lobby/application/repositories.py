@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 from typing import Protocol
+from team_workspace.domain.model import Team
 
 from training_lobby.domain.model import Lobby
 
 
 class LobbyRepository(Protocol):
+    def save_roster(self, lobby: Lobby, team: Team | None = None) -> None: ...
+
+    def draft_revisions(self, lobby_id: str) -> dict[tuple[str, str, str], int]: ...
+
+    def draft(self, lobby_id: str, subject: str, character: str, slot_key: str = "") -> tuple[int, str]: ...
+
+    def save_draft(self, lobby_id: str, subject: str, character: str, revision: int, code: str, slot_key: str = "") -> None: ...
+
     def save(self, lobby: Lobby) -> None:
         ...
 

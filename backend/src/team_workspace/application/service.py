@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from game_catalog.application.service import GameCatalogService
 from team_workspace.application.repositories import TeamRepository, TeamSnapshotRepository
 from team_workspace.domain.model import Team, TeamCompatibility, TeamSnapshot
-from shared.kernel import NotFoundError
+from shared.kernel import NotFoundError, InvariantViolationError
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +40,8 @@ class TeamWorkspaceService:
         self._game_catalog = game_catalog
 
     def create_team(self, game_id: str, name: str, captain_user_id: str) -> Team:
-        self._game_catalog.get_game(game_id)
+        if self._game_catalog.get_game(game_id).active_version.team_play:
+            raise InvariantViolationError("Команда создаётся в лобби")
         existing = self.list_teams_by_game_and_captain(game_id=game_id, captain_user_id=captain_user_id)
         if existing:
             return existing[0]
@@ -53,6 +54,9 @@ class TeamWorkspaceService:
         if team is None:
             raise NotFoundError(f"Команда {team_id} не найдена")
         return team
+
+    def lobby_teams(self, lobby) -> dict[str, Team]:
+        return self._team_repository.by_ids(list(lobby.teams))
 
     def list_teams_by_game(self, game_id: str) -> tuple[Team, ...]:
         return tuple(self._team_repository.list_by_game(game_id))
@@ -99,7 +103,20 @@ class TeamWorkspaceService:
     ) -> TeamSnapshot:
         team = self.get_team(team_id)
         version = self._game_catalog.get_version(game_id=game_id, version_id=version_id)
-        snapshot = team.create_snapshot(version_id=version.version_id, required_slot_keys=version.required_slot_keys)
+        return self.capture(team, version)
+
+    def capture(self, team: Team, version, *, include_reserves: bool = False) -> TeamSnapshot:
+        snapshot = team.create_snapshot(
+            version_id=version.version_id, required_slot_keys=version.required_slot_keys,
+            include_reserves=include_reserves,
+        )
+        self._snapshot_repository.save(snapshot)
+        return snapshot
+
+    def select_programs(
+        self, snapshot_id: str, characters: dict[str, str], *, initiative: bool
+    ) -> TeamSnapshot:
+        snapshot = self.get_snapshot(snapshot_id).select(characters, initiative=initiative)
         self._snapshot_repository.save(snapshot)
         return snapshot
 

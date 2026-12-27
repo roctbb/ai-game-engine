@@ -9,7 +9,20 @@ from sqlalchemy.orm import Mapped, mapped_column
 from shared.db.base import Base
 
 
+class LobbyDraftOrm(Base):
+    __tablename__ = "lobby_code_drafts"
+    lobby_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(280), primary_key=True)
+    character: Mapped[str] = mapped_column(String(32), primary_key=True)
+    slot_key: Mapped[str] = mapped_column(String(64), primary_key=True, server_default="")
+    revision: Mapped[int]
+    code: Mapped[str] = mapped_column(Text)
+
+
 class LobbyOrm(Base):
+    tutor_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    tutor_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    roster_json: Mapped[dict | None] = mapped_column(SqlJson, nullable=True)
     __tablename__ = "training_lobbies"
 
     lobby_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -29,3 +42,4 @@ class LobbyOrm(Base):
     auto_delete_training_runs_days: Mapped[int | None] = mapped_column(nullable=True)
     cumulative_stats_by_team_json: Mapped[dict[str, dict[str, object]]] = mapped_column(SqlJson, default=dict, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    guard_json: Mapped[dict] = mapped_column(SqlJson, default=dict)

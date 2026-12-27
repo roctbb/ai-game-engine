@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from dataclasses import dataclass, field
 import logging
 
@@ -431,8 +432,13 @@ class ExecutionService:
             run_id,
         )
 
+    def run_times(self, run_ids: set[str]) -> dict[str, datetime]:
+        """Actual start, falling back to completion for results delivered without a start."""
+        return self._run_repository.run_times(run_ids) if run_ids else {}
+
     def list_runs(
         self,
+        run_ids: set[str] | None = None,
         team_id: str | None = None,
         game_id: str | None = None,
         lobby_id: str | None = None,
@@ -444,6 +450,7 @@ class ExecutionService:
         offset: int | None = None,
     ) -> list[Run]:
         return self._run_repository.list_filtered(
+            run_ids=run_ids,
             team_id=team_id,
             game_id=game_id,
             lobby_id=lobby_id,

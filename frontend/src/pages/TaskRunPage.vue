@@ -65,6 +65,11 @@
       <article class="arena-code-pane agp-card">
         <header class="arena-pane-head">
           <strong>strategy.py<span v-if="isReviewMode && diagnostic" class="arena-review-file-error" role="img" :aria-label="'Ошибка кода' + (diagnostic.line ? ', строка ' + diagnostic.line : '')">×</span></strong>
+          <ArenaTutor v-if="game && !isInspecting" :game-id="game.game_id" :slot="isReviewMode ? reviewSlot : selectedSlotKey"
+            :code="isReviewMode ? reviewCode : editorCode" :run-id="isReviewMode ? currentRun?.run_id : undefined"
+            :tick="currentReplayFrame?.tick" @pause="stopReplayPlayback" @seek="seekTutorTick"
+            :prompt="tutorPrompt" @mode="tutorMode = $event" @prepared="tutorPrompt = undefined"
+            :selection="(isReviewMode ? tutorEditor : codeEditorRef)?.selectedLines" @line="(isReviewMode ? tutorEditor : codeEditorRef)?.focusLine($event)" />
           <span v-if="isReviewMode" class="arena-review-code-meta"><time>Код {{ formatTime(reviewCapturedAt) }}</time><span>только чтение</span></span>
           <details v-if="!isReviewMode" class="arena-file-menu">
             <summary aria-label="Меню файла">⋯</summary>
@@ -94,7 +99,7 @@
           </details>
         </header>
         <CodeEditor
-          v-if="isReviewMode"
+          v-if="isReviewMode" ref="tutorEditor"
           :model-value="reviewCode"
           readonly
           :focus-line="reviewLine"
@@ -168,6 +173,7 @@
             >
               Строка {{ diagnostic.line }}
             </button>
+            <button v-if="currentRun?.snapshot_id && ['learn', 'debug'].includes(tutorMode)" @click="askAboutError">Объяснить ошибку</button>
             <details v-if="!isReviewMode">
               <summary>Подробности</summary>
               <pre>{{ diagnostic.message }}</pre>
@@ -259,6 +265,9 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import SnakeLoader from "../components/SnakeLoader.vue";
 import { formatTime } from "../lib/attemptPresentation";
+import { frameIndex } from '../lib/tutor';
+import type { TutorMode } from '../lib/api';
+import ArenaTutor from '../components/ArenaTutor.vue';
 import CodeEditor from "../components/CodeEditor.vue";
 import GameReference from "../components/GameReference.vue";
 import ReplayInsights from "../components/ReplayInsights.vue";
@@ -382,7 +391,10 @@ const replacementUndo = ref<string | null>(null);
 const draftSavedAt = ref("");
 const draftStorageFailed = ref(false);
 const reviewingRunCode = ref(false);
+const tutorEditor = ref<InstanceType<typeof CodeEditor>>();
 const reviewCode = ref("");
+const reviewSlot = ref("");
+const codeEditorRef = ref<InstanceType<typeof CodeEditor>>();
 const reviewLine = ref(1);
 const reviewCapturedAt = ref("");
 const inspectionAttempts = ref<RunDto[]>([]);
@@ -664,6 +676,7 @@ const diagnostic = computed(() => {
     message,
     line,
     role: error?.role,
+    tick: error?.tick,
     title: message.split("\n").filter(Boolean).at(-1) || "Ошибка выполнения",
   };
 });
@@ -1160,6 +1173,27 @@ function undoReplacement(): void {
   editorCode.value = replacementUndo.value;
   replacementUndo.value = null;
 }
+const tutorMode = ref<TutorMode>('off');
+const tutorPrompt = ref<{question: string}>();
+function seekTutorTick(tick: number) {
+  const index = frameIndex(replayFrames.value, tick);
+  if (index >= 0) {
+    seekReplay(index);
+    if (isMobile.value) mobilePanel.value = 'analysis';
+  }
+}
+async function askAboutError() {
+  const problem = diagnostic.value;
+  const id = currentRun.value?.run_id;
+  if (!problem || !id) return;
+  if (!isReviewMode.value) await inspectRunLine({ line: problem.line ?? 1, role: problem.role }, id);
+  if (!isReviewMode.value || id !== currentRun.value?.run_id) return;
+  if (problem.tick != null) {
+    const index = frameIndex(replayFrames.value, problem.tick);
+    if (index >= 0) seekReplay(index);
+  }
+  tutorPrompt.value = { question: 'Объясни ошибку этого запуска. ' + problem.title.slice(0, 480) };
+}
 function seekReplay(frame: number): void {
   stopReplayPlayback();
   replayFrameIndex.value = Math.max(
@@ -1195,6 +1229,7 @@ async function inspectRunLine(
     }
     if (token !== inspectionToken) return;
     const slot = location.role || selectedSlotKey.value;
+    reviewSlot.value = slot in snapshot.codes_by_slot ? slot : Object.keys(snapshot.codes_by_slot)[0] || "";
     reviewCode.value =
       snapshot.codes_by_slot[slot] ??
       Object.values(snapshot.codes_by_slot)[0] ??
@@ -1813,6 +1848,7 @@ onUnmounted(() => {
 .arena-pane-head > :last-child {
   margin-left: auto;
 }
+.arena-code-pane > .arena-pane-head { flex-wrap: wrap; flex-shrink: 0; }
 .arena-code-pane > .agp-code-editor {
   flex: 1;
   min-height: 0;

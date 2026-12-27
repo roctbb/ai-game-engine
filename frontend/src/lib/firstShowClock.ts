@@ -1,3 +1,5 @@
+import { replayIndexAt } from './replayTiming';
+
 export interface FirstShowTimeline { started_at: string | null; frame_ms: number }
 export interface FirstShowSample {
   timeline: FirstShowTimeline;
@@ -16,12 +18,12 @@ export function sampleFirstShow(timeline: FirstShowTimeline | null | undefined, 
   return { timeline, serverAtReceipt: Date.parse(serverNow) + networkRoundTrip / 2, receivedAt };
 }
 
-export function firstShowPosition(sample: FirstShowSample, frameCount: number, now: number) {
+export function firstShowPosition(sample: FirstShowSample, frameCount: number, now: number, holds: [number, number][] = []) {
   if (sample.timeline.started_at === null) return { waiting: true, following: true, frame: 0 };
   const elapsed = sample.serverAtReceipt + Math.max(0, now - sample.receivedAt) - Date.parse(sample.timeline.started_at);
   if (elapsed < 0) return { waiting: true, following: true, frame: 0 };
   const interval = Number.isFinite(sample.timeline.frame_ms) && sample.timeline.frame_ms > 0 ? sample.timeline.frame_ms : 500;
   const last = Math.max(0, frameCount - 1);
-  const frame = Math.min(last, Math.floor(elapsed / interval));
+  const frame = Math.min(last, replayIndexAt(elapsed, interval, holds));
   return { waiting: false, following: frameCount > 1 && frame < last, frame };
 }

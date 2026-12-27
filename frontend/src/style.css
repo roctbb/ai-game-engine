@@ -49,11 +49,18 @@ pre,
 }
 
 .agp-shell {
+  margin-right: var(--arena-tutor-width, 0px);
+  transition: margin-right 200ms ease;
   min-height: 100vh;
   display: grid;
   grid-template-rows: auto 1fr;
 }
 
+.agp-shell.tutor-resizing { transition: none; user-select: none; cursor: col-resize; }
+.agp-shell.tutor-resizing iframe { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .agp-shell { transition: none; }
+}
 .agp-shell--workspace {
   grid-template-rows: 1fr;
 }

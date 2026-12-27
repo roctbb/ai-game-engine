@@ -2314,7 +2314,7 @@ Lobbies:
 - `GET /lobbies/{lobbyId}`
 - `PATCH /lobbies/{lobbyId}`
 - `DELETE /lobbies/{lobbyId}`
-- `GET /lobbies/{lobbyId}/stream` (`text/event-stream`, события `agp.update`, `agp.terminal`, `agp.keepalive`)
+- `GET /lobbies/{lobbyId}/stream` (`text/event-stream`, события `agp.update`, `agp.terminal`, `agp.keepalive`). При удалении лобби открытый поток завершается событием `agp.terminal` со статусом `deleted`. Клиент прекращает обновления.
 - `POST /lobbies/{lobbyId}/join`
 - `POST /lobbies/{lobbyId}/play`
 - `POST /lobbies/{lobbyId}/stop`

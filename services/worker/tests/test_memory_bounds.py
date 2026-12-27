@@ -45,6 +45,23 @@ def test_process_output_limit_kills_producer_and_cleans_tracking(monkeypatch, st
     assert 'flood' not in processes._processes
 
 
+@pytest.mark.parametrize("exited", [True, False])
+def test_group_signal_denial_is_only_ignored_after_exit(monkeypatch, exited):
+    from unittest.mock import Mock
+
+    child = Mock(pid=42)
+    child.poll.return_value = None
+    if not exited:
+        child.wait.side_effect = subprocess.TimeoutExpired("engine", 0.1)
+    monkeypatch.setattr(processes.os, "killpg", Mock(side_effect=PermissionError("group disappeared")))
+    if exited:
+        processes._kill(child)
+    else:
+        with pytest.raises(PermissionError, match="group disappeared"):
+            processes._kill(child)
+    child.wait.assert_called_once_with(timeout=0.1)
+
+
 def test_spooled_process_timeout_still_stops_the_process():
     with pytest.raises(subprocess.TimeoutExpired):
         processes.run_command([sys.executable, '-c', 'import time; time.sleep(10)'],

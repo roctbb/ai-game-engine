@@ -405,3 +405,18 @@ h2,
   background: var(--agp-action);
   filter: brightness(0.96);
 }
+
+a.agp-card-link {
+  color: inherit;
+  text-decoration: none;
+}
+a.agp-card-link:is(:hover, :focus-visible) {
+  color: inherit;
+  background-color: color-mix(in srgb, var(--agp-primary) 6%, var(--agp-surface));
+  border-color: var(--agp-primary);
+}
+a.agp-card-link:focus-visible {
+  outline: 2px solid var(--agp-primary);
+  outline-offset: 2px;
+}
+a.agp-card-link .agp-icon { flex-shrink: 0; }

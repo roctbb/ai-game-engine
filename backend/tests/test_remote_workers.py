@@ -130,6 +130,35 @@ def test_admin_only_and_one_time_enrollment_with_durable_retry(client, container
     assert client.post(BASE + "/register").status_code == 401
 
 
+def test_worker_capacity_and_identity_agree_in_listing_and_details(client, monkeypatch):
+    result, key, token, node_headers = add_node(client, slots=2)
+    admin = admin_headers(client)
+    url = "/api/v1/workers/" + result["worker"]["worker_id"]
+    assert enroll(client, key, token).status_code == 200
+
+    def check(status, available):
+        detail = client.get(url, headers=admin).json()
+        assert detail == client.get("/api/v1/workers", headers=admin).json()[0]
+        assert detail["connection_type"] == "external" and detail["token_status"] == "active"
+        assert (detail["status"], detail["capacity_available"]) == (status, available)
+        return detail
+
+    check("online", 2)
+    with monkeypatch.context() as patch:
+        later = utc_now() + timedelta(seconds=46)
+        patch.setattr("execution.api.router.utc_now", lambda: later)
+        check("offline", 0)
+    heartbeat = client.post(
+        BASE + "/heartbeat", headers=node_headers, json={"capacity_available": 1}
+    )
+    assert heartbeat.json() == check("online", 1)
+    response = client.patch(url + "/status", headers=admin, json={"status": "draining"})
+    assert response.json() == check("draining", 1)
+    # The operator needs to see when the last running match has finished.
+    client.post(BASE + "/heartbeat", headers=node_headers, json={"capacity_available": 2})
+    check("draining", 2)
+
+
 def test_expiry_revocation_rotation_and_sql_persistence(client, container):
     result, key, token, headers = add_node(client)
     worker_id = result["worker"]["worker_id"]

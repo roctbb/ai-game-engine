@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from competition.domain.lineups import LineupRules
+from competition.domain.show import ShowPhase
 from competition.domain.model import (
     CompetitionCodePolicy,
     CompetitionFormat,
@@ -72,7 +75,34 @@ class CompetitionEntrantResponse(BaseModel):
     blocker_reason: str | None
 
 
+class PublicSelection(BaseModel):
+    ready_counts: dict[str, int]
+    initiative_team_id: str | None
+    characters: dict[str, dict[str, str]]
+
+
+class PersonalLineup(BaseModel):
+    remaining_ms: int | None
+    paused: bool
+    sealed: bool
+    match_id: str
+    team_id: str
+    slot: str
+    programs: dict[str, int]
+    choices: dict[str, str]
+    confirmed: list[str]
+
+
+class ChooseProgram(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    match_id: str = Field(min_length=1, max_length=120)
+    character: str = Field(min_length=1, max_length=32)
+    confirm: bool = False
+
+
 class CompetitionMatchResponse(BaseModel):
+    played_at: datetime | None = None
+    selection: PublicSelection | None = None
     series_scores_by_team: dict[str, float] = Field(default_factory=dict)
     replay_of_match_id: str | None = None
     replay_match_id: str | None = None
@@ -103,10 +133,38 @@ class CompetitionBroadcastResponse(BaseModel):
     phase: Literal["preparing", "playing", "result"]
 
 
+class ShowCommand(BaseModel):
+    round_index: int = Field(ge=1)
+    revision: int = Field(ge=1)
+    action: Literal["begin", "open_selection", "start", "pause", "resume", "speed", "next", "table", "podium", "back"]
+    speed: Literal[1, 2, 4, 8] | None = None
+
+
+class HostedShowResponse(BaseModel):
+    phase: ShowPhase
+    round_index: int
+    match_id: str
+    revision: int
+    started_at: str
+    paused_at: str | None
+    speed: int
+    duration_ms: int | None
+    frame_count: int
+    frame_ms: int
+    member_names: dict[str, list[str]]
+    points_by_team: dict[str, float]
+    previous_ranks: dict[str, int]
+
+
 class CompetitionResponse(BaseModel):
+    lineup_rules: LineupRules | None = None
+    created_at: datetime
+    hosted_show: HostedShowResponse | None = None
+    standings: list[dict] = Field(default_factory=list)
     presentation_mode: CompetitionPresentationMode = CompetitionPresentationMode.INSTANT
     broadcast: CompetitionBroadcastResponse | None = None
     participant_names: dict[str, str] = Field(default_factory=dict)
+    participant_crests: dict[str, str] = Field(default_factory=dict)
     competition_id: str
     game_id: str
     game_version_id: str

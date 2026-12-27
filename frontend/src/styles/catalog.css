@@ -54,7 +54,7 @@
 .games-head { grid-template-columns: 1fr auto; }
 .games-head-stats { grid-column: 1 / -1; }
 .games-head-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: start; }
-.game-card { min-height: 20rem; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 1rem; }
+.game-card { display: grid; grid-template-rows: auto 1fr auto; gap: 1rem; overflow: hidden; }
 .game-row-main { min-width: 0; display: grid; align-content: start; gap: .75rem; }
 .game-row-main h2 { font-weight: 700; }
 .game-meta-strip { display: flex; flex-wrap: wrap; gap: .75rem; }
@@ -63,10 +63,35 @@
 .game-meta-strip strong { font-weight: 500; }
 .lobbies-controls { display: flex; align-items: end; gap: .75rem; }
 .lobbies-filter-wrap { min-width: 13rem; }
-.lobby-card-simple { gap: 1rem; }
-.lobby-card-content { display: grid; gap: 1rem; height: 100%; }
-.lobby-main { min-width: 0; }
-.lobby-main h2 { font-size: 1rem; line-height: 1.5; }
+.lobby-card-simple {
+  position: relative;
+  isolation: isolate;
+  grid-template-rows: auto 1fr;
+  gap: 0;
+  overflow: hidden;
+  transition: border-color var(--agp-motion-fast), box-shadow var(--agp-motion-fast);
+}
+.lobby-card-content { display: grid; gap: 1rem; grid-template-rows: 1fr; min-width: 0; }
+.lobby-card-link { color: inherit; text-decoration: none; }
+/* A filter on the hovered button would shrink the click area to the button itself. */
+.lobby-card-simple .lobby-card-target.btn:hover { filter: none; }
+.lobby-card-target:not(:disabled)::after { content: ''; position: absolute; inset: 0; z-index: 2; cursor: pointer; }
+.lobby-card-simple:has(.lobby-card-target:not(:disabled):hover) { border-color: var(--agp-primary); box-shadow: var(--agp-shadow-hover); }
+.lobby-card-simple:has(.lobby-card-target:focus-visible) { outline: 3px solid var(--agp-primary); outline-offset: 2px; }
+.lobby-card-tools .arena-menu-trigger {
+  position: relative;
+  z-index: 3;
+  margin-left: auto;
+  background: transparent;
+  border-color: transparent;
+  color: var(--agp-text-muted);
+}
+.lobby-card-tools .arena-menu-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--agp-primary);
+  background: var(--agp-primary-soft);
+}
+.lobby-main { display: flex; flex-direction: column; min-width: 0; }
+.lobby-main h2 { font-size: 1.12rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .lobby-card-meter { position: relative; padding-bottom: .6rem; }
 .lobby-card-meter > div { display: flex; align-items: center; justify-content: space-between; font-size: .78rem; }
 .lobby-card-meter span { color: var(--agp-text-muted); }
@@ -75,7 +100,6 @@
 .lobby-card-meter > i { z-index: 1; background: var(--agp-primary); transition: width var(--agp-motion-panel); }
 .lobby-actions-simple { align-self: end; }
 .lobby-actions-simple .btn { width: 100%; }
-.lobby-access-code-field { display: grid; }
 .lobbies-empty-card { grid-column: 1 / -1; }
 
 @media (max-width: 1000px) {

@@ -20,22 +20,20 @@ const pinia = createPinia();
 app.use(pinia);
 app.directive('dialog-focus', dialogFocus);
 
-const initialSessionId = new URL(window.location.href).searchParams.get('session_id')?.trim();
-if (initialSessionId) {
-  storeSessionId(initialSessionId);
-}
-
 const sessionStore = useSessionStore(pinia);
-const sessionReady = sessionStore.bootstrap();
+let sessionReady: Promise<void> | undefined;
 
 router.beforeEach(async (to) => {
+  if (to.name === 'public-game-docs') return true;
+
+  const callbackSessionId = (Array.isArray(to.query.session_id)
+    ? to.query.session_id[0]
+    : to.query.session_id)?.trim();
+  if (callbackSessionId) storeSessionId(callbackSessionId);
+  sessionReady ??= sessionStore.bootstrap();
   await sessionReady;
 
-  const callbackSessionId = Array.isArray(to.query.session_id)
-    ? to.query.session_id[0]
-    : to.query.session_id;
-  if (typeof callbackSessionId === 'string' && callbackSessionId.trim()) {
-    storeSessionId(callbackSessionId.trim());
+  if (callbackSessionId) {
     await sessionStore.refreshMe();
     const query = { ...to.query };
     delete query.session_id;
@@ -54,6 +52,11 @@ router.beforeEach(async (to) => {
   }
 
   if (to.name === 'home') return roleLandingPath(sessionStore.role);
+  if (to.name === 'lobbies' && to.query.all !== undefined) {
+    const query = { ...to.query };
+    delete query.all;
+    return { name: 'lobbies', query, hash: to.hash, replace: true };
+  }
 
   const allowedRoles = Array.isArray(to.meta.roles) ? to.meta.roles : [];
   if (

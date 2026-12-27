@@ -39,7 +39,9 @@ _package_archive_cache = PackageCache(settings.package_cache_memory_bytes)
 _frozen_package_cache = PackageCache(settings.package_cache_memory_bytes)
 _last_worker_status: str | None = None
 _slot_lock = Lock()
+# A pending long poll occupies a polling loop, but can still take a match.
 _active_slots = 0
+_leased_slots = 0
 _active_containers: dict[str, str] = {}
 
 SUPPORTED_RUN_KINDS: set[str] = {"single_task", "training_match", "competition_match"}
@@ -128,14 +130,10 @@ def _pull_and_execute_once() -> dict[str, object]:
     finally:
         with _slot_lock:
             _active_slots -= 1
-            available = max(settings.max_slots - _active_slots, 0)
-        client = _persistent_client
-        if client is not None and not client.is_closed:
-            _best_effort_send_worker_heartbeat(client, available, force=True)
 
 
 def _pull_and_execute_in_slot() -> dict[str, object]:
-    # MVP: worker запрашивает следующую задачу у scheduler и проходит lifecycle accepted->started->finished.
+    global _leased_slots
     client = _persistent_client
     owns_client = False
     if client is None:
@@ -144,11 +142,7 @@ def _pull_and_execute_in_slot() -> dict[str, object]:
     try:
         try:
             registered_status = _ensure_worker_registered(client=client)
-            heartbeat_status = _best_effort_send_worker_heartbeat(
-                client=client,
-                force=True,
-                capacity_available=max(settings.max_slots - _active_slots + 1, 0),
-            )
+            heartbeat_status = _best_effort_send_worker_heartbeat(client, force=True)
             effective_status = heartbeat_status or registered_status
             if not _is_worker_pull_allowed(effective_status):
                 return {
@@ -189,12 +183,10 @@ def _pull_and_execute_in_slot() -> dict[str, object]:
         if not isinstance(lease_id, str) or not lease_id:
             raise RuntimeError(f"Scheduler did not return lease_id for run {run_id}")
 
-        _best_effort_send_worker_heartbeat(
-            client=client,
-            capacity_available=max(settings.max_slots - _active_slots, 0),
-            force=True,
-        )
+        with _slot_lock:
+            _leased_slots += 1
         try:
+            _best_effort_send_worker_heartbeat(client, force=True)
             execution_context = _get_execution_context(client=client, run_id=run_id)
             if execution_context is None:
                 raise RuntimeError(
@@ -317,13 +309,11 @@ def _pull_and_execute_in_slot() -> dict[str, object]:
                 status_code=500, detail=f"Worker execution failed for run {run_id}"
             ) from exc
         finally:
+            with _slot_lock:
+                _leased_slots -= 1
             if remote.enabled():
                 remote.forget(run_id)
-            _best_effort_send_worker_heartbeat(
-                client=client,
-                capacity_available=max(settings.max_slots - _active_slots + 1, 0),
-                force=True,
-            )
+            _best_effort_send_worker_heartbeat(client, force=True)
 
         return {
             "worker_id": settings.worker_id,
@@ -485,20 +475,25 @@ def _execute_manifest_game_locally(
     env = os.environ.copy()
     env["AGP_RUN_CONTEXT"] = json.dumps(context, ensure_ascii=False)
     env["AGP_OUTPUT_LIMIT_BYTES"] = str(settings.engine_output_limit_bytes)
-    completed = _run_engine_command(
-        [
-            sys.executable,
-            str(Path(__file__).with_name("game_runtime.py")),
-            str(engine_path),
-        ],
-        context=context,
-        cwd=str(package_dir),
-        env=env,
-        text=True,
-        capture_output=True,
-        timeout=_engine_timeout_seconds(),
-        check=False,
-    )
+    with tempfile.TemporaryDirectory(prefix="agp-input-") as directory:
+        if len(env["AGP_RUN_CONTEXT"].encode()) > 96000:
+            path = Path(directory) / "context.json"
+            path.write_text(env.pop("AGP_RUN_CONTEXT"), encoding="utf-8")
+            env["AGP_CONTEXT_PATH"] = str(path)
+        completed = _run_engine_command(
+            [
+                sys.executable,
+                str(Path(__file__).with_name("game_runtime.py")),
+                str(engine_path),
+            ],
+            context=context,
+            cwd=str(package_dir),
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=_engine_timeout_seconds(),
+            check=False,
+        )
     if completed.returncode != 0:
         stderr = completed.stderr.strip()
         raise RuntimeError(f"Game engine exited with {completed.returncode}: {stderr}")
@@ -511,8 +506,10 @@ def _execute_manifest_game_in_docker(
     entrypoint: str,
     context: dict[str, object],
 ) -> dict[str, object]:
-    package_archive = _build_package_archive(package_dir)
     context_json = json.dumps(context, ensure_ascii=False)
+    large = len(context_json.encode()) > 96000
+    package_archive = (_build_package_archive(package_dir, context_json.encode()) if large
+                       else _build_package_archive(package_dir))
     container_name = str(
         context.get("runtime_container_name") or _docker_container_name(context)
     )
@@ -551,7 +548,7 @@ def _execute_manifest_game_in_docker(
         "--tmpfs",
         f"/workspace:size={settings.docker_tmpfs_size}",
         "-e",
-        f"AGP_RUN_CONTEXT={context_json}",
+        "AGP_CONTEXT_PATH=.agp-runtime/context.json" if large else f"AGP_RUN_CONTEXT={context_json}",
         "-e",
         f"AGP_OUTPUT_LIMIT_BYTES={settings.engine_output_limit_bytes}",
         settings.docker_image,
@@ -648,7 +645,7 @@ def _force_remove_docker_container(container_name: str) -> None:
         )
 
 
-def _build_package_archive(package_dir: Path) -> bytes:
+def _build_package_archive(package_dir: Path, context_bytes: bytes | None = None) -> bytes:
     buffer = BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
         paths = [
@@ -676,7 +673,13 @@ def _build_package_archive(package_dir: Path) -> bytes:
             info = tarfile.TarInfo(name)
             info.size, info.mode = len(data), 0o644
             archive.addfile(info, BytesIO(data))
+        if context_bytes is not None:
+            info = tarfile.TarInfo(".agp-runtime/context.json")
+            info.size = len(context_bytes)
+            archive.addfile(info, BytesIO(context_bytes))
     raw = buffer.getvalue()
+    if context_bytes is not None:
+        return gzip.compress(raw, mtime=0)
     cache_key = hashlib.sha256(raw).hexdigest()
     cached = _package_archive_cache.get(cache_key)
     if cached is not None:
@@ -792,7 +795,6 @@ def _best_effort_ack_scheduler(
 
 def _best_effort_send_worker_heartbeat(
     client: httpx.Client,
-    capacity_available: int,
     *,
     force: bool = False,
 ) -> str | None:
@@ -800,6 +802,8 @@ def _best_effort_send_worker_heartbeat(
     now = time.monotonic()
     if not force and now < _worker_heartbeat_expires_at:
         return _last_worker_status
+    with _slot_lock:
+        capacity_available = max(settings.max_slots - _leased_slots, 0)
     try:
         response = _request_with_retry(
             client=client,
@@ -985,9 +989,7 @@ def _execute_with_control(
                 if response.json().get("renewed") is not True:
                     raise ExecutionAborted("lease_lost", False)
                 last_renew = time.monotonic()
-                _best_effort_send_worker_heartbeat(
-                    client, max(settings.max_slots - _active_slots, 0), force=True
-                )
+                _best_effort_send_worker_heartbeat(client, force=True)
     finally:
         if not future.done():
             _stop_engine(run_id, str(context["runtime_container_name"]))

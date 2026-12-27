@@ -1,4 +1,5 @@
 import { createRequestCache } from './requestCache';
+import { proveInClassroom } from './guardProof';
 
 const catalogCache = createRequestCache();
 
@@ -7,6 +8,7 @@ export type UserRole = 'student' | 'teacher' | 'admin';
 export type AuthProvider = 'dev' | 'geekclass';
 
 export interface GameVersionDto {
+  team_play?: { character_types: { key: string; title: string }[]; demo_lineup: string[] } | null;
   version_id: string;
   semver: string;
   required_slot_keys: string[];
@@ -63,11 +65,18 @@ export interface GameDocumentationLinkDto {
   content: string | null;
 }
 
-export interface GameDocumentationDto {
-  game_id: string;
+export interface GameDocumentationContentDto {
   slug: string;
   player_instruction: string | null;
   links: GameDocumentationLinkDto[];
+}
+
+export interface GameDocumentationDto extends GameDocumentationContentDto {
+  game_id: string;
+}
+
+export interface PublicGameDocumentationDto extends GameDocumentationContentDto {
+  title: string;
 }
 
 export interface SingleTaskCatalogItemDto {
@@ -201,6 +210,7 @@ export type LobbyAccess = 'public' | 'code';
 export type LobbyStatus = 'draft' | 'open' | 'running' | 'paused' | 'stopped' | 'updating' | 'closed';
 
 export interface LobbyTeamStateDto {
+  training_only?: boolean;
   is_bot: boolean;
   online: boolean;
   last_seen_at: string | null;
@@ -222,6 +232,7 @@ export interface LobbyParticipantStatsDto {
 }
 
 export interface LobbyMatchGroupDto {
+  kind?: 'training' | 'duel' | 'practice';
   group_id: string;
   batch_id: string;
   run_ids: string[];
@@ -235,7 +246,15 @@ export interface LobbyMatchGroupDto {
   scores_by_team: Record<string, number>;
 }
 
+export type TutorModel = 'default' | 'gpt-6.1-sol' | 'gpt-6.1-terra';
+export type TutorMode = 'off' | 'learn' | 'debug' | 'reference';
 export interface LobbyDto {
+  tutor_mode?: TutorMode | null;
+  tutor_model?: TutorModel | null;
+  team_play?: boolean;
+  fair_mode?: boolean;
+  guard_room_id?: string | null;
+  guard_room_name?: string | null;
   lobby_id: string;
   game_id: string;
   game_version_id: string;
@@ -291,7 +310,7 @@ export interface LobbyCompetitionArchiveDto {
   items: LobbyCompetitionDto[];
 }
 
-export type CompetitionFormat = 'single_elimination';
+export type CompetitionFormat = 'single_elimination' | 'balanced_series';
 export type TieBreakPolicy = 'manual' | 'shared_advancement' | 'replay_then_shared';
 export type CompetitionCodePolicy =
   | 'locked_on_registration'
@@ -313,7 +332,33 @@ export interface CompetitionEntrantDto {
   blocker_reason: string | null;
 }
 
+export interface LineupRules {
+  slots: string[];
+  titles: Record<string, string>;
+  limits: Record<string, number>;
+  duration_ms: number;
+  initiative: string;
+}
+
+export interface PersonalLineup {
+  match_id: string;
+  team_id: string;
+  slot: string;
+  programs: Record<string, number>;
+  choices: Record<string, string>;
+  confirmed: string[];
+  remaining_ms: number | null;
+  paused: boolean;
+  sealed: boolean;
+}
+
 export interface CompetitionMatchDto {
+  played_at?: string | null;
+  selection?: {
+    ready_counts: Record<string, number>;
+    initiative_team_id: string | null;
+    characters: Record<string, Record<string, string>>;
+  } | null;
   replay_of_match_id?: string | null;
   replay_match_id?: string | null;
   attempt_number?: number;
@@ -335,10 +380,51 @@ export interface CompetitionRoundDto {
   matches: CompetitionMatchDto[];
 }
 
+export type CompetitionPresentationMode = 'instant' | 'sequential' | 'hosted';
+export type ShowPhase = 'intro' | 'selection' | 'lineup' | 'review' | 'countdown' | 'playing' | 'result' | 'standings'
+  | 'between_rounds' | 'issue' | 'podium' | 'final';
+export type ShowAction = 'begin' | 'open_selection' | 'start' | 'pause' | 'resume' | 'speed' | 'next' | 'table' | 'podium' | 'back';
+
+export interface HostedShow {
+  phase: ShowPhase;
+  round_index: number;
+  match_id: string;
+  revision: number;
+  started_at: string;
+  paused_at: string | null;
+  speed: number;
+  duration_ms: number | null;
+  frame_count: number;
+  frame_ms: number;
+  member_names: Record<string, string[]>;
+  points_by_team: Record<string, number>;
+  previous_ranks: Record<string, number>;
+}
+
+export interface ShowUpdate {
+  competition?: CompetitionDto;
+  game?: {
+    slug: string;
+    title: string;
+    renderer_url: string | null;
+    player_names?: Record<string, Record<string, string>>;
+  };
+  server_now: string;
+  round_index: number;
+  revision: number;
+  index: number;
+  frame?: { tick: number; phase: string; frame: Record<string, unknown> };
+}
+
 export interface CompetitionDto {
-  presentation_mode?: 'instant' | 'sequential';
+  lineup_rules?: LineupRules | null;
+  created_at?: string;
+  hosted_show?: HostedShow | null;
+  standings?: {team_id:string; points:number; rank:number; played:number; score:number}[];
+  presentation_mode?: CompetitionPresentationMode;
   broadcast?: { run_id: string; match_id: string; round_index: number; match_number: number; match_count: number; phase: 'preparing' | 'playing' | 'result' } | null;
   participant_names?: Record<string, string>;
+  participant_crests?: Record<string, string>;
   competition_id: string;
   game_id: string;
   game_version_id: string;
@@ -403,6 +489,8 @@ export interface RunDto {
 }
 
 export interface RunWatchContextDto {
+  frame_ms?: number | null;
+  team_play?: boolean;
   run_id: string;
   game_id: string;
   game_slug: string;
@@ -420,12 +508,14 @@ export interface RunWatchContextDto {
     team_id: string;
     display_name: string;
     captain_user_id: string;
+    my_slots?: string[];
+    names_by_slot?: Record<string, string>;
     is_current: boolean;
   }>;
 }
 
-export type StreamChannel = 'run' | 'lobby' | 'lobbies' | 'competition';
-export type StreamKind = 'snapshot' | 'terminal' | 'keepalive';
+export type StreamChannel = 'run' | 'lobby' | 'lobbies' | 'competition' | 'show';
+export type StreamKind = 'snapshot' | 'terminal' | 'keepalive' | 'frame';
 
 export interface StreamEnvelopeDto<TPayload = Record<string, unknown>> {
   channel: StreamChannel;
@@ -477,6 +567,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly details: string,
+    readonly code?: string,
   ) {
     super(`API ${status}: ${details}`);
     this.name = 'ApiError';
@@ -517,22 +608,37 @@ export function clearStoredSessionId(): void {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const sessionId = getStoredSessionId();
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const sessionId = init?.credentials === 'omit' ? '' : getStoredSessionId();
   const headers = new Headers(init?.headers ?? undefined);
   headers.set('Content-Type', 'application/json');
   if (sessionId) {
     headers.set('X-Session-Id', sessionId);
   }
-  const response = await fetch(`${API_BASE}${path}`, {
+  let response = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers,
   });
+  // Guard rejects the request before any mutation. Its one-use proof is bound
+  // to this exact operation, so retrying it cannot authorize another action.
+  for (let attempt = 0; response.status === 428 && attempt < 4; attempt++) {
+    const payload = await response.json();
+    if (payload?.detail?.code !== 'guard_proof_required') break;
+    const challenges = payload.detail.challenges || [payload.detail];
+    const admissions = await Promise.all(challenges.map(async (challenge: Parameters<typeof proveInClassroom>[0] & { lobby_id: string }) => {
+      const proofHeaders = new Headers(await proveInClassroom(challenge));
+      return [challenge.lobby_id, { ticket: challenge.ticket, proof_ids: (proofHeaders.get('X-Guard-Proofs') || '').split(',') }];
+    }));
+    headers.set('X-Guard-Admissions', JSON.stringify(Object.fromEntries(admissions)));
+    response = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  }
   if (!response.ok) {
     let details = response.statusText;
+    let code: string | undefined;
     try {
       const payload = await response.json();
       const errorBlock = payload?.error;
+      code = errorBlock?.code || payload?.detail?.code;
       if (errorBlock?.message) {
         details = String(errorBlock.message);
       } else if (payload?.detail) {
@@ -541,7 +647,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore parse errors and keep default status text
     }
-    throw new ApiError(response.status, details);
+    throw new ApiError(response.status, details, code);
   }
   if (init?.method && init.method !== 'GET') catalogCache.clear();
   if (response.status === 204 || response.headers.get('content-length') === '0') {
@@ -693,6 +799,12 @@ export function getGameTemplates(gameId: string): Promise<GameTemplatesDto> {
   return request<GameTemplatesDto>(`/games/${encodeURIComponent(gameId)}/templates`);
 }
 
+export function getPublicGameDocs(slug: string): Promise<PublicGameDocumentationDto> {
+  return request<PublicGameDocumentationDto>(`/public/games/${encodeURIComponent(slug)}/docs`, {
+    credentials: 'omit',
+  });
+}
+
 export function getGameDocs(gameId: string): Promise<GameDocumentationDto> {
   return request<GameDocumentationDto>(`/games/${encodeURIComponent(gameId)}/docs`);
 }
@@ -759,18 +871,11 @@ export function updateSlotCodeKeepalive(payload: {
   actor_user_id: string;
   code: string;
 }): boolean {
-  const headers = new Headers();
-  headers.set('Content-Type', 'application/json');
-  const sessionId = getStoredSessionId();
-  if (sessionId) {
-    headers.set('X-Session-Id', sessionId);
-  }
   try {
-    void fetch(
-      `${API_BASE}/teams/${encodeURIComponent(payload.team_id)}/slots/${encodeURIComponent(payload.slot_key)}`,
+    void request<TeamDto>(
+      `/teams/${encodeURIComponent(payload.team_id)}/slots/${encodeURIComponent(payload.slot_key)}`,
       {
         method: 'PUT',
-        headers,
         body: JSON.stringify({
           actor_user_id: payload.actor_user_id,
           code: payload.code,
@@ -937,9 +1042,9 @@ export function playLobby(payload: {
   });
 }
 
-export function createLobbyDuel(lobbyId: string, opponentTeamId: string): Promise<{ run_id: string; run_ids: string[] }> {
+export function createLobbyDuel(lobbyId: string, opponentTeamId: string, practice = false, practiceCharacter?: string): Promise<{ run_id: string; run_ids: string[] }> {
   return request(`/lobbies/${encodeURIComponent(lobbyId)}/duels`, {
-    method: 'POST', body: JSON.stringify({ opponent_team_id: opponentTeamId }),
+    method: 'POST', body: JSON.stringify({ opponent_team_id: opponentTeamId, practice, practice_character: practiceCharacter }),
   });
 }
 
@@ -954,6 +1059,8 @@ export function getLobbyCurrentRun(lobbyId: string): Promise<LobbyCurrentRunDto>
 }
 
 export function createLobby(payload: {
+  fair_mode?: boolean;
+  guard_room_id?: string | null;
   game_id: string;
   title: string;
   kind: LobbyKind;
@@ -967,7 +1074,32 @@ export function createLobby(payload: {
   });
 }
 
+export interface GuardPresenceDto {
+  participants: Array<{ user_id: string; state: string; checked_at: string | null }>;
+  events: Array<{ id: string; user_id: string; kind: string; occurred_at: string; acknowledged: boolean }>;
+}
+
+export function listGuardRooms(): Promise<{ items: Array<{ id: string; name: string }> }> {
+  return request('/lobbies/guard/rooms');
+}
+
+export function configureLobbyGuard(lobbyId: string, fair_mode: boolean, guard_room_id: string | null): Promise<LobbyDto> {
+  return request(`/lobbies/${encodeURIComponent(lobbyId)}/guard/settings`, {
+    method: 'PUT', body: JSON.stringify({ fair_mode, guard_room_id }),
+  });
+}
+
+export function getLobbyGuardPresence(lobbyId: string): Promise<GuardPresenceDto> {
+  return request(`/lobbies/${encodeURIComponent(lobbyId)}/guard/presence`);
+}
+
+export function acknowledgeGuardEvent(lobbyId: string, eventId: string): Promise<void> {
+  return request(`/lobbies/${encodeURIComponent(lobbyId)}/guard/events/${encodeURIComponent(eventId)}/acknowledge`, { method: 'POST' });
+}
+
 export function updateLobby(payload: {
+  tutor_mode?: TutorMode;
+  tutor_model?: TutorModel;
   lobby_id: string;
   title?: string | null;
   access?: LobbyAccess | null;
@@ -1047,7 +1179,8 @@ export function runLobbyMatchmakingTick(payload: {
 }
 
 export function startLobbyCompetition(payload: {
-  presentation_mode?: 'instant' | 'sequential';
+  closed_lineups?: boolean;
+  presentation_mode?: CompetitionPresentationMode;
   participant_selection?: 'queue' | 'selected' | 'all';
   team_ids?: string[];
   lobby_id: string;
@@ -1063,6 +1196,7 @@ export function startLobbyCompetition(payload: {
     body: JSON.stringify({
       title: payload.title,
       presentation_mode: payload.presentation_mode ?? 'instant',
+      closed_lineups: payload.closed_lineups,
       participant_selection: payload.participant_selection ?? 'queue',
       team_ids: payload.team_ids ?? [],
       format: payload.format ?? 'single_elimination',
@@ -1095,12 +1229,35 @@ export function listCompetitions(filters: { lobby_id?: string } = {}): Promise<C
   return request<CompetitionDto[]>(`/competitions${suffix}`);
 }
 
+export function myLineup(id: string): Promise<PersonalLineup | null> {
+  return request(`/competitions/${encodeURIComponent(id)}/lineup`, { cache: 'no-store' });
+}
+
+export function chooseProgram(id: string, matchId: string, character: string, confirm: boolean): Promise<PersonalLineup> {
+  return request(`/competitions/${encodeURIComponent(id)}/lineup`, {
+    method: 'POST', body: JSON.stringify({ match_id: matchId, character, confirm }),
+  });
+}
+
+export function getCompetitionShow(competitionId: string): Promise<ShowUpdate> {
+  return request<ShowUpdate>(`/competitions/${encodeURIComponent(competitionId)}/show`);
+}
+
+export function controlCompetitionShow(
+  competitionId: string, show: HostedShow, action: ShowAction, speed?: number,
+): Promise<CompetitionDto> {
+  return request<CompetitionDto>(`/competitions/${encodeURIComponent(competitionId)}/show`, {
+    method: 'POST',
+    body: JSON.stringify({ action, speed, round_index: show.round_index, revision: show.revision }),
+  });
+}
+
 export function getCompetition(competitionId: string): Promise<CompetitionDto> {
   return request<CompetitionDto>(`/competitions/${encodeURIComponent(competitionId)}`);
 }
 
 export function patchCompetition(payload: {
-  presentation_mode?: 'instant' | 'sequential';
+  presentation_mode?: CompetitionPresentationMode;
   competition_id: string;
   title?: string | null;
   tie_break_policy?: TieBreakPolicy | null;

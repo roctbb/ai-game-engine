@@ -26,8 +26,16 @@
     <LoadingSkeleton v-if="isLoading" :count="8" label="Загрузка игр…" />
 
     <section v-if="!isLoading" class="games-card-grid">
-      <article v-for="game in sortedGames" :key="game.game_id" class="agp-card p-3 game-card">
-        <div class="game-row-main">
+      <RouterLink
+        v-for="game in sortedGames"
+        :key="game.game_id"
+        class="agp-card agp-card-link game-card"
+        :to="{ name: 'game-docs', params: { gameId: game.game_id }, query: { from: 'games' } }"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <GameArtwork :slug="game.slug" />
+        <div class="game-row-main px-3">
           <div class="d-flex gap-2 flex-wrap mb-2">
             <span class="agp-pill agp-pill--neutral">{{ modeLabel(game.mode) }}</span>
             <span v-if="game.difficulty" class="agp-pill agp-pill--neutral">{{ difficultyLabel(game.difficulty) }}</span>
@@ -35,6 +43,7 @@
           </div>
           <h2 class="h6 mb-0">{{ game.title }}</h2>
           <p class="small text-muted mb-0 game-description">{{ game.description || 'Описание пока не заполнено.' }}</p>
+          <LearningRouteHint :slug="game.slug" />
           <div class="game-meta-strip">
             <div>
               <span>Роли</span>
@@ -55,17 +64,8 @@
             </span>
           </div>
         </div>
-        <div class="game-actions">
-          <RouterLink
-            class="btn btn-sm btn-primary w-100"
-            :to="{ name: 'game-docs', params: { gameId: game.game_id }, query: { from: 'games' } }"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Документация
-          </RouterLink>
-        </div>
-      </article>
+        <span class="px-3 pb-3 text-primary small fw-semibold">Документация ↗</span>
+      </RouterLink>
       <article v-if="!sortedGames.length" class="agp-card p-4 text-muted">
         <div class="agp-empty-state">{{ emptyGamesText }}</div>
       </article>
@@ -74,6 +74,9 @@
 </template>
 
 <script setup lang="ts">
+import LearningRouteHint from '../components/LearningRouteHint.vue';
+import { routeOrder } from '../lib/learningRoutes';
+import GameArtwork from '../components/GameArtwork.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 import { computed, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
@@ -91,7 +94,7 @@ const topicCount = computed(() => new Set(games.value.filter((game) => game.mode
 const sortedGames = computed(() =>
   games.value
     .filter((game) => game.mode !== 'single_task')
-    .sort((a, b) => a.title.localeCompare(b.title)),
+    .sort((a, b) => routeOrder(a, b) || a.title.localeCompare(b.title)),
 );
 const emptyGamesText = 'Игры для лобби пока не подключены.';
 

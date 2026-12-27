@@ -31,6 +31,16 @@ def _kill(process: subprocess.Popen[Any]) -> None:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError:
+            # On macOS an exiting group can return EPERM between poll and killpg.
+            # Only ignore the race once we have actually reaped our child.
+            try:
+                process.wait(timeout=0.1)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                return
+            raise
 
 
 def stop(run_id: str) -> None:

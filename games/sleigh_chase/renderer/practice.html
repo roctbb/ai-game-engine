@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Погоня за санями · Тренировка</title>
+  <link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0d243c;
+      color: #f8fcff;
+      font: 16px system-ui;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      min-height: 100dvh;
+    }
+    iframe {
+      width: 100%;
+      height: 100dvh;
+      border: 0;
+    }
+    aside {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+      background: linear-gradient(160deg, #173e5b, #081931);
+    }
+    p,
+    h1 {
+      margin: 0;
+    }
+    p {
+      color: #c6e2fc;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    nav,
+    .row {
+      display: flex;
+      gap: 5px;
+    }
+    button,
+    input {
+      color: inherit;
+      background: #234967;
+      border: 1px solid #ffffff3d;
+      border-radius: 10px;
+      font: 600 14px system-ui;
+      padding: 10px 6px;
+      min-height: 41px;
+      flex: 1;
+      cursor: pointer;
+    }
+    input {
+      width: 4em;
+      text-align: center;
+    }
+    button:hover,
+    button:focus-visible {
+      background: #306185;
+    }
+    button:disabled {
+      background: #193852;
+      color: #85a5bc;
+      border-color: #ffffff19;
+      cursor: default;
+    }
+    button[aria-pressed='true'],
+    button.primary {
+      color: #172944;
+      background: #ffda8b;
+    }
+    #conditions:not(:empty) {
+      border-left: 3px solid #ffdc91;
+      padding-left: 9px;
+      color: #ffdc91;
+    }
+    .wide {
+      grid-column: span 2;
+    }
+    #actions {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    #actions .row {
+      grid-column: 1/-1;
+    }
+    #actions .vertical {
+      grid-column: 2;
+    }
+    #actions .first-column {
+      grid-column: 1;
+    }
+    #actionHint {
+      min-height: 3em;
+    }
+    #supply:not([hidden]) {
+      display: grid;
+      gap: 8px;
+      color: #e4f6ff;
+      font-weight: 650;
+      border-radius: 10px;
+      background: #09243c;
+      padding: 9px 12px;
+    }
+    #supply progress {
+      width: 100%;
+      height: 9px;
+      accent-color: #ffda8b;
+    }
+    #actions button.row {
+      justify-content: center;
+    }
+    #splash {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(ellipse at center, #1d507a, #081633);
+      display: grid;
+      place-items: center;
+      align-content: safe center;
+      overflow: auto;
+      gap: 1.6vh;
+      padding-bottom: 12px;
+      text-align: center;
+    }
+    #splash p {
+      padding: 0 16px;
+      text-wrap: balance;
+    }
+    #exercises {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px;
+    }
+    #splash[hidden] {
+      display: none;
+    }
+    img {
+      width: 100%;
+      max-height: 54vh;
+      object-fit: cover;
+      mask-image: linear-gradient(transparent, black 14%, black 86%, transparent);
+    }
+    h1 {
+      font-size: clamp(28px, 5vw, 70px);
+      letter-spacing: -0.05em;
+    }
+    #splash button {
+      padding: 12px 25px;
+      font-size: 18px;
+    }
+    #splash .exercise,
+    #retry {
+      flex: none;
+      padding: 10px 14px;
+      font-size: 15px;
+      color: #ffdf97;
+      border-color: #ffdf9755;
+      background: #102b46;
+    }
+    #splash .exercise:hover,
+    #retry:hover {
+      background: #2a4d6e;
+    }
+    #new {
+      flex: none;
+      background: transparent;
+    }
+    @media (max-width: 900px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      iframe {
+        height: min(88vw, 56dvh);
+      }
+      aside {
+        gap: 7px;
+        padding: 12px;
+        justify-content: flex-start;
+      }
+      #actions {
+        max-width: 440px;
+        width: 100%;
+        margin: auto;
+      }
+      #actionHint {
+        min-height: 0;
+      }
+    }
+    @media (max-height: 580px) {
+      #splash img {
+        max-height: 34vh;
+      }
+      #splash {
+        gap: 1vh;
+      }
+      #splash h1 {
+        font-size: 24px;
+      }
+    }
+    @media (max-width: 540px) {
+      iframe {
+        height: min(127vw, 60dvh);
+      }
+      #splash button {
+        padding: 10px;
+        font-size: 16px;
+      }
+    }
+  </style>
+  <main>
+    <iframe src="index.html" title="Игровое поле"></iframe>
+    <aside>
+      <strong>Ваша команда · синие</strong>
+      <nav></nav>
+      <p id="conditions"></p>
+      <div id="supply" hidden>
+        <span></span>
+        <progress max="4" aria-label="Лепка снежка"></progress>
+      </div>
+      <p id="actionHint"></p>
+      <div id="actions"></div>
+      <p id="info" role="status"></p>
+      <button id="retry" hidden>Повторить с 34:34</button>
+      <button id="new">Новый матч</button>
+    </aside>
+  </main>
+  <div id="splash">
+    <img src="splash.webp" alt="Эльф догоняет сани" />
+    <h1>Погоня за санями</h1>
+    <p>Доставьте 7 подарков раньше соперника. На каждый есть 15 ходов после подбора. Если за 300 ходов никто не успеет, сравним очки.<br />Выберите героя. Остальные пять играют сами.</p>
+    <nav></nav>
+    <div id="exercises">
+      <button class="exercise" id="opening">Доставить подарок · 7 ходов</button>
+      <button class="exercise" id="escort">Прикрыть эльфа · 2 хода</button>
+      <button class="exercise" id="seven">Седьмой подарок · 2 хода</button>
+    </div>
+  </div>
+  <script>
+    const $ = (q) => document.querySelector(q);
+    const roles = { elf: 'Эльф', gunner: 'Гринч', snowman: 'Снеговик' };
+    const moves = {
+      up: '↑',
+      left: '←',
+      stay: 'Ждать',
+      right: '→',
+      down: '↓',
+    };
+    let role = 'elf',
+      match,
+      busy = false;
+    const deliveryOpening = () => location.hash === '#delivery';
+    const escortOpening = () => location.hash === '#escort';
+    const sevenOpening = () => location.hash === '#seven';
+    const exercise = () => deliveryOpening() ? 'delivery' : escortOpening() ? 'escort' : sevenOpening() ? 'seven' : undefined;
+    const controls = $('#actions');
+    function button(parent, label, fn) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.onclick = fn;
+      parent.append(b);
+      return b;
+    }
+    for (const nav of document.querySelectorAll('nav'))
+      for (const [r, name] of Object.entries(roles)) {
+        const b = button(nav, name, () => {
+          role = r;
+          if ($('#splash').hidden) {
+            configureBoard();
+            panel();
+          } else turn();
+        });
+        b.dataset.role = r;
+      }
+    function panel() {
+      if (!match) return;
+      controls.replaceChildren();
+      document
+        .querySelectorAll('[data-role]')
+        .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === role)));
+      const f = match.frame,
+        p = f.players.find((p) => p.side === 0 && p.role === role);
+      const cmd = (key, label) => button(controls, label, () => turn(key));
+      const info = $('#info');
+      const w = match.weather ?? f.weather;
+      const base = f.height - 2;
+      const supply = $('#supply');
+      supply.hidden = role !== 'gunner';
+      if (!supply.hidden) {
+        supply.querySelector('span').textContent =
+          'Снежки ' + p.ammo + '/2' + (p.packing ? ' · Лепка ' + p.packing + '/4' : '');
+        const progress = supply.querySelector('progress');
+        progress.hidden = !p.packing;
+        progress.value = p.packing;
+      }
+      const weather = {
+        calm: '',
+        snowfall: 'Снегопад · лепка вдвое быстрее',
+        blizzard: 'Метель. Гринч не может стрелять',
+        thaw: 'Оттепель. Стены выдержат один удар',
+        wind: w.gust
+          ? w.wind === 'up'
+            ? 'Порыв ↑ · эльф быстрее бежит к реке. Вниз идти нельзя.'
+            : 'Порыв ↓ · эльф быстрее бежит домой. Вверх идти нельзя.'
+          : 'Ветер ' + (w.wind === 'up' ? '↑' : '↓') + ' · без порыва',
+      };
+      $('#conditions').textContent = weather[w.kind]
+        ? 'Ход ' + (match.tick + 1) + ' · ' + weather[w.kind]
+        : '';
+
+      info.textContent = 'Одно действие за ход. Сменить героя можно в любой момент.';
+      $('#retry').hidden = !exercise();
+      $('#retry').textContent = sevenOpening() ? 'Повторить с 77:88' : 'Повторить с 34:34';
+      $('#actionHint').textContent = {
+        elf: f.ice
+          ? 'Дойдите до золотой клетки в столбце ' + f.ice[0] + ' и шагните ↑ за подарком.'
+          : f.carrier === 0
+            ? 'Доставьте подарок в свободную ячейку базы, пока не растаяла льдинка.'
+            : f.drop
+              ? 'Подарок на снегу. Его можно поднять на своём берегу.'
+              : 'Подарок у соперника. Готовьтесь к следующему.',
+        gunner: p.packing
+          ? 'Гринч закончит лепку сам. Можно выбрать другого героя на это время.'
+          : !p.ammo
+            ? 'Слепите снежок. В обычную погоду это займёт четыре хода.'
+            : p.ammo === 2
+              ? 'Запас полон. Можно бросить дважды подряд, по одному снежку за ход.'
+              : 'Можно бросить сейчас или начать лепить второй снежок.',
+        snowman:
+          (p.pos[1] === base
+            ? 'С базы стройте бесплатно в ряду перед ней.'
+            : 'В поле стройте перед собой за 8 снега.') +
+          ' Толчок ↑ стоит 1 снег, ремонт 5. Встаньте рядом с эльфом с подарком по горизонтали или вертикали, чтобы принять удар.',
+      }[role];
+      if (f.effects.some((e) => e.kind === 'expire')) {
+        info.textContent = 'Подарок растаял без очков. Новый уже на льду.';
+      }
+      const saved = f.effects.find((e) => e.protected);
+      if (saved) {
+        const owner = saved.side === 1 ? 'Ваш' : 'Чужой';
+        if (saved.role === 'snowman') {
+          $('#actionHint').textContent = owner + ' снеговик принял удар за эльфа. Подарок уцелел. Гринч получил 1 очко.';
+        } else {
+          const block = saved.hp_before === 1 || f.weather.kind === 'thaw' ? 'Блок разбит.' : 'Прочность блока 1 из 2.';
+          $('#actionHint').textContent = owner + ' блок №' + saved.wall_id + ' спас эльфа с подарком. ' + block;
+        }
+      }
+      const turnsLeft = f.turn_limit - match.tick;
+      if (match.finished) {
+        const [a, b] = f.teams.map((t) => f.scores[t.id]);
+        const byDelivery = match.delivery_winner != null;
+        const win = byDelivery ? match.delivery_winner === f.teams[0].id : a > b;
+        $('#actionHint').textContent =
+          (!byDelivery && a === b ? 'Ничья' : win ? 'Победа!' : 'Победили соперники') + ' ' + a + ' : ' + b;
+        if (byDelivery) {
+          info.textContent = (win ? 'Ваша команда первой доставила ' : 'Соперники первыми доставили ') +
+            f.gift_target + ' подарков. Матч завершён на ходу ' + match.tick + '.';
+        } else info.textContent = escortOpening() && (f.effects.some((e) => e.kind === 'deliver' && e.side === 0)
+          ? 'Эльф успел сдать подарок до второго попадания. Команда заработала 10 очков.'
+          : f.effects.some((e) => e.impact === 'gift' && e.side === 1)
+            ? 'Вторым броском Гринч разбил подарок. Попробуйте прикрыть эльфа сбоку.'
+            : '') || 'Матч завершён';
+        $('#conditions').textContent = '';
+        return;
+      }
+      if (role === 'elf' && p.pos[1] < f.banks[0][p.pos[0]]) {
+        $('#actionHint').textContent =
+          'Подбор со льда даёт +1. На доставку есть 15 ходов, первый уйдёт на возврат на берег.';
+        cmd('down', '↓ На берег');
+        return;
+      }
+      if (role === 'elf' && f.carrier === 0) {
+        const [x] = p.pos;
+        const used = f.teams[0].delivered;
+        if (deliveryOpening() && turnsLeft === 7) {
+          $('#actionHint').textContent =
+            'До конца 7 ходов. Вы несёте подарок, но ячейка прямо перед вами уже занята.';
+          info.textContent = 'Соперник готов бросить снежок. Как успеть на базу за два хода?';
+        } else if (used.includes(x)) {
+          const free = Array.from({ length: f.width }, (_, i) => i)
+            .filter(
+              (u) =>
+                !used.includes(u) &&
+                !f.teams[0].walls.some((w) => w.x === u && w.y === base - 1) &&
+                !(f.players[2].pos[0] === u && f.players[2].pos[1] === base),
+            )
+            .sort((a, b) => Math.abs(a - x) - Math.abs(b - x));
+          $('#actionHint').textContent =
+            'В столбце ' +
+            x +
+            ' уже есть подарок. ' +
+            (free.length
+              ? 'Сместитесь ' + (free[0] < x ? 'влево' : 'вправо') + ' к столбцу ' + free[0] + '.'
+              : 'Выберите другую ячейку.');
+        }
+      }
+      if (role === 'elf') {
+        if (sevenOpening() && match.tick === 254) {
+          $('#actionHint').textContent = 'У обеих команд по 6 доставок. Вы уступаете 77:88 и несёте подарок. Как выиграть за два хода?';
+          info.textContent = 'Проверьте галочки на своей базе. Седьмая доставка решит матч при любом счёте.';
+        }
+        const delivery = f.effects.find((e) => e.side === 0 && e.kind === 'deliver');
+        if (delivery) {
+          const hit = f.effects.some((e) => e.side === 0 && e.impact === 'hit');
+          info.textContent =
+            'Ячейка ' +
+            delivery.end[0] +
+            ' приняла подарок. +10 за доставку' +
+            (hit ? ' и +1 за попадание Гринча.' : '.');
+        }
+      }
+      if (p.packing) {
+        info.textContent = p.stun
+          ? 'Пушка замёрзла. Осталось ходов — ' + p.stun + '. Лепка продолжается.'
+          : 'Когда шкала заполнится, снежок попадёт в запас.';
+        cmd('stay', 'Следующий ход').className = 'row';
+        return;
+      }
+      if ((p.stun && role !== 'gunner') || p.remaining) {
+        info.textContent = p.remaining
+          ? 'Прыжок в колонку ' + p.jump
+          : 'Заморозка. Осталось ходов — ' + p.stun;
+        cmd('stay', 'Дальше');
+        return;
+      }
+      if (role !== 'gunner')
+        for (const [key, v] of Object.entries(moves)) {
+          const to = match.moves[role][key];
+          const control = cmd(key, v);
+          if (key === 'up' || key === 'down') control.className = 'vertical';
+          if (key === 'left') control.className = 'first-column';
+          if (key !== 'stay') {
+            control.disabled = !to;
+            if (to) control.title = 'Клетка (' + to.join(', ') + ')';
+          }
+        }
+      else {
+        const actions = match.gunner_actions;
+        for (const [j, key] of ['shoot_left', 'shoot', 'shoot_right'].entries()) {
+          const x = p.pos[0] + j - 1;
+          if (x >= 0 && x < f.width) cmd(key, 'Огонь ' + x).disabled = !actions.includes(key);
+          else cmd('stay', '—').disabled = true;
+        }
+        cmd('load', p.ammo === 2 ? 'Запас полон' : 'Слепить снежок').disabled = !actions.includes('load');
+        controls.lastChild.className = 'wide';
+        cmd('stay', 'Ждать');
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.innerHTML =
+          '<input aria-label="Колонка" type="number" min="0" max="' +
+          (f.width - 1) +
+          '" value="' +
+          f.players[3].pos[0] +
+          '">';
+        controls.append(row);
+        button(row, 'Прыгнуть', () => {
+          if (row.firstChild.reportValidity() && row.firstChild.value)
+            turn('jump ' + Number(row.firstChild.value));
+        });
+        if (p.stun)
+          info.textContent =
+            'Пушка замёрзла. Осталось ходов — ' + p.stun + '. ' +
+            (p.ammo === 2 ? 'Можно прыгнуть.' : 'Можно лепить или прыгнуть.');
+        else
+          info.textContent = 'Прыжок занимает два хода. Пока Гринч лепит, он не прыгает и не стреляет.';
+      }
+      if (role === 'snowman') {
+        const t = f.teams[0],
+          [x, y] = p.pos;
+        const elf = f.players[0].pos;
+        function free(u, v) {
+          return (
+            u >= 0 &&
+            u < f.width &&
+            v >= f.banks[0][u] &&
+            v < base &&
+            !t.walls.some((b) => b.x === u && b.y === v) &&
+            !f.trees.some(([i, j]) => i === u && j === v) &&
+            !(elf[0] === u && Math.max(elf[1], f.banks[0][u]) === v) &&
+            !(f.drop?.[0] === u && f.drop[1] === v)
+          );
+        }
+        for (const [i, key] of ['build_left', 'build', 'build_right'].entries()) {
+          const u = x + i - 1;
+          const button = cmd(key, 'Стена ' + u);
+          if (i === 0) button.className = 'first-column';
+          button.disabled = (y !== base && t.snow < 8) || t.walls.length >= 2 || !free(u, y - 1);
+        }
+        const front = t.walls.find((b) => b.x === x && b.y === y - 1);
+        const push = cmd('push', front ? '↑ Толкнуть №' + front.id : '↑ Толкнуть');
+        push.className = 'wide';
+        push.disabled = !front || !t.snow || !free(x, y - 2);
+        if (front && push.disabled)
+          info.textContent = !t.snow
+            ? 'Соберите снег для толчка.'
+            : 'Перед блоком нет свободной клетки на суше.';
+        else if (t.walls.length && !front)
+          info.textContent = 'Для толчка встаньте прямо за блоком со стороны базы.';
+        else if (front) info.textContent = 'За ход вы и блок продвинетесь на одну клетку к реке.';
+        cmd('remove', 'Разобрать').disabled = !front;
+        for (const b of t.walls) {
+          cmd('repair ' + b.id, 'Чинить ' + b.id).disabled = b.hp === 2 || t.snow < 5;
+        }
+        cmd('collect', '+1 снег').disabled = t.snow === 16;
+        if (escortOpening() && turnsLeft === 2) {
+          $('#actionHint').textContent = 'Счёт 34:34. Эльф идёт вниз по столбцу 13. У соперника два снежка. Прикройте эльфа за один шаг.';
+          info.textContent = 'С базы защита не действует. После шага встаньте с эльфом на соседние клетки без диагонали.';
+        } else if (escortOpening() && turnsLeft === 1 && f.drop) {
+          $('#actionHint').textContent = 'Эльф потерял подарок. Снеговик прикрывает только эльфа с подарком.';
+          info.textContent = 'У Гринча остался второй снежок.';
+        }
+      }
+    }
+    function configureBoard() {
+      const [a, b] = match.frame.teams;
+      const lineups = {
+        Метелица: { p1: 'Иней', p2: 'Филин', p3: 'Пломбир' },
+        Лисицы: { p1: 'Искорка', p2: 'Хвост', p3: 'Сугроб' },
+        Искра: { p1: 'Комета', p2: 'Уголёк', p3: 'Хрусталь' },
+      };
+      const playerNames = { [a.id]: lineups[a.id], [b.id]: lineups[b.id] };
+      $('iframe').contentWindow.postMessage(
+        { type: 'agp.renderer.init', payload: { playerNames, practiceRole: role } },
+        location.origin,
+      );
+    }
+    function show() {
+      if (!match) return;
+      configureBoard();
+      $('iframe').contentWindow.postMessage(
+        {
+          type: 'agp.renderer.state',
+          payload: {
+            tick: match.tick,
+            frame: { ...match.frame, nextTurnWeather: match.weather },
+            motion: { duration_ms: 220 + match.frame.replay_hold_ms },
+          },
+        },
+        location.origin,
+      );
+    }
+    window.addEventListener('message', (e) => {
+      if (e.source === $('iframe').contentWindow && e.data.type === 'agp.renderer.ready') show();
+    });
+    async function turn(command) {
+      if (busy || match?.finished) return;
+      busy = true;
+      try {
+        const response = await fetch('/turn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: match?.id,
+            tick: match?.tick,
+            role,
+            command,
+            opening: !match ? exercise() : undefined,
+          }),
+        });
+        if (!response.ok) throw Error();
+        match = await response.json();
+        $('#splash').hidden = true;
+        show();
+        panel();
+      } catch {
+        if (match) $('#info').textContent = 'Не удалось выполнить ход. Начните новый матч.';
+        else $('#splash p').textContent = 'Не удалось начать матч. Попробуйте ещё раз.';
+      } finally {
+        busy = false;
+      }
+    }
+    function chooseOpening() {
+      if (busy) return;
+      match = null;
+      if (exercise()) {
+        role = escortOpening() ? 'snowman' : 'elf';
+        turn();
+      } else {
+        $('#splash').hidden = false;
+      }
+    }
+    $('#new').onclick = () => {
+      if (busy) return;
+      if (exercise()) history.replaceState(null, '', location.pathname);
+      chooseOpening();
+    };
+    $('#opening').onclick = () => {
+      if (!busy) location.hash = 'delivery';
+    };
+    $('#escort').onclick = () => {
+      if (!busy) location.hash = 'escort';
+    };
+    $('#seven').onclick = () => {
+      if (!busy) location.hash = 'seven';
+    };
+    $('#retry').onclick = chooseOpening;
+    addEventListener('hashchange', chooseOpening);
+    onkeydown = (e) => {
+      if (!match || e.target.tagName === 'INPUT' || role === 'gunner') return;
+      const command = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+      if (command && command in match.moves[role]) {
+        e.preventDefault();
+        turn(command);
+      }
+    };
+    if (exercise()) chooseOpening();
+  </script>
+</html>
