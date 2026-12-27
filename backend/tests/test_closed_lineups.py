@@ -255,7 +255,7 @@ def test_five_teams_choose_each_match(distributed, client, teacher_headers, monk
                 {expected} if expected else set()
             )
         screen.read("lineup")
-        assert screen.show["frame_count"] == len(replay.frames) <= 321
+        assert screen.show["frame_count"] == len(replay.frames) <= 331
         assert not screen.match["scores_by_team"]
         screen.act("start", "countdown")
         screen.read("playing", 3_000)

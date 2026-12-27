@@ -78,6 +78,7 @@
       border-radius: 8px;
       font-size: 13px;
       white-space: pre-line;
+      max-width: min(340px, 92vw);
     }
     header,
     #teams,
@@ -134,6 +135,11 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    strong[data-sign]::before {
+      content: attr(data-sign);
+      color: var(--tint);
+      margin-right: 0.32em;
     }
     small {
       display: block;
@@ -370,6 +376,22 @@
         font-size: clamp(11px, min(3.65vw, 2.5cqh), 15px);
       }
     }
+    .inventory[data-bot] > span:last-of-type,
+    .inventory[data-bot] .hit-count:not([hidden]) { display: none; }
+    .inventory[data-bot]::after {
+      content: attr(data-bot);
+      margin-left: auto;
+      flex: none;
+      font-size: .88em;
+      font-weight: 750;
+      line-height: 1.4;
+      color: #362408;
+      background: #ffd05a;
+      padding: 0 .45em;
+      border-radius: .4em;
+    }
+    .inventory.bot-off[data-bot]::after { color: #fff; background: #b62037; }
+    .inventory.bot-off canvas { filter: grayscale(1); }
   </style>
   <canvas id="sky"></canvas>
   <main>
@@ -398,6 +420,7 @@
       board = $('#board'),
       ctx = board.getContext('2d');
     const palette = ['#ed4267', '#3466e4', '#a348d1', '#f48724'],
+      teamSigns = ['●', '◆', '▲', '■'],
       ink = '#173653',
       white = '#f6ffff';
     const roles = { elf: 'Эльф', deer: 'Олень', grinch: 'Гринч' };
@@ -815,7 +838,7 @@
     function hero(p, color, jump) {
       dot(1, 10, 13, '#06264555', 5);
       c.translate(0, -jump);
-      portrait(p.role, color);
+      heroPortrait(p, color);
       // The engine decrements immunity before resolving the next volley.
       if (p.immune > 1 && !p.frozen) {
         c.beginPath();
@@ -1022,6 +1045,7 @@
     // Each frame describes the path since the previous tick, including one-cell hits.
     // One simultaneous volley. Run the step once and keep every shooter on the
     // field until the last close-up, even if the first shot hit that shooter.
+    const frameMs = 457;
     const stepAt = 0.21,
       impactAt = 0.46;
     const freezeAt = new Map();
@@ -1062,6 +1086,38 @@
       }
       for (const d of prev.drifts) if (!hp(f, d)) cues.push({ kind: 'break', pos: d.slice(0, 2) });
       return cues;
+    }
+    // Emit each cue once as the animation crosses its visual marker, even after a slow frame.
+    let soundProgress = 1;
+    function playCues(t) {
+      if (t <= soundProgress) return;
+      const crossed = (at) => soundProgress < at && at <= t;
+      const sound = (cue) => parent.postMessage({ type: 'agp.renderer.sound', payload: { tick: model.tick, cue } }, '*');
+      if (soundProgress === 0 && model.players.some((p) =>
+        p.bot_status?.disabled && (p.bot_status.turn === model.tick || (!p.bot_status.turn && model.tick === 1))
+      )) sound('bot_disabled');
+      if (soundProgress === 0 && prev.bell !== model.bell) {
+        sound('bell');
+        const cue = { snowfall: 'snowfall', tailwind: 'wind', gifts: 'gift', big_bases: 'fair' }[model.event];
+        if (cue) sound(cue);
+      }
+      // Reduced motion skips visual cues but the viewer can still opt into audio.
+      const shots = reduced ? (model.effects || []).filter((e) => e.kind === 'flight') : flights;
+      shots.forEach((shot, i) => {
+        if (crossed((i + stepAt) / shots.length)) sound('throw');
+        if (crossed((i + impactAt) / shots.length)) {
+          if (shot.impact === 'hit') sound('hit');
+          else if (['shield', 'wall'].includes(shot.impact)) sound('block');
+        }
+      });
+      if (crossed(0.45) && (building.size || model.effects?.some((e) => e.kind === 'build'))) sound('build');
+      if (crossed(resolveAt || 0.55)) {
+        const reward = ['light', 'deliver', 'pickup'].find((name) => model.effects?.some((e) => e.kind === name));
+        if (model.finish_reason) sound('finish');
+        else if (reward) sound(reward);
+        else if (prev.bell === model.bell && model.effects?.some((e) => e.kind === 'spawn')) sound('gift');
+      }
+      soundProgress = t;
     }
     function prepareCues(f) {
       flights = [];
@@ -1258,7 +1314,7 @@
           c.shadowColor = color;
           dot(0, 0, 16, white);
           c.shadowBlur = 0;
-          portrait(player.role, color);
+          heroPortrait(player, color);
           if (player.frozen) {
             c.rotate(-tilt * lift * 0.58);
             iceBlock(player.frozen);
@@ -1267,6 +1323,7 @@
         0.96 + 0.55 * lift,
       );
       inventory(player, pos, 12 * lift, false, now);
+      botIcon(player, pos);
     }
     function burst(cue, u) {
       if (cue.kind === 'scatter') return windParcel(cue, u);
@@ -1376,7 +1433,7 @@
         Math.min(1, k * 3) + 0.26 * bounce,
       );
     }
-    function snowWall(hp, t) {
+    function snowWall(hp, t, tint) {
       // The blocks shrink from the top. The three dark pips are remaining digs.
       c.translate(0, 10);
       c.scale(1, t + 0.39 * Math.sin(Math.PI * t));
@@ -1385,6 +1442,7 @@
       const top = 1 - hp * 3.7;
       rect(-13.5, top, 27, 11 - top, 4, '#144a77');
       rect(-12, top + 1, 24, 8 - top, 3, '#65cef5');
+      if (tint) rect(-12, 8, 24, 3, 1.5, tint);
       rect(-11, top + 1, 22, 4, 2, '#c2efff');
       if (hp > 1) rect(-12, 0, 24, 1.4, 0, '#278ab9');
       rect(-0.8, top + 1, 1.6, 2 - top, 0.6, '#278ab9');
@@ -1396,6 +1454,17 @@
       ])
         dot(x, top + 1, r, white, r * 0.56);
       for (let i = 0; i < hp; i++) dot((i - (hp - 1) / 2) * 6.6, 5.3, 2.25, '#0f416a');
+    }
+    function driftFlag(tint) {
+      // Keep the flag above the hero when a teammate is crossing the drift.
+      rect(-13, -13, 2.6, 13, 1.3, ink);
+      rect(-14, -16, 18, 13, 2.5, ink);
+      rect(-12.7, -14.7, 15.4, 10.4, 1.4, tint);
+      c.fillStyle = white;
+      c.font = 'bold 10px sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(teamSigns[palette.indexOf(tint)], -5, -9);
     }
     // Each close-up has a local clock. The board and the turn counter share
     // the original game clock, so a replay never creates extra turns.
@@ -1623,6 +1692,7 @@
       now = Math.max(start, now);
       const f = model,
         t = duration ? Math.min(1, (now - start) / duration) : 1;
+      playCues(t);
       const active = activeShot(t);
       if (pendingScore && t >= (resolveAt || 0.55)) {
         pendingScore = false;
@@ -1661,16 +1731,16 @@
         if (now < cue.at + cue.life * 0.72) inFlight.add(String(cue.pos));
       }
       for (const g of f.gifts) if (!inFlight.has(String(g))) drawGift(g, t);
-      for (const [x, y, h, remaining] of f.drifts)
+      for (const [x, y, h, remaining, owner] of f.drifts)
         local([x, y], () => {
           if (remaining <= 3) {
             dot(0, 10, 15, '#1cbfea', 5);
             dot(0, 10, 14, '#8ef8ff', 4);
           }
-          snowWall(h, building.has(String([x, y])) ? t : 1);
+          snowWall(h, building.has(String([x, y])) ? t : 1, colors[owner]);
         });
       for (const [key, cue] of packing) if (now - cue.at >= cue.travel * 2.2) packing.delete(key);
-      const labels = [],
+      const labels = [], icons = [],
         airborne = [];
       const focus = pointing || hovering || tracked;
       const step = shotMs ? Math.min(1, t * flights.length / stepAt) : t;
@@ -1715,9 +1785,15 @@
           }, scale));
         }
         labels.push(() => inventory(p, pos, jump, tight, now));
+        if (f.players[i].bot_status) icons.push(() => botIcon(f.players[i], pos));
       });
       drawCues(now, t, active);
+      for (const [x, y, , , owner] of f.drifts) {
+        const tint = colors[owner];
+        if (tint) local([x, y], () => driftFlag(tint), building.has(String([x, y])) ? t : 1);
+      }
       labels.forEach((draw) => draw());
+      icons.forEach((draw) => draw());
       airborne.forEach((draw) => draw());
       const starAge = duration ? now - start - (resolveAt || 0.55) * duration : Infinity;
       const showStar = !pendingScore && f.finish_reason === 'star';
@@ -1750,6 +1826,66 @@
       }
       cancelAnimationFrame(animation);
       paint(performance.now());
+    }
+    function botInfo(p) {
+      const s = p.bot_status;
+      if (!s) return '';
+      const when = s.turn ? 'Ход ' + s.turn : 'При запуске';
+      const reason = s.reason === 'timeout'
+        ? 'Превышен лимит времени' + (s.turn ? ' (' + s.count + ' из ' + s.limit + ')' : '')
+        : s.reason === 'compile' ? 'Синтаксическая ошибка' : 'Ошибка Python';
+      return when + ' · ' + reason + (s.disabled ? ' · Бот отключён до конца матча' : ' · Ход пропущен');
+    }
+    function botLabel(button, p) {
+      const s = p.bot_status;
+      button.classList.toggle('bot-off', !!s?.disabled);
+      if (s) button.dataset.bot = s.disabled ? 'Бот отключён' : 'Таймаут ' + s.count + '/' + s.limit;
+      else delete button.dataset.bot;
+      return s ? ' · ' + botInfo(p) : '';
+    }
+    function heroPortrait(p, color) {
+      if (!p.bot_status?.disabled) return portrait(p.role, color);
+      // Reuse the team portrait so only the hero loses colour, not ice or cargo.
+      const sprite = rowByPlayer.get(keyOf(p)).button.firstElementChild;
+      c.save();
+      c.filter = 'grayscale(1)';
+      c.drawImage(sprite, -40 / 2.4, -43 / 2.4, 80 / 2.4, 80 / 2.4);
+      c.restore();
+    }
+    function iconOffset([x, y]) {
+      return [x >= (model.size || model.width) - 1 ? -11 : 11, y < 0.5 ? -3 : -13];
+    }
+    function hoveredCell(x, y) {
+      // The badge can extend into the next tile. Give it the same tooltip as its owner.
+      for (const p of model.players) {
+        if (!p.bot_status) continue;
+        const [dx, dy] = iconOffset(p.pos);
+        if (Math.abs(x - coord(p.pos[0]) - dx) <= 11 && Math.abs(y - coord(p.pos[1]) - dy) <= 10)
+          return p.pos;
+      }
+      return [Math.floor(x / cell), Math.floor(y / cell)];
+    }
+    function botIcon(p, pos) {
+      if (!p.bot_status) return;
+      local(pos, () => {
+        c.translate(...iconOffset(pos));
+        if (!p.bot_status.disabled) {
+          dot(0, 0, 10, '#342638');
+          dot(0, 0, 8.3, '#ffcb30');
+          shape([[0, -5], [0, 0], [4, 2]], '#342638', 2.3);
+          return;
+        }
+        rect(-11, -8, 22, 18, 5, '#47182b');
+        rect(-9.5, -6.5, 19, 15, 4, '#e8203c');
+        shape([[0, -7], [0, -11]], '#47182b', 2.4);
+        dot(0, -11, 2.8, '#47182b');
+        dot(0, -11, 1.7, '#ff4957');
+        for (const x of [-4, 4]) {
+          shape([[x - 2, -3], [x + 2, 1]], '#fff', 1.9);
+          shape([[x + 2, -3], [x - 2, 1]], '#fff', 1.9);
+        }
+        rect(-3, 4, 6, 1.8, 0.9, '#fff');
+      });
     }
     function makeRow(p, tint) {
       const button = document.createElement('button');
@@ -1843,6 +1979,7 @@
             score = document.createElement('b'),
             line = document.createElement('small');
           light.className = 'card-light';
+          title.dataset.sign = teamSigns[palette.indexOf(colors[id])];
           article.append(light, score, title, line);
           const members = f.players.filter((p) => p.team_id === id);
           for (const p of members) article.append(makeRow(p, colors[id]));
@@ -1883,6 +2020,7 @@
         label.textContent = playerName(p);
         row.frozen = null;
         row.identity = label.textContent + (playerNames[p.team_id]?.[p.slot] ? ' · ' + roles[p.role] : '');
+        row.identity += botLabel(row.button, snapshot.players[i]);
         row.summary = team.name + ' · ' + row.identity
           + ' · подарки ' + p.gifts + ' · снежки ' + p.snow;
         if (badge) {
@@ -1985,10 +2123,11 @@
         // Let the camera return to the whole board before firing the rockets.
         // Without a volley, movement still takes just one ordinary turn.
         const volley = f.effects?.some((e) => e.kind === 'flight');
-        duration *= volley ? 0.6 : 180 / (180 + f.replay_hold_ms);
+        duration *= volley ? 0.6 : frameMs / (frameMs + f.replay_hold_ms);
         saluteAt = start + duration * (volley ? 1 : 0.55);
         saluteMs = ms - (saluteAt - start);
       }
+      soundProgress = prev && ms > 0 ? 0 : 1;
       prepareCues(f);
       // Reveal the score and the windows together, after any close-ups.
       pendingScore = Boolean(shotMs || (duration && f.effects?.some((e) => ['deliver', 'steal'].includes(e.kind))));
@@ -2008,8 +2147,10 @@
     function updateTip(e) {
       if (!model) return;
       const box = board.getBoundingClientRect(),
-        x = Math.floor((model.size * (e.clientX - box.x) / box.width - camera.x / cell) / camera.scale),
-        y = Math.floor((model.size * (e.clientY - box.y) / box.height - camera.y / cell) / camera.scale);
+        [x, y] = hoveredCell(
+          (model.size * cell * (e.clientX - box.x) / box.width - camera.x) / camera.scale,
+          (model.size * cell * (e.clientY - box.y) / box.height - camera.y) / camera.scale,
+        );
       const base = Object.entries(model.teams).find(([, team]) => inBase(baseZones(team), x, y));
       const drift = model.drifts.find(([a, b]) => a === x && b === y);
       const p = model?.players.find((p) => String(p.pos) === String([x, y])),
@@ -2025,29 +2166,31 @@
         const [hx, hy] = base[1].home;
         const away = Math.max(Math.abs(hx - x), Math.abs(hy - y));
         if (away === 0) zone = 'Домик · вход закрыт\n';
-        else if (!drift) {
+        else if (!drift || drift[4] === base[0]) {
           const owner = p && p.team_id !== base[0] ? ' · ' + base[1].name : '';
           zone = (away === 1 ? 'Сдача и кража' : 'Только сдача') + owner + '\n';
         }
       }
+      const owner = drift && model.teams[drift[4]];
+      const driftInfo = drift
+        ? 'Сугроб' + (owner ? ' · ' + owner.name + '\nПроход только для своей команды' : '') +
+          '\nОсталось копнуть ' + drift[2] + ' из 3\n' +
+          (drift[3] != null ? 'Ходов до таяния: ' + drift[3] + '\n' : '')
+        : '';
       tip.textContent =
         (p
           ? model.teams[p.team_id].name +
             ' · ' +
             playerName(p) +
             (playerNames[p.team_id]?.[p.slot] ? ' · ' + roles[p.role] : '') +
+            (p.bot_status ? '\n' + botInfo(p) : '') +
             '\nПодарки ' +
             p.gifts +
             ' · Снежки ' +
             p.snow +
             '\n' +
             (p.frozen ? 'Пропуск ходов · ' + p.frozen + '\n' : p.immune > 1 ? 'Защита · ' + (p.immune - 1) + '\n' : '')
-          : drift
-            ? 'Сугроб · осталось копнуть ' +
-              drift[2] +
-              ' из 3\n' +
-              (drift[3] != null ? 'Ходов до таяния: ' + drift[3] + '\n' : '')
-            : base
+          : base && !drift
               ? base[1].name +
                 ' · счёт ' +
                 model.scores[base[0]] +
@@ -2057,6 +2200,7 @@
                 base[1].loose +
                 '\n'
               : '') +
+        driftInfo +
         (base?.[1].stock_cells?.some(([a, b]) => a === x && b === y) ? 'Подарок в запасе\n' : '') +
         zone +
         '(' +
@@ -2276,14 +2420,14 @@
       if (motion?.local_scale && !reduced && frame?.tick === model?.tick + 1) {
         const shots = (frame.effects || []).filter((cue) => cue.kind === 'flight' && cue.impact);
         const duration = shots.reduce((ms, shot) => ms + (shot.impact === 'hit' ? 1200 : 680), 0);
-        const extra = Math.min(2000, duration - 180);
+        const extra = Math.min(2000, duration - frameMs);
         if (extra > (frame.replay_hold_ms || 0)) {
           parent.postMessage({ type: 'agp.renderer.hold', payload: { tick, replay_hold_ms: extra } }, '*');
-          draw({ ...frame, replay_hold_ms: extra }, (180 + extra) * motion.local_scale);
+          draw({ ...frame, replay_hold_ms: extra }, (frameMs + extra) * motion.local_scale);
           return;
         }
       }
-      draw(frame, motion?.duration_ms ?? 180);
+      draw(frame, motion?.duration_ms ?? frameMs);
     }
     addEventListener('message', (e) => {
       const m = e.data || {},

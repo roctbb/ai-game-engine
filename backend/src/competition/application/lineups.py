@@ -45,10 +45,12 @@ class ClosedLineups:
             team = self.workspace.get_team(tid)
             rules.validate(team.lineup.get("characters", {}))
             authors = team.lineup.get("authors", {})
-            if not team.captain_user_id.startswith("bot:") and (
-                set(authors) != set(rules.slots) or len(set(authors.values())) != len(rules.slots)
-            ):
-                raise InvariantViolationError("Каждому участнику нужен собственный герой")
+            if not team.captain_user_id.startswith("bot:"):
+                individual = list(authors.values())
+                if version.team_play.get("captain_fills_vacancies"):
+                    individual = [uid for uid in individual if uid != team.captain_user_id]
+                if set(authors) != set(rules.slots) or len(set(individual)) != len(individual):
+                    raise InvariantViolationError("У каждого героя должен быть автор")
             library = self.workspace.capture(team, version, include_reserves=True)
             entrant = competition.entrants[tid]
             entrant.program_snapshot_id = library.snapshot_id
@@ -106,18 +108,25 @@ class ClosedLineups:
             "team_id": library.team_id,
             "slot": slot,
             "programs": library.revisions[slot].copy(),
+            "programs_by_slot": {
+                key: library.revisions[key].copy()
+                for key, uid in library.authors.items() if uid == subject
+            },
             "choices": (selection.choices[library.team_id] if selection else library.defaults).copy(),
             "confirmed": list(selection.confirmed[library.team_id]) if selection else [],
         }
 
     def choose(
         self, competition: Competition, team_id: str | None, subject: str,
-        character: str, *, confirm: bool,
+        character: str, *, confirm: bool, slot: str | None = None,
     ) -> bool:
         participant = self.participant(competition, team_id, subject)
         if not participant:
             raise ForbiddenError("Выбирать героя могут только участники этого матча")
-        library, slot = participant
+        library, default_slot = participant
+        slot = slot or default_slot
+        if library.authors.get(slot) != subject:
+            raise ForbiddenError("Можно выбирать только свои программы")
         if character not in library.revisions[slot]:
             raise InvariantViolationError("Эта программа не была опубликована до начала турнира")
         selection = competition.shown_match.selection

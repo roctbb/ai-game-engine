@@ -33,7 +33,7 @@
                   ? roleName(player.character)
                   : team.training_only
                     ? 'Персонаж ' + (index + 1)
-                    : player.name
+                    : player.covered ? 'Место ' + player.seatNumber + ' · ' + player.name : player.name
               }}</strong>
               <span v-if="!team.bot"> · {{ roleName(player.character) }}</span>
               <small v-if="!team.training_only && player.uid === team.captain" class="captain">Капитан</small>
@@ -74,9 +74,9 @@
             </div>
           </div>
         </section>
-        <p v-if="players.length < data.size" class="mt-3 mb-0 small text-muted">
-          Свободных мест · {{ data.size - players.length }}. Капитан может пригласить участников из списка
-          «Без команды».
+        <p v-if="!team.training_only && vacancies > 0" class="mt-3 mb-0 small text-muted">
+          Свободных мест · {{ vacancies }}. Капитан может пригласить участников из списка
+          «Без команды». <template v-if="data.captain_fills_vacancies">Пока место свободно, программу для него пишет капитан.</template>
         </p>
         <footer v-if="canManage || (own === team && !data.locked)" class="player">
           <form v-if="canManage && !team.bot && renaming" class="actions mb-2" @submit.prevent="rename">
@@ -205,6 +205,7 @@ const route = useRoute(),
   slot = ref('');
 const renaming = ref(false);
 const viewer = ref<InstanceType<typeof TeamCodePreview>>();
+const vacancies = computed(() => props.data.size - props.players.filter(p => !p.covered).length);
 const preview = computed(() => props.players.find((p) => p.slot === slot.value && p.character));
 const canManage = computed(
   () => !props.data.locked && (props.data.staff || (props.own === props.team && props.captain)),
@@ -244,7 +245,10 @@ function memberAction(action: string, player: Player) {
   const question =
     action === 'remove'
       ? 'Исключить участника «' + player.name + '» из команды?'
-      : 'Передать капитанство участнику «' + player.name + '»?';
+      : 'Передать капитанство участнику «' + player.name + '»?' +
+        (props.players.some(p => p.covered && p.character)
+          ? ' Новому капитану нужно будет заново выбрать героев и опубликовать код за свободные места. Черновики останутся у прежнего капитана.'
+          : '');
   if (window.confirm(question)) act(action, { target: player.uid });
 }
 function refreshDemo() {

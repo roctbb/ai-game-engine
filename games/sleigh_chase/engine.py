@@ -1,13 +1,19 @@
 import ast
 import builtins
-import gc
 import json
 import os
 import random
-import signal
-import threading
-import time
 from types import FunctionType
+
+
+try:
+    from arena_bot_runtime import TeamBot
+except ModuleNotFoundError:
+    # Standalone simulations run from the source checkout, outside the worker archive.
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/worker/src/worker_service"))
+    from arena_bot_runtime import TeamBot
 
 
 def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
@@ -16,27 +22,9 @@ def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     return __import__(name, globals, locals, fromlist, level)
 
 
-class BudgetExceeded(BaseException):
-    pass
-
-
-def interrupt(*args):
-    raise BudgetExceeded("Превышено время на ход")
-
-
-class Bot:
+class Bot(TeamBot):
     def __init__(self, source, player, events):
-        self.events = events
-        self.player = player
-        self.remaining = 0.28
-        self.tick = self.logs = 0
-        self.record_turn = False
-        self.disabled = False
-        self.failure = None
-        self.timed = (
-            hasattr(signal, "setitimer")
-            and threading.current_thread() is threading.main_thread()
-        )
+        super().__init__(player, events)
         keys = (
             "abs all any bool dict enumerate float int len list max min range set str sum tuple zip sorted "
             "reversed round isinstance next iter map filter pow ord chr divmod frozenset slice "
@@ -58,65 +46,11 @@ class Bot:
                 if args.co_argcount >= 4:
                     self.legacy, self.old_ammo = legacy_reads(tree, args.co_varnames[3])
 
-        self.call(load)
+        self.call(load, loading=True)
         self.move = env.get("make_move")
 
-    def log(self, *args, sep=" ", **kwargs):
-        if self.logs < 60:
-            self.event("bot_print", sep.join(map(str, args)))
-            self.logs += 1
-
-    def event(self, kind, message):
-        self.events.append(
-            dict(
-                type=kind,
-                tick=self.tick,
-                team_id=self.player["team_id"],
-                slot_key=self.player["slot"],
-                message=message[:480],
-            )
-        )
-
-    def call(self, fn):
-        if self.disabled:
-            return "stay"
-        # A collection scans the whole host process and can consume an entire
-        # turn by itself. Defer it until the timed call returns to the engine.
-        defer_gc = self.timed and gc.isenabled()
-        start = time.process_time()
-        if self.timed:
-            old = signal.signal(signal.SIGPROF, interrupt)
-            signal.setitimer(signal.ITIMER_PROF, max(0.001, min(0.04, self.remaining)))
-        try:
-            if defer_gc:
-                gc.disable()
-            return fn()
-        except (Exception, BudgetExceeded) as error:
-            self.disabled = True
-            syntax = isinstance(error, SyntaxError) and error.filename == "<bot>"
-            line = error.lineno if syntax else None
-            tb = error.__traceback__
-            while tb:
-                if tb.tb_frame.f_code.co_filename == "<bot>":
-                    line = tb.tb_lineno
-                tb = tb.tb_next
-            message = f"{type(error).__name__}: {error.msg if syntax else error}"[:420]
-            self.failure = dict(kind="compile" if syntax else "runtime", line=line, message=message)
-            self.event("bot_error", (f"Строка {line} · " if line else "") + message)
-            return "stay"
-        finally:
-            if self.timed:
-                signal.setitimer(signal.ITIMER_PROF, 0)
-                signal.signal(signal.SIGPROF, old)
-            self.remaining -= time.process_time() - start
-            if defer_gc:
-                gc.enable()
-            if self.remaining <= 0 and not self.disabled:
-                self.event("bot_timeout", "Исчерпан бюджет процессора персонажа")
-                self.disabled = True
-
     def choose(self, tick, *args):
-        self.tick = tick
+        self.tick = self.turn = tick
         # Observe only the caller's own input, before user code can mutate the board.
         if self.record_turn and not self.disabled:
             x, y, field = args[:3]
@@ -151,6 +85,7 @@ class Bot:
 
 
 WIDTH, HEIGHT, LIMIT = 21, 17, 300
+FRAME_MS = 457
 GIFT_TARGET = 7
 GIFT_TURN_LIMIT = 15
 MID_X, MID_Y = WIDTH // 2, HEIGHT // 2
@@ -250,19 +185,19 @@ def ready_to_fire(player, weather):
 
 
 def replay_hold_ms(effects):
-    """Include the close-ups in the shared Arena clock (220 ms per normal step)."""
+    """Include the close-ups in the shared Arena clock."""
     volley = sum(
         1500 if "protected" in e else 1200 if e["impact"] == "hit" else 680
         for e in effects
         if e["kind"] == "shot"
     )
     if any(e["kind"] == "deliver" for e in effects):
-        return min(2000, max(220, volley) + 1150 - 220)
+        return min(2000, max(FRAME_MS, volley) + 1150 - FRAME_MS)
     if any(e["kind"] == "expire" for e in effects):
-        return min(2000, max(1100, volley) - 220)
+        return min(2000, max(1100, volley) - FRAME_MS)
     if any(e["kind"] == "pickup" for e in effects):
-        return min(2000, max(680, volley) - 220)
-    return min(2000, volley - 220) if volley else (210 if effects else 0)
+        return min(2000, max(680, volley) - FRAME_MS)
+    return min(2000, volley - FRAME_MS) if volley else (210 if effects else 0)
 
 
 def point(pos, side):
@@ -400,7 +335,7 @@ class Match:
                 zip(("p1", "p2", "p3"), ROLES)
             )
             if sorted(roles.values()) != sorted(ROLES):
-                raise ValueError("В тройке нужны эльф, Гринч и снеговик")
+                raise ValueError("В команде нужны один эльф, один Гринч и один снеговик")
             for role in ROLES:
                 slot = next(s for s in roles if roles[s] == role)
                 p = dict(
@@ -517,7 +452,7 @@ class Match:
                 )
                 for t in self.teams
             ],
-            players=[p.copy() for p in self.players],
+            players=[bot.replay_player(p.copy(), self.tick) for bot, p in zip(self.bots, self.players)],
             carrier=self.carrier,
             ice=self.ice if self.carrier is None and not self.drop else None,
             drop=self.drop,

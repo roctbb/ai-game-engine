@@ -4,19 +4,30 @@ import builtins
 import json
 import os
 import random
-import signal
-import threading
-import time
+from bisect import bisect_right
+from itertools import accumulate
+
+try:
+    from arena_bot_runtime import TeamBot
+except ModuleNotFoundError:
+    # Standalone simulations run from the source checkout, outside the worker archive.
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/worker/src/worker_service"))
+    from arena_bot_runtime import TeamBot
+
 
 N = 33
 PERIOD_TURNS = 20
+FIRST_FAIR_TURNS = 30
 FINAL_FAIR_TURNS = 100
 GIFTS_PER_LIGHT = 4
 WINNING_LIGHTS = 4
+FRAME_MS = 457
 FIREWORK_HOLD_MS = 900
 STAR_HOLD_MS = 1800
 MAX_HOLD_MS = 2000
-DRIFT_LIFETIME = 30
+DRIFT_LIFETIME = 45
 FREEZE_TURNS = 3
 SHIELD_TURNS = 2
 CENTER = (N // 2, N // 2)
@@ -32,21 +43,23 @@ PLAYER_SYMBOLS = {"deer": "D", "elf": "E", "grinch": "G"}
 CARDINAL = dict(up=(0, -1), right=(1, 0), down=(0, 1), left=(-1, 0))
 DIRECTIONS = dict(CARDINAL, up_right=(1, -1), up_left=(-1, -1), down_left=(-1, 1), down_right=(1, 1))
 ROLES = {"deer": (2, 0, 0), "elf": (3, 3, 5), "grinch": (0, 10, 8)}
-BELLS = (
-    "quiet",
-    "snowfall",
-    "tailwind",
-    "gifts",
-    "blizzard",
-    "snowfall",
-    "big_bases",
-    "tailwind",
-    "blizzard",
-    "gifts",
-    "blizzard",
-    "big_bases",
+SCHEDULE = (
+    ("quiet", PERIOD_TURNS),
+    ("snowfall", PERIOD_TURNS),
+    ("tailwind", PERIOD_TURNS),
+    ("gifts", PERIOD_TURNS),
+    ("blizzard", PERIOD_TURNS),
+    ("snowfall", PERIOD_TURNS),
+    ("big_bases", FIRST_FAIR_TURNS),
+    ("tailwind", PERIOD_TURNS),
+    ("blizzard", PERIOD_TURNS),
+    ("gifts", PERIOD_TURNS),
+    ("blizzard", PERIOD_TURNS),
+    ("big_bases", FINAL_FAIR_TURNS),
 )
-LIMIT = PERIOD_TURNS * (len(BELLS) - 1) + FINAL_FAIR_TURNS
+BELLS = tuple(event for event, _ in SCHEDULE)
+PERIOD_ENDS = tuple(accumulate(duration for _, duration in SCHEDULE))
+LIMIT = PERIOD_ENDS[-1]
 ALL = [(x, y) for y in range(N) for x in range(N)]
 
 
@@ -135,24 +148,9 @@ def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     return __import__(name, globals, locals, fromlist, level)
 
 
-class BudgetExceeded(BaseException):
-    pass
-
-
-def interrupt(*args):
-    raise BudgetExceeded("Превышено время на ход")
-
-
-class Bot:
+class Bot(TeamBot):
     def __init__(self, source, player, events):
-        self.events = events
-        self.player = player
-        self.remaining = 0.28
-        self.tick = self.logs = 0
-        self.record_turn = False
-        self.disabled = False
-        self.failure = None
-        self.timed = hasattr(signal, "setitimer") and threading.current_thread() is threading.main_thread()
+        super().__init__(player, events)
         keys = (
             "abs all any bool dict enumerate float int len list max min range set str sum tuple zip sorted "
             "reversed round isinstance next iter map filter pow ord chr divmod frozenset slice "
@@ -161,58 +159,12 @@ class Bot:
         functions = {key: getattr(builtins, key) for key in keys}
         functions.update(print=self.log, __import__=safe_import)
         env = {"__builtins__": functions}
-        self.call(lambda: exec(compile(source, "<bot>", "exec"), env))
+        self.call(lambda: exec(compile(source, "<bot>", "exec"), env), loading=True)
         self.move = env.get("make_move")
 
-    def log(self, *args, sep=" ", **kwargs):
-        if self.logs < 60:
-            self.event("bot_print", sep.join(map(str, args)))
-            self.logs += 1
-
-    def event(self, kind, message):
-        self.events.append(
-            dict(
-                type=kind,
-                tick=self.tick,
-                team_id=self.player["team_id"],
-                slot_key=self.player["slot"],
-                message=message[:480],
-            )
-        )
-
-    def call(self, fn):
-        if self.disabled:
-            return "stay"
-        start = time.process_time()
-        if self.timed:
-            old = signal.signal(signal.SIGPROF, interrupt)
-            signal.setitimer(signal.ITIMER_PROF, max(0.001, min(0.04, self.remaining)))
-        try:
-            return fn()
-        except (Exception, BudgetExceeded) as error:
-            self.disabled = True
-            syntax = isinstance(error, SyntaxError) and error.filename == "<bot>"
-            line = error.lineno if syntax else None
-            tb = error.__traceback__
-            while tb:
-                if tb.tb_frame.f_code.co_filename == "<bot>":
-                    line = tb.tb_lineno
-                tb = tb.tb_next
-            message = f"{type(error).__name__}: {error.msg if syntax else error}"[:420]
-            self.failure = dict(kind="compile" if syntax else "runtime", line=line, message=message)
-            self.event("bot_error", (f"Строка {line} · " if line else "") + message)
-            return "stay"
-        finally:
-            if self.timed:
-                signal.setitimer(signal.ITIMER_PROF, 0)
-                signal.signal(signal.SIGPROF, old)
-            self.remaining -= time.process_time() - start
-            if self.remaining <= 0 and not self.disabled:
-                self.event("bot_timeout", "Исчерпан бюджет процессора персонажа")
-                self.disabled = True
-
     def choose(self, tick, *args):
-        self.tick = tick
+        # Diagnostics refer to the input tick. The result appears in the next frame.
+        self.tick, self.turn = tick, tick + 1
         # Observe only the caller's own input, before user code can mutate the board.
         if self.record_turn and not self.disabled:
             x, y, field = args[:3]
@@ -222,7 +174,7 @@ class Bot:
                                      ("left", x - 1, y), ("right", x + 1, y))
                 if 0 <= nx < len(field) and 0 <= ny < len(field[nx])
             }
-            trace = dict(type="debug_snapshot", tick=tick + 1, team_id=self.player["team_id"],
+            trace = dict(type="debug_snapshot", tick=self.turn, team_id=self.player["team_id"],
                          slot_key=self.player["slot"], x=x, y=y, neighbors=nearby)
             self.events.append(trace)
         else:
@@ -256,6 +208,7 @@ class Match:
         self.hit_counts = {}
         self.initiative = next((p["team_id"] for p in participants if p.get("initiative")), None)
         self.thaw_at = {}
+        self.drift_owners = {}
         self.teams, self.drifts = {}, {}
         self.stock_slots = {}
         self.base_rects = {shape: {} for shape in BASE_SHAPES}
@@ -327,7 +280,7 @@ class Match:
     def period(self):
         # The result frame still shows the board on which the last move was scored.
         played = self.tick - 1 if self.finish_reason else self.tick
-        return min(played // PERIOD_TURNS, len(BELLS) - 1)
+        return bisect_right(PERIOD_ENDS, played, hi=len(BELLS) - 1)
 
     @property
     def base_shape(self):
@@ -390,6 +343,14 @@ class Match:
     def clear(self, point):
         return inside(point) and point not in self.walls and point not in self.drifts
 
+    def walkable(self, point, team_id):
+        return self.clear(point) or (point in self.drifts and self.drift_owners.get(point) == team_id)
+
+    def place_drift(self, point, team_id, layers=3, turns=DRIFT_LIFETIME):
+        self.drifts[point] = layers
+        self.drift_owners[point] = team_id
+        self.thaw_at[point] = self.tick + turns
+
     def map_view(self, team_id):
         """Build one column per x and preserve the tile under each hero in its record."""
         field = [["."] * N for _ in range(N)]
@@ -407,7 +368,7 @@ class Match:
         for x, y in self.gifts:
             field[x][y] = "*"
         for (x, y), hp in self.drifts.items():
-            field[x][y] = str(hp)
+            field[x][y] = "." if self.drift_owners.get((x, y)) == team_id else str(hp)
 
         players = {}
         event = BELLS[self.period]
@@ -421,8 +382,6 @@ class Match:
 
     def turn_info(self):
         bell = self.period
-        # The final fair is one uninterrupted event, including its countdown.
-        end = LIMIT if bell == len(BELLS) - 1 else (bell + 1) * PERIOD_TURNS
         return dict(
             size=N,
             tick=self.tick,
@@ -430,7 +389,7 @@ class Match:
             bell=bell + 1,
             event=BELLS[bell],
             next_event=BELLS[bell + 1] if not self.finish_reason and bell + 1 < len(BELLS) else None,
-            event_left=0 if self.finish_reason else end - self.tick,
+            event_left=0 if self.finish_reason else PERIOD_ENDS[bell] - self.tick,
             teams={key: t.copy() for key, t in self.teams.items()},
         )
 
@@ -442,7 +401,8 @@ class Match:
             team["stock_cells"] = stock[key]
             if key == self.initiative:
                 team["initiative"] = True
-        players = [player_view(p, info["event"]) for p in self.players]
+        players = [bot.replay_player(player_view(p, info["event"]), self.tick)
+                   for bot, p in zip(self.bots, self.players)]
         for p in players:
             if p["max_snow"]:
                 p["hits"] = self.hit_counts.get((p["team_id"], p["slot"]), 0)
@@ -453,7 +413,7 @@ class Match:
             finish_reason=self.finish_reason,
             walls=sorted(self.walls),
             gifts=sorted(self.gifts),
-            drifts=[(*p, hp, self.thaw_at[p] - self.tick) for p, hp in self.drifts.items()],
+            drifts=[(*p, hp, self.thaw_at[p] - self.tick, self.drift_owners.get(p)) for p, hp in self.drifts.items()],
             players=players,
         )
 
@@ -461,7 +421,7 @@ class Match:
         result = []
         views = {}
         for bot, player in zip(self.bots, self.players):
-            if player["frozen"]:
+            if player["frozen"] or bot.disabled:
                 result.append("stay")
                 continue
             team_id = player["team_id"]
@@ -530,8 +490,7 @@ class Match:
                 if not self.clear(target) or self.at(target):
                     continue
                 if target not in self.gifts and target not in self.bases and distance(target, CENTER) > 3:
-                    self.drifts[target] = 3
-                    self.thaw_at[target] = self.tick + DRIFT_LIFETIME
+                    self.place_drift(target, p["team_id"])
                     self.effects.append(dict(kind="build", pos=target))
                     p["snow"] -= 3
             if verb == "dig" and p["role"] == "elf" and target in self.drifts:
@@ -553,13 +512,14 @@ class Match:
                 self.remove_drift(point, "melt")
         if self.tick % 5 == 0 and not self.finish_reason:
             upcoming = BELLS[self.period]
-            if self.tick % PERIOD_TURNS == 0 and upcoming == "blizzard":
+            if upcoming == "blizzard" and event != upcoming:
                 self.scatter()
             batch = (len(self.teams) + 1) // 2
             self.spawn(batch * 2 if upcoming == "gifts" else batch)
 
     def remove_drift(self, point, kind):
         del self.drifts[point]
+        self.drift_owners.pop(point, None)
         self.thaw_at.pop(point, None)
         self.effects.append(dict(kind=kind, pos=point))
 
@@ -584,13 +544,15 @@ class Match:
                 continue
             dx, dy = DIRECTIONS[name]
             target = offset(old[i], (dx, dy))
+            team_id = self.players[i]["team_id"]
             if dx and dy:
                 if self.players[i]["role"] != "deer" or not all(
-                    self.clear(q) and q not in old for q in (offset(old[i], (dx, 0)), offset(old[i], (0, dy)))
+                    self.walkable(q, team_id) and q not in old
+                    for q in (offset(old[i], (dx, 0)), offset(old[i], (0, dy)))
                 ):
                     continue
             mid = offset(old[i], target)
-            if self.clear(target) and target not in claimed and mid not in midpoints:
+            if self.walkable(target, team_id) and target not in claimed and mid not in midpoints:
                 new[i] = target
                 claimed.add(target)
                 midpoints.add(mid)
@@ -617,14 +579,15 @@ class Match:
                 break
             point = offset(point, delta)
             trace["pos"] = point
-            if not self.clear(point):
-                trace["impact"] = "wall"
-                break
+            # A hero on a friendly drift is exposed. The drift still stops shots from either side.
             target = self.at(point)
             if target and target["team_id"] != shooter["team_id"]:
                 trace["impact"] = "shield" if target["immune"] else "hit"
                 trace["target"] = dict(team_id=target["team_id"], slot=target["slot"])
                 return None if target["immune"] else target
+            if not self.clear(point):
+                trace["impact"] = "wall"
+                break
         return None
 
     def hit(self, p):
@@ -710,10 +673,10 @@ def volley_hold_ms(shots):
     """Reserve time for the whole volley on the shared playback clock."""
     if not shots:
         return 0
-    # The host already includes one ordinary 180 ms turn. The pause includes
+    # The host already includes one ordinary turn. The pause includes
     # time to read the result, even if the snowball travels just one cell.
     duration = sum(1200 if cue["impact"] == "hit" else 680 for cue in shots)
-    return min(MAX_HOLD_MS, duration - 180)
+    return min(MAX_HOLD_MS, duration - FRAME_MS)
 
 
 def replay_hold_ms(effects, finish_reason):

@@ -260,7 +260,7 @@
         .filter((e) => e.kind === 'shot')
         .reduce((n, e) => n + (e.protected ? 1500 : e.impact === 'hit' ? 1200 : 680), 0);
       const ms =
-        (delivery ? Math.min(2220, Math.max(220, volley) + 1150) : 220 + row.frame.replay_hold_ms) /
+        (delivery ? Math.min(2457, Math.max(457, volley) + 1150) : 457 + row.frame.replay_hold_ms) /
         Number($('#speed').value);
       send('state', { ...row, motion: { duration_ms: animate ? ms : 0 } });
       if (tick === match.frames.length - 1) playing = false;

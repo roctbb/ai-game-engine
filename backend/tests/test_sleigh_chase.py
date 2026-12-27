@@ -527,7 +527,7 @@ def test_carrier_protection_in_all_eight_cells_on_both_banks(game, side, dx, dy)
         assert "protected" not in shot
     else:
         assert shot["protected"] == elf["pos"]
-        assert game.snapshot()["replay_hold_ms"] == 1280
+        assert game.snapshot()["replay_hold_ms"] == 1500 - chase.FRAME_MS
 
 
 @pytest.mark.parametrize("weather", ["calm", "thaw"])
@@ -621,7 +621,7 @@ def test_last_point_of_cover_then_unprotected_second_shot(game):
     saved = game.snapshot()
     assert not saved["teams"][0]["walls"] and saved["carrier"] == 0
     assert saved["effects"][1]["protected"] == (10, 12)
-    assert saved["replay_hold_ms"] == 1960
+    assert saved["replay_hold_ms"] == 2180 - chase.FRAME_MS
     step(game, fire="shoot")
     assert game.drop == (10, 12) and game.players[0]["stun"] == 2
     assert game.teams[1]["hits"] == 1 and game.players[4]["ammo"] == 0
@@ -674,7 +674,7 @@ def test_snowman_intercepts_after_both_walk_and_only_once(game, side, offset):
     assert shot["end"] == chase.point((10 + dx, 12 + dy), side)
     assert shot["protected"] == elf["pos"] == chase.point((10, 12), side)
     assert shot["x"] == 10 and "wall_id" not in shot
-    assert game.snapshot()["snowman_cover"] and game.snapshot()["replay_hold_ms"] == 1280
+    assert game.snapshot()["snowman_cover"] and game.snapshot()["replay_hold_ms"] == 1500 - chase.FRAME_MS
     assert team["snow"] == 16 and game.drop is None and game.carrier == side
     assert enemy["hits"] == shot["points"] == 1 and not elf["stun"]
     assert builder["pos"] == chase.point((7, 15), side) and builder["stun"] == 2
@@ -861,9 +861,10 @@ def test_timed_calls_restore_collection_even_after_an_interrupted_move(game, ena
         (gc.enable if enabled else gc.disable)()
         assert bot.call(gc.isenabled) is False
         assert gc.isenabled() is enabled
-        assert bot.call(chase.interrupt) == "stay"
+        from arena_bot_runtime import interrupt
+        assert bot.call(interrupt) == "stay"
         assert gc.isenabled() is enabled
-        assert bot.disabled and "BudgetExceeded" in game.events[-1]["message"]
+        assert not bot.disabled and game.events[-1]["type"] == "bot_timeout"
     finally:
         (gc.enable if original else gc.disable)()
 
@@ -1171,16 +1172,16 @@ def test_replay_time_and_slots_for_simultaneous_hits(game):
     assert not game.snapshot()["replay_hold_ms"]
     step(game, g="shoot", fire="shoot")
     frame = game.snapshot()
-    assert frame["replay_hold_ms"] == 2000
+    assert frame["replay_hold_ms"] == 2400 - chase.FRAME_MS
     assert [(s["slot"], s["target_slot"], s["impact"]) for s in frame["effects"]] == [
         ("p2", "p2", "hit")
     ] * 2
-    assert chase.replay_hold_ms(frame["effects"][:1]) == 980
-    assert chase.replay_hold_ms([dict(kind="shot", impact="miss")]) == 460
-    assert chase.replay_hold_ms([dict(kind="pickup", points=1)]) == 460
+    assert chase.replay_hold_ms(frame["effects"][:1]) == 1200 - chase.FRAME_MS
+    assert chase.replay_hold_ms([dict(kind="shot", impact="miss")]) == 680 - chase.FRAME_MS
+    assert chase.replay_hold_ms([dict(kind="pickup", points=1)]) == 680 - chase.FRAME_MS
     delivery = dict(kind="deliver")
     assert chase.replay_hold_ms([delivery]) == 1150
-    assert chase.replay_hold_ms([delivery, dict(kind="shot", impact="miss")]) == 1610
+    assert chase.replay_hold_ms([delivery, dict(kind="shot", impact="miss")]) == 1830 - chase.FRAME_MS
     assert chase.replay_hold_ms([delivery, *frame["effects"]]) == 2000
 
 

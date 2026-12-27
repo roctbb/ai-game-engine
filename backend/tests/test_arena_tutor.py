@@ -396,9 +396,14 @@ def test_all_packaged_games_use_public_docs_without_guide_solutions():
                 assert excluded.lower() not in body.lower(), (manifest.id, excluded)
     forest = guide_for("enchanted_forest_v1").chapters
     assert "20 секунд" in forest["Турнир"]
-    assert any(span in forest["События на карте"] for span in ("120–139", "от 120 до 139"))
+    assert any(span in forest["События на карте"] for span in ("120–149", "от 120 до 149"))
     assert "Погода" not in forest
-    assert "15 ходов" in guide_for("sleigh_chase_v1").chapters["Как играть"]
+    sleigh = guide_for("sleigh_chase_v1").chapters
+    assert "15 ходов" in sleigh["Введение"]
+    assert "11 очков" in sleigh["Первый матч"]
+    for chapters in (forest, sleigh):
+        assert "создайте команду" not in chapters["Первый матч"]
+        assert "Что попробовать первым" not in chapters["Первый матч"]
     assert "скользит" in guide_for("ice_slide_v1").chapters["Общий формат карты"]
 
 

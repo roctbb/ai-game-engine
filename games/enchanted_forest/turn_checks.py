@@ -32,8 +32,7 @@ def setup(game, player, case):
         return "Чужая база", "В запасе соперника один подарок. Ближайшая клетка чужой базы в (29, 31)."
     if role == "elf" and case == 1:
         player["pos"] = (8, 4)
-        game.drifts[8, 5] = 1
-        game.thaw_at[8, 5] = 10
+        game.place_drift((8, 5), "B", layers=1, turns=10)
         return "Последний слой", "Сугроб в воротах (8, 5) растает только через 10 ходов. Остался один слой."
     if (role, case) in {("elf", 2), ("grinch", 0)}:
         game.tick = PERIOD_TURNS
@@ -116,7 +115,7 @@ def outcome(game, player, command, start, actions):
         if kind == "collect":
             return end, f"Запас снежков пополнен. Теперь в запасе {player['snow']}.", True
         if kind == "build":
-            return effect["pos"], "Появился сугроб из трёх слоёв. Потрачено три снежка.", True
+            return effect["pos"], "Гринч построил сугроб. На вашей карте здесь точка, на карте соперника — цифра 3.", True
         if kind == "break":
             return effect["pos"], "Эльф снял последний слой. Проход открыт.", True
         if kind == "dig":
@@ -140,7 +139,7 @@ def outcome(game, player, command, start, actions):
         return end, "Герой сделал шаг.", True
     if command in DIRECTIONS:
         target = offset(start, DIRECTIONS[command])
-        if command not in CARDINAL and game.clear(target):
+        if command not in CARDINAL and game.walkable(target, player["team_id"]):
             return target, "Для диагонали нужны свободные клетки с обеих сторон угла.", False
         return start, "Путь закрыт. Герой остался на месте.", False
     if command.startswith("shoot_"):

@@ -11,7 +11,7 @@
           </option>
           <option value="tree">Дерево</option>
           <option value="gift">Подарок</option>
-          <option value="block">{{ forest ? 'Сугроб' : 'Блок' }}</option>
+          <option value="block">{{ forest ? 'Сугроб соперника' : 'Блок' }}</option>
           <option value="erase">Ластик</option>
         </select>
       </label>

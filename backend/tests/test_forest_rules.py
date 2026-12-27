@@ -79,10 +79,14 @@ def test_an_inner_barricade_blocks_a_courier_until_the_elf_clears_it(game):
     elf["pos"] = (x - 1, 10)
     step(game, "stay", "stay", "build_up")
     assert game.drifts[gate] == 3 and not builder["snow"]
+    assert game.map_view("A")[0][x][11] == "."
+    assert game.map_view("B")[0][x][11] == "3"
     step(game, "stay", "stay", "stay", "down")
     assert deer["pos"] == (x, 10)
     step(game, "stay", "stay", "stay", "right", "right")
-    for _ in range(3):
+    for hp in (3, 2, 1):
+        assert game.map_view("A")[0][x][11] == "."
+        assert game.map_view("B")[0][x][11] == str(hp)
         step(game, "stay", "stay", "stay", "stay", "dig_down")
     assert not game.drifts and game.clear(gate)
     step(game, "stay", "stay", "stay", "left", "down")
@@ -172,33 +176,86 @@ def test_only_adjacent_elves_can_dig_and_neither_shot_damages_a_drift(game):
     assert not game.drifts and not game.thaw_at and elf["snow"] == 2
 
 
-def test_a_wall_blocks_thirty_turns_including_construction_and_melts_after_partial_dig(game):
+def test_a_wall_blocks_opponents_for_45_turns_including_construction(game):
     game.gifts.clear()
-    deer, elf, builder = game.players[:3]
+    builder, deer, elf = game.players[2:5]
     deer["pos"] = (6, 2)
     elf["pos"] = (4, 2)
     builder.update(pos=(5, 3), snow=3)
     game.tick = 17
     step(game, "stay", "stay", "build_up")
-    for remaining in range(29, 1, -1):
-        assert game.replay_state()["drifts"] == [(5, 2, 3, remaining)]
-        step(game, "left")
+    for remaining in range(44, 1, -1):
+        assert game.replay_state()["drifts"] == [(5, 2, 3, remaining, "A")]
+        step(game, "stay", "stay", "stay", "left")
         assert deer["pos"] == (6, 2)
-    assert game.replay_state()["drifts"] == [(5, 2, 3, 1)]
-    step(game, "left", "dig_right")
-    assert deer["pos"] == (6, 2) and game.tick == 47
-    assert not game.drifts and not game.thaw_at
+    assert game.replay_state()["drifts"] == [(5, 2, 3, 1, "A")]
+    step(game, "stay", "stay", "stay", "left", "dig_right")
+    assert deer["pos"] == (6, 2) and game.tick == 62
+    assert not game.drifts and not game.thaw_at and not game.drift_owners
     assert [c["kind"] for c in game.effects] == ["dig", "melt"]
-    step(game, "left")
+    step(game, "stay", "stay", "stay", "left")
     assert deer["pos"] == (5, 2)
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_all_teammates_can_cross_but_cannot_rebuild_on_the_drift(game, index):
+    game.gifts.clear()
+    builder = game.players[2]
+    builder.update(pos=(5, 3), snow=6)
+    step(game, "stay", "stay", "build_up")
+    step(game, "stay", "stay", "build_up")
+    assert builder["snow"] == 3 and game.thaw_at[5, 2] == 45
+    hero = game.players[index]
+    hero["pos"] = (4, 2)
+    commands = ["stay"] * 3
+    commands[index] = "right"
+    step(game, *commands)
+    assert hero["pos"] == (5, 2)
+    field, players = game.map_view("B")
+    assert field[5][2] == forest.PLAYER_SYMBOLS[hero["role"]] and players[5, 2]["under"] == "3"
+    assert game.map_view("A")[1][5, 2]["under"] == "."
+    step(game, *commands)
+    assert hero["pos"] == (6, 2) and game.drifts[5, 2] == 3
+
+
+def test_friendly_drift_allows_diagonal_steps_but_not_diagonal_shots(game):
+    game.gifts.clear()
+    deer, _, builder, enemy = game.players[:4]
+    game.place_drift((5, 2), "A")
+    deer["pos"] = (4, 2)
+    step(game, "down_right")
+    assert deer["pos"] == (5, 3)
+    builder.update(pos=(4, 2), snow=1)
+    step(game, "stay", "stay", "shoot_down_right")
+    assert game.effects[0]["impact"] == "wall"
+    builder["pos"] = (7, 2)
+    deer["pos"] = (6, 3)
+    enemy["pos"] = (4, 2)
+    step(game, "stay", "stay", "stay", "down_right")
+    assert enemy["pos"] == (4, 2)
+
+
+def test_drift_stops_friendly_shots_but_does_not_protect_the_occupant(game):
+    game.gifts.clear()
+    game.place_drift((5, 2), "A")
+    deer, elf, _, rival, shooter = game.players[:5]
+    deer["pos"] = (5, 2)
+    elf.update(pos=(4, 2), snow=1)
+    rival["pos"] = (6, 2)
+    step(game, "stay", "shoot_right")
+    assert game.effects[0]["impact"] == "wall" and not rival["frozen"]
+    shooter.update(pos=(5, 1), snow=1)
+    step(game, "stay", "stay", "stay", "stay", "shoot_down")
+    assert game.effects[0]["impact"] == "hit" and deer["frozen"]
+    assert game.drifts[5, 2] == 3 and game.drift_owners[5, 2] == "A"
 
 
 def test_drift_timer_for_a_bot_is_a_copy_and_rebuilding_uses_a_new_deadline():
     bot = """def make_move(x, y, field, state):
     timer = state["drift_turns"]
     if timer:
-        assert field[5][2] in "123"
-        assert timer[(5, 2)] == 29
+        assert field[5][2] == ("." if state["players"][x, y]["team_id"] == "A" else "3")
+        assert timer[(5, 2)] == 44 and "drift_owners" not in state
         timer.clear()
         return "right"
     return "stay" """
@@ -216,11 +273,11 @@ def test_drift_timer_for_a_bot_is_a_copy_and_rebuilding_uses_a_new_deadline():
     builder["snow"] = 3
     step(game, "stay", "stay", "build_up")
     assert game.actions()[::3] == ["right", "right"]
-    assert not game.events and game.thaw_at == {(5, 2): 34}
-    for _ in range(25):
+    assert not game.events and game.thaw_at == {(5, 2): 49}
+    for _ in range(40):
         step(game)
     assert game.drifts == {(5, 2): 3}
-    assert game.replay_state()["drifts"] == [(5, 2, 3, 4)]
+    assert game.replay_state()["drifts"] == [(5, 2, 3, 4, "A")]
 
 
 def test_gate_reopens_on_third_dig(game):
@@ -241,7 +298,7 @@ def test_gate_reopens_on_third_dig(game):
     step(game, "stay", "stay", "build_up")
     assert not game.clear(gate) and builder["snow"] == 0
     assert game.effects[0] == dict(kind="build", pos=gate)
-    assert game.replay_state()["drifts"] == [(8, 5, 3, 29)]
+    assert game.replay_state()["drifts"] == [(8, 5, 3, 44, "A")]
     step(game, "down_left")
     assert deer["pos"] == (8, 4)
     elf["pos"] = (8, 4)
@@ -269,9 +326,7 @@ def test_only_grinch_builds_and_a_step_takes_priority_over_a_new_wall(game):
     grinch["pos"] = (8, 7)
     game.drifts[8, 5] = 1
     step(game, "up", "dig_down")
-    assert deer["pos"] == (8, 6) and not game.drifts
-    step(game, "up")
-    assert deer["pos"] == (8, 5)
+    assert deer["pos"] == (8, 5) and not game.drifts and not game.drift_owners
 
 
 def test_invalid_builds_do_not_cost_ammo(game):
@@ -318,7 +373,7 @@ def test_bases_and_theft(game):
     assert game.effects[0]["kind"] == "steal"
 
 
-@pytest.mark.parametrize("tick", [0, 120, 220])
+@pytest.mark.parametrize("tick", [0, 120, 230])
 def test_stock_is_visible_in_both_maps_but_is_not_new_loot(game, tick):
     game.tick = tick
     game.gifts = {(7, 4)}
@@ -359,10 +414,10 @@ def test_fireworks_share_one_wide_shot_after_the_volley():
     assert forest.replay_hold_ms([delivery], None) == 0
     assert forest.replay_hold_ms([delivery, lights[0]], None) == forest.FIREWORK_HOLD_MS
     assert forest.replay_hold_ms(lights, None) == forest.FIREWORK_HOLD_MS
-    assert forest.replay_hold_ms([hit, *lights], None) == 1020 + forest.FIREWORK_HOLD_MS
+    assert forest.replay_hold_ms([hit, *lights], None) == 1200 - forest.FRAME_MS + forest.FIREWORK_HOLD_MS
     assert forest.replay_hold_ms([hit, hit, *lights], None) == 2000
     assert forest.replay_hold_ms(lights, "star") == forest.STAR_HOLD_MS
-    assert forest.replay_hold_ms([hit, hit, *lights], "star") == 2000
+    assert forest.replay_hold_ms([hit, hit, *lights], "star") == 2400 - forest.FRAME_MS
 
 
 def test_crowded_cabin_preserves_heroes_over_the_reserve():
@@ -390,7 +445,7 @@ def test_fourth_light_finishes_after_every_deposit(game, monkeypatch, second_gif
     )
     assert [item["phase"] for item in result["frames"]] == ["running", "finished"]
     first, last = (item["frame"] for item in result["frames"])
-    assert first["turns_left"] == last["turn_limit"] == 320 and first["finish_reason"] is None
+    assert first["turns_left"] == last["turn_limit"] == 330 and first["finish_reason"] is None
     assert last["tick"] == 1 and last["turns_left"] == last["event_left"] == 0
     assert last["next_event"] is None and last["winning_lights"] == 4
     assert last["replay_hold_ms"] == forest.STAR_HOLD_MS
@@ -401,7 +456,7 @@ def test_fourth_light_finishes_after_every_deposit(game, monkeypatch, second_gif
     assert game.tick == 1 and game.scores() == result["scores"]
 
 
-@pytest.mark.parametrize("tick", [79, 219, 319])
+@pytest.mark.parametrize("tick", [79, 149, 229, 329])
 def test_star_ends_on_played_board_without_next_weather_or_refills(game, tick):
     game.tick = tick
     game.teams["A"].update(lights=3, loose=3)
@@ -528,11 +583,11 @@ def test_two_grinches_keep_individual_hit_totals_on_a_shared_target(game):
     "impacts, extra",
     [
         ([], 0),
-        (["miss"], 500),
-        (["hit"], 1020),
-        (["shield", "wall"], 1180),
-        (["miss", "hit"], 1700),
-        (["hit", "hit"], 2000),
+        (["miss"], 680 - forest.FRAME_MS),
+        (["hit"], 1200 - forest.FRAME_MS),
+        (["shield", "wall"], 1360 - forest.FRAME_MS),
+        (["miss", "hit"], 1880 - forest.FRAME_MS),
+        (["hit", "hit"], 2400 - forest.FRAME_MS),
         (["hit", "wall", "hit"], 2000),
         (["hit"] * 12, 2000),
     ],
@@ -577,10 +632,10 @@ def test_crossfire_is_independent_of_turn_priority(game, tick):
     assert snapshot["players"][1]["hits"] == snapshot["players"][4]["hits"] == 1
 
 
-@pytest.mark.parametrize("tick", [19, 20, 39, 40, 59, 60, 99, 100, 119, 120, 139, 140, 159, 160])
+@pytest.mark.parametrize("tick", [19, 20, 39, 40, 59, 60, 99, 100, 119, 120, 139, 140, 149, 150, 169, 170])
 def test_weather_in_player_records_matches_the_action_this_turn(game, tick):
     game.tick = tick
-    windy = 40 <= tick < 60 or 140 <= tick < 160
+    windy = 40 <= tick < 60 or 150 <= tick < 170
     snowing = 20 <= tick < 40 or 100 <= tick < 120
     for p, snow in zip(game.players, (0, 2, 8, 0, 3, 10), strict=True):
         p["snow"] = snow
@@ -750,8 +805,7 @@ def test_collect_limits_and_replay_effects(game):
 @pytest.mark.parametrize("teams", [2, 3, 4])
 def test_blizzard_forecast_distribution_and_conservation(teams):
     game = forest.Match([dict(team_id=t, codes_by_slot={}) for t in "ABCD"[:teams]], "gust")
-    assert [20 * i for i, bell in enumerate(forest.BELLS) if bell == "blizzard"] == [80, 160, 200]
-    for tick in (80, 160, 200):
+    for tick in (80, 170, 210):
         game.tick = tick - 1
         assert game.turn_info()["next_event"] == "blizzard" and game.turn_info()["event_left"] == 1
         before = game.gifts.copy()
@@ -807,7 +861,7 @@ def test_illustrated_guide_uses_assets_served_with_the_game(client):
         assert image.content[8:12] == b"WEBP"
     preview = json.loads((root / "renderer/preview.json").read_text())["frame"]
     assert f"Ход {preview['tick']}." in guide and len(preview["teams"]) == 4
-    assert (8, 5) in {(x, y) for x, y, hp, _ in preview["drifts"] if hp == 3}
+    assert (8, 5) in {(x, y) for x, y, hp, _, owner in preview["drifts"] if hp == 3 and owner in preview["teams"]}
 
 
 def test_all_commands_are_listed_in_the_guide():
@@ -889,7 +943,7 @@ def test_downloaded_turn_can_be_used_to_run_a_bot_locally(monkeypatch, tmp_path)
     assert state["players"][3, 2]["role"] == "deer" and state["teams"]["A"]["home"] == (2, 2)
     assert state["bases"][3, 2] == "A" and state["bases"][29, 31] == "B"
     assert (2, 2) not in state["bases"] and len(state["bases"]) == 16
-    assert state["drift_turns"][8, 5] == 29 and env["turn"]["field"][8][5] == "3"
+    assert state["drift_turns"][8, 5] == 44 and env["turn"]["field"][8][5] == "."
 
 
 def test_documented_example_and_preview():
@@ -915,7 +969,7 @@ def test_documented_example_and_preview():
     assert field[3][2] == field[29][30] == "D" and field[7][2] == "*"
     assert field[31][31] == "*" and game.teams["B"]["loose"] == 1
     assert (31, 31) not in game.gifts and game.bases_for("A")[31, 31] == "B"
-    assert field[7][5] == "#" and field[8][5] == "3" and field[5][8] == "#"
+    assert field[7][5] == "#" and field[8][5] == "." and field[5][8] == "#"
     sample = json.loads(re.search(r"```json\n(.*?)\n```", guide, re.S)[1])
     captured = {}
 
@@ -959,20 +1013,24 @@ def test_documented_example_and_preview():
     shoot_right = env["make_move"]
     assert shoot_right(2, 3, field, state) == "collect"
     elf = {"team_id": "A", "snow": 1, "reach": 5}
-    shot_state = dict(event="quiet", players={(0, 0): elf, (3, 0): {"team_id": "B"}})
+    shot_state = dict(drift_turns={}, event="quiet", players={(0, 0): elf, (3, 0): {"team_id": "B"}})
     assert shoot_right(0, 0, [[c] for c in "E.*D"], shot_state) == "shoot_right"
+    shot_state["drift_turns"][2, 0] = 44
+    assert shoot_right(0, 0, [[c] for c in "E..D"], shot_state) == "stay"
+    shot_state["drift_turns"].clear()
     for wall in "#HT123":
         assert shoot_right(0, 0, [[c] for c in "E." + wall + "D"], shot_state) == "stay"
     elf["reach"] = 7
     line = [["E"]] + [["."] for _ in range(7)] + [["D"]]
-    shot_state = dict(event="tailwind", players={(0, 0): elf, (8, 0): {"team_id": "B"}})
+    shot_state = dict(drift_turns={}, event="tailwind", players={(0, 0): elf, (8, 0): {"team_id": "B"}})
     assert shoot_right(0, 0, line, shot_state) == "stay"
     shot_state["players"][7, 0] = shot_state["players"].pop((8, 0))
     line.pop(1)
     assert shoot_right(0, 0, line, shot_state) == "shoot_right"
     exec(build, env)
-    grinch = {"players": {(8, 6): {"snow": 3}}}
+    grinch = {"players": {(8, 6): {"snow": 3}}, "drift_turns": {(8, 5): 44}}
     assert env["make_move"](8, 6, field, grinch) == "stay"
+    grinch["drift_turns"].clear()
     assert env["make_move"](8, 6, empty, grinch) == "build_up"
     game = forest.Match([dict(team_id=t, codes_by_slot={"p1": template}) for t in "AB"], "guide-15")
     for _ in range(4):
@@ -1052,7 +1110,7 @@ def test_demo_couriers_leave_the_gate(teams, seed):
     }
     data = [dict(team_id=str(i), codes_by_slot=examples) for i in range(teams)]
     # Unlike a standalone worker, this process also holds the entire API test
-    # suite. Collect its objects before the bots start their 40 ms turn timers.
+    # suite. Collect its objects before the bots start their turn timers.
     gc.collect()
     result = forest.run({"participants": data, "seed": str(seed)})
     assert not result["events"]
@@ -1148,7 +1206,7 @@ def test_opening_gifts_include_a_pair_on_every_side_and_two_per_active_base(team
 @pytest.mark.parametrize("teams", [2, 3, 4])
 def test_plaza_refill_scales_with_team_count(teams):
     game = forest.Match([dict(team_id=t, codes_by_slot={}) for t in "ABCD"[:teams]], "supply")
-    for tick, multiplier, limit in ((4, 1, 3), (64, 2, 4), (84, 1, 3), (184, 2, 4), (204, 1, 3)):
+    for tick, multiplier, limit in ((4, 1, 3), (64, 2, 4), (84, 1, 3), (194, 2, 4), (214, 1, 3)):
         game.gifts.clear()
         game.tick = tick
         step(game)
@@ -1162,7 +1220,7 @@ def test_plaza_refill_scales_with_team_count(teams):
 
 
 @pytest.mark.parametrize("teams", [2, 3, 4])
-@pytest.mark.parametrize("start", [60, 180])
+@pytest.mark.parametrize("start", [60, 190])
 def test_starfall_refills_a_full_plaza_until_the_blizzard(teams, start):
     game = forest.Match([dict(team_id=t, codes_by_slot={}) for t in "ABCD"[:teams]], "stars")
     game.tick = start - 1
@@ -1182,7 +1240,7 @@ def test_starfall_refills_a_full_plaza_until_the_blizzard(teams, start):
     assert len(game.gifts.intersection(game.plaza)) == 3 * teams
 
 
-def test_fair_expands_to_each_gate_for_twenty_actions_only():
+def test_fair_expands_to_each_gate_for_thirty_actions_only():
     game = forest.Match([dict(team_id=t, codes_by_slot={}) for t in "ABCD"], "fair")
     game.tick = 119
     game.gifts = {(7, 4)}
@@ -1191,6 +1249,7 @@ def test_fair_expands_to_each_gate_for_twenty_actions_only():
     assert game.turn_info()["next_event"] == "big_bases" and len(game.bases) == 32
     step(game)
     assert game.tick == 120 and game.turn_info()["event"] == "big_bases"
+    assert game.turn_info()["event_left"] == 30
     field, players = game.map_view("A")
     assert len(game.bases) == 44 * 4
     assert field[6][4] == "3" and field[7][4] == "*" and field[8][4] == "b"
@@ -1210,20 +1269,24 @@ def test_fair_expands_to_each_gate_for_twenty_actions_only():
     deer["pos"] = (8, 3)
     step(game, "stay", "stay", "build_up")
     assert builder["snow"] == 3 and (8, 4) not in game.drifts
-    for _ in range(17):
-        step(game)
-    assert game.tick == 139 and game.turn_info()["event_left"] == 1
+    for tick in range(122, 150):
+        info = game.turn_info()
+        assert info["tick"] == tick and info["bell"] == 7
+        assert info["event"] == "big_bases" and info["next_event"] == "tailwind"
+        assert info["event_left"] == 150 - tick and game.bases[8, 4] == "A"
+        if tick < 149:
+            step(game)
     deer["gifts"] = 1
     step(game)
     assert game.teams["A"]["lights"] == 1
-    assert game.tick == 140 and len(game.bases) == 32 and (8, 4) not in game.bases
+    assert game.tick == 150 and len(game.bases) == 32 and (8, 4) not in game.bases
     deer["gifts"] = 1
     step(game, "stay", "stay", "build_up")
     assert deer["gifts"] == 1 and game.drifts[8, 4] == 3
 
 
 @pytest.mark.parametrize("owner_first", [False, True])
-@pytest.mark.parametrize("tick", [0, 120, 220])
+@pytest.mark.parametrize("tick", [0, 120, 230])
 def test_raids_take_only_loose_gifts_after_all_teams_deposit(game, tick, owner_first):
     game.gifts.clear()
     game.tick = tick
@@ -1248,7 +1311,7 @@ def test_raids_take_only_loose_gifts_after_all_teams_deposit(game, tick, owner_f
 def test_final_fair_gives_each_team_two_arms_and_leaves_vacant_corners_neutral(teams):
     game = forest.Match([dict(team_id=t, codes_by_slot={}) for t in "ABCD"[:teams]], "sectors")
     game.gifts.clear()
-    game.tick = 219
+    game.tick = 229
     assert len(game.bases) == 8 * teams
     step(game)
     all_corners = set()
@@ -1291,7 +1354,7 @@ def test_final_fair_gives_each_team_two_arms_and_leaves_vacant_corners_neutral(t
     assert not game.bases.keys() & game.walls
 
 
-@pytest.mark.parametrize("tick, delivery", [(120, (8, 4)), (220, (4, 15)), (220, (16, 4))])
+@pytest.mark.parametrize("tick, delivery", [(120, (8, 4)), (230, (4, 15)), (230, (16, 4))])
 def test_only_the_owner_sees_the_extension_and_can_use_it_for_deliveries(game, tick, delivery):
     game.tick = tick
     game.gifts.clear()
@@ -1333,7 +1396,7 @@ def test_only_the_owner_sees_the_extension_and_can_use_it_for_deliveries(game, t
 
 def test_crossing_a_shared_boundary_does_not_transfer_gifts():
     game = forest.Match([dict(team_id=t, codes_by_slot={}) for t in "ABCD"], "border")
-    game.tick = 220
+    game.tick = 230
     game.gifts.clear()
     game.teams["B"]["loose"] = 3
     courier = game.players[0]
@@ -1346,8 +1409,8 @@ def test_crossing_a_shared_boundary_does_not_transfer_gifts():
 
 
 def test_last_blizzard_then_fair_through_the_last_delivery(game):
-    assert forest.LIMIT == 320
-    for _ in range(199):
+    assert forest.LIMIT == 330
+    for _ in range(209):
         step(game)
     assert game.turn_info()["next_event"] == "blizzard"
     step(game)
@@ -1357,14 +1420,14 @@ def test_last_blizzard_then_fair_through_the_last_delivery(game):
     for _ in range(19):
         step(game)
         assert not any(cue["kind"] == "scatter" for cue in game.effects)
-    assert game.tick == 219 and game.turn_info()["event_left"] == 1
+    assert game.tick == 229 and game.turn_info()["event_left"] == 1
     assert (8, 4) not in game.bases
-    for turn in range(220, 320):
+    for turn in range(230, 330):
         step(game)
         info = game.turn_info()
         assert info["tick"] == turn and info["bell"] == 12
         assert info["event"] == "big_bases" and info["next_event"] is None
-        assert info["event_left"] == info["turns_left"] == 320 - turn
+        assert info["event_left"] == info["turns_left"] == 330 - turn
         assert game.bases[8, 4] == "A"
     game.teams["A"]["loose"] = 3
     game.gifts.discard((8, 4))  # Keep the starting gift out of this last delivery.
@@ -1373,7 +1436,7 @@ def test_last_blizzard_then_fair_through_the_last_delivery(game):
     assert game.scores()["A"] == 100
     assert [e["kind"] for e in game.effects] == ["deliver", "light"]
     result = game.replay_state()
-    assert result["tick"] == 320 and result["turns_left"] == result["event_left"] == 0
+    assert result["tick"] == 330 and result["turns_left"] == result["event_left"] == 0
     assert result["finish_reason"] == "turn_limit"
     assert result["teams"]["A"]["base_zones"] == ((0, 0, 16, 4), (0, 5, 4, 15))
 
@@ -1423,5 +1486,5 @@ def test_bad_bot_stays_but_match_finishes():
     bad = 'def make_move(x, y, field, state):\n    return ["right"]'
     crash = "def make_move(x, y, field, state):\n    return 1 / 0"
     res = forest.run({"codes_by_slot": {"p1": bad, "p2": crash, "p3": bad}})
-    assert len(res["frames"]) == 321 and res["tie_resolution"] == "explicit_tie"
+    assert len(res["frames"]) == 331 and res["tie_resolution"] == "explicit_tie"
     assert len(res["events"]) == 6 and all(item["type"] == "bot_error" for item in res["events"])

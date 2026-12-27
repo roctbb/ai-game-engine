@@ -112,8 +112,7 @@ def setup(role, case):
         hero["pos"] = (8, 4 if role == "elf" else 2)
         game.trees = {(x, 5) for x in range(5, 12) if x != 8}
         if role == "elf":
-            game.drifts[8, 5] = 3
-            game.thaw_at[8, 5] = 30
+            game.place_drift((8, 5), "B")
             game.gifts.add((8, 6 + case))
     elif case == 1:
         hero.update(pos=(9, 2), snow=2)
@@ -135,8 +134,8 @@ def setup_custom(role, layout):
     hero.update(gifts=layout["gifts"], snow=layout["ammo"])
     game.gifts = set(map(tuple, layout["giftsAt"]))
     game.trees = set(map(tuple, layout["trees"]))
-    game.drifts = {tuple(p): 3 for p in layout["blocks"]}
-    game.thaw_at = {p: 30 for p in game.drifts}
+    for point in layout["blocks"]:
+        game.place_drift(tuple(point), "B")
     game.walls = game.trees | {CENTER} | {t["home"] for t in game.teams.values()}
     return game, index, dict(title="Своя карта", prompt="Свободная проверка. Остальные герои ждут.", limit=layout["limit"])
 

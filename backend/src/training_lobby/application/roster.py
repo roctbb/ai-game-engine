@@ -64,6 +64,11 @@ def validate_source(source, function):
     )
 
 
+def cover_draft_key(slot: str) -> str:
+    # Separate from both the author's personal draft and staff practice drafts.
+    return f"cover:{slot}"
+
+
 class Roster:
     def __init__(self, lobby, session, catalog, workspace, repository):
         self.lobby = deepcopy(lobby)
@@ -93,13 +98,24 @@ class Roster:
         self.members[self.actor] = {"name": session.nickname}
         self.repo.save_roster(self.lobby)
 
+    def _vacancies(self, team):
+        # A captain can write several programs but occupies just one seat.
+        occupied = {
+            m["slot"] for m in self.members.values()
+            if m.get("team_id") == team.team_id and m.get("slot")
+        }
+        return [slot for slot in self.slots if slot not in occupied]
+
     def _member_view(self, uid, member, own, revisions):
         result = deepcopy(member)
         if not self.staff and own != member.get("team_id"):
             return result
         # The individual draft follows its author between teams. A single author
         # controlling the entire lineup has a distinct draft for every position.
-        for key, position in result.get("positions", {"": result}).items():
+        positions = dict(result.get("positions", {"": result}))
+        for slot, position in result.get("covers", {}).items():
+            positions[cover_draft_key(slot)] = position
+        for key, position in positions.items():
             if role := position.get("character"):
                 position["revision"] = revisions.get((uid, role, key), 0)
                 if uid == self.actor:
@@ -116,21 +132,17 @@ class Roster:
         revisions = self.repo.draft_revisions(self.lobby.lobby_id)
         people = {uid: self._member_view(uid, member, own, revisions) for uid, member in self.members.items()}
         lineups = self.workspace.lobby_teams(self.lobby)
-        # A reserve belongs to its author, never to the public roster.
         me = people.get(self.actor)
-        if self.config.get("closed_lineups") and own and me and me.get("slot"):
-            programs = lineups[own].role_programs.get(me["slot"], {})
-            me["reserves"] = {}
-            for role in self.config["character_types"]:
-                key = role["key"]
-                if key == me.get("character"):
-                    continue
-                revision, code = self.repo.draft(self.lobby.lobby_id, self.actor, key)
-                program = programs.get(key)
-                me["reserves"][key] = dict(
-                    slot=me["slot"], character=key, revision=revision, code=code,
-                    published=program.revision if program else None,
-                )
+        if own and me and me.get("slot"):
+            team = lineups[own]
+            if self.config.get("captain_fills_vacancies") and team.captain_user_id == self.actor:
+                for slot in self._vacancies(team):
+                    me.setdefault("covers", {}).setdefault(slot, {"slot": slot})
+            if self.config.get("closed_lineups"):
+                self._add_reserves(team, me, "")
+                for slot, position in me.get("covers", {}).items():
+                    if position.get("character"):
+                        self._add_reserves(team, position, cover_draft_key(slot))
         for tid, state in self.lobby.teams.items():
             team = lineups[tid]
             teams.append(
@@ -152,6 +164,7 @@ class Roster:
             teams=teams,
             locked=locked,
             size=len(self.slots),
+            captain_fills_vacancies=self.config.get("captain_fills_vacancies", False),
             bounds=self.bounds,
             types=self.config["character_types"],
             closed_lineups=self.config.get("closed_lineups"),
@@ -162,6 +175,22 @@ class Roster:
                 or (item["team_id"] == own and lineups[own].captain_user_id == self.actor)
             },
         )
+
+    def _add_reserves(self, team, position, draft_key):
+        # A reserve belongs to its author, never to the public roster.
+        slot = position["slot"]
+        programs = team.role_programs.get(slot, {})
+        position["reserves"] = {}
+        for role in self.config["character_types"]:
+            key = role["key"]
+            if key == position.get("character"):
+                continue
+            revision, code = self.repo.draft(self.lobby.lobby_id, self.actor, key, draft_key)
+            program = programs.get(key)
+            position["reserves"][key] = dict(
+                slot=slot, character=key, revision=revision, code=code,
+                published=program.revision if program else None,
+            )
 
     def read_slot(self, team_id: str, slot: str) -> dict:
         """Read the selected character's current work without exposing it in roster updates."""
@@ -178,9 +207,10 @@ class Roster:
         author = team.lineup["authors"].get(slot)
         draft = None
         if author:
-            revision, code = self.repo.draft(
-                self.lobby.lobby_id, author, role, slot if state.training_only else ""
-            )
+            key = slot if state.training_only else ""
+            if slot in self.members[author].get("covers", {}):
+                key = cover_draft_key(slot)
+            revision, code = self.repo.draft(self.lobby.lobby_id, author, role, key)
             if revision and (not published or revision != published.revision):
                 draft = {"revision": revision, "code": code}
         return {
@@ -196,14 +226,28 @@ class Roster:
             if invite["to"] == uid or invite["team_id"] == team_id:
                 del self.invites[key]
 
+    def _clear_slot(self, team, slot):
+        team.lineup["authors"].pop(slot, None)
+        team.lineup["characters"].pop(slot, None)
+        team.slots.pop(slot, None)
+        team.role_programs.pop(slot, None)
+        captain = self.members[team.captain_user_id]
+        if covers := captain.get("covers"):
+            covers.pop(slot, None)
+            if not covers:
+                del captain["covers"]
+
     def assign(self, team):
         authors = team.lineup["authors"]
-        slot = next((key for key in self.slots if key not in authors), None)
-        require(slot, "Свободных мест в команде уже нет")
+        vacancies = self._vacancies(team)
+        require(vacancies, "Свободных мест в команде уже нет")
+        # Prefer an untouched seat, then an unpublished one. Never transfer code.
+        slot = min(vacancies, key=lambda key: (key in team.slots, key in authors))
+        self._clear_slot(team, slot)
         authors[slot] = self.actor
         self.members[self.actor].update(team_id=team.team_id, slot=slot)
         self.clear_invites(uid=self.actor)
-        if len(authors) == len(self.slots):
+        if len(vacancies) == 1:
             self.clear_invites(team_id=team.team_id)
 
     def unique_name(self, raw, skip=None):
@@ -300,12 +344,20 @@ class Roster:
                     action not in ("invite", "remove", "transfer", "leave"),
                     "У этой команды один автор",
                 )
+            draft_key = request.slot
             if action in ("choose", "draft", "publish"):
                 if training:
                     require(request.slot in me["positions"], "Выберите персонажа команды")
                     me = me["positions"][request.slot]
-                else:
-                    require(not request.slot, "Можно изменять только своего персонажа")
+                elif request.slot:
+                    require(
+                        captain and self.config.get("captain_fills_vacancies")
+                        and request.slot in self._vacancies(team),
+                        "Капитан может писать код только за свободные места",
+                    )
+                    draft_key = cover_draft_key(request.slot)
+                    me = me.setdefault("covers", {}).setdefault(request.slot, {"slot": request.slot})
+                    team.lineup["authors"][request.slot] = self.actor
             authors = team.lineup["authors"]
             characters = team.lineup["characters"]
             if action == "refresh_demo":
@@ -321,7 +373,7 @@ class Roster:
                     target in self.members and not lobby.member_team(target),
                     "Выберите свободного участника лобби",
                 )
-                require(len(authors) < len(self.slots), "Команда укомплектована")
+                require(team.captain_user_id in self.members and self._vacancies(team), "Команда укомплектована")
                 invite = {"team_id": tid, "to": target}
                 require(invite not in self.invites.values(), "Приглашение уже отправлено")
                 self.invites[new_id("invite")] = invite
@@ -338,15 +390,14 @@ class Roster:
                     "Выберите участника команды. Перед выходом капитан передаёт полномочия",
                 )
                 if action == "transfer":
+                    for slot in self._vacancies(team):
+                        self._clear_slot(team, slot)
                     team.captain_user_id = uid
                 else:
                     member = self.members[uid]
                     slot = member["slot"]
                     self.members[uid] = {"name": member["name"]}
-                    del authors[slot]
-                    characters.pop(slot, None)
-                    team.slots.pop(slot, None)
-                    team.role_programs.pop(slot, None)
+                    self._clear_slot(team, slot)
             elif action == "disband":
                 for uid in set(authors.values()):
                     self.members[uid] = {"name": self.members[uid]["name"]}
@@ -390,7 +441,7 @@ class Roster:
                         me.get("character") == request.character,
                         "Персонаж изменился, обновите страницу",
                     )
-                revision, code = self.repo.draft(lobby.lobby_id, self.actor, request.character, request.slot)
+                revision, code = self.repo.draft(lobby.lobby_id, self.actor, request.character, draft_key)
                 require(
                     request.revision == revision,
                     "Черновик изменён в другой вкладке. Скопируйте свой код и обновите страницу",
@@ -402,7 +453,7 @@ class Roster:
                         request.character,
                         revision + 1,
                         request.code,
-                        request.slot,
+                        draft_key,
                     )
                     return
                 validate_source(code, self.config["function"])
@@ -416,7 +467,7 @@ class Roster:
         if action == "queue":
             require(
                 team.compatibility(self.slots).compatible,
-                "Каждому участнику нужно опубликовать код",
+                "Опубликуйте код для каждого места в команде",
             )
             lobby.mark_ready(tid, True)
         if action == "stop":

@@ -8,6 +8,9 @@
     <header v-if="overlay" class="match-hud">
       <div v-if="!fieldFullscreen" class="match-hud-group">
         <RouterLink :to="backTarget" :aria-label="backLabel" :title="backLabel"><AppIcon name="back" /></RouterLink>
+        <button v-if="compactBotError" type="button" aria-label="Ошибка кода" title="Ошибка кода" :aria-expanded="panel === 'error'" @click="togglePanel('error')">
+          <span class="match-error-icon" aria-hidden="true">!</span>
+        </button>
         <div class="match-hud-title" :title="run ? formatTime(run.created_at) : ''">
           <h1>{{ watchContext?.game_title }}</h1>
           <small :title="showWinnerBanner ? finalOutcomeLabel : runStatusLabel">{{ showWinnerBanner ? finalOutcomeLabel : runStatusLabel }}</small>
@@ -22,6 +25,7 @@
           <button v-if="showBotConsole" title="Консоль и события" aria-label="Консоль и события" :aria-expanded="panel === 'console'" @click="togglePanel('console')"><AppIcon name="console" /></button>
           <ActionMenu v-if="canSeeTechnicalDetails" label="Действия с визуализацией" :items="[{ id: 'restart', label: 'Перезапустить визуализацию', disabled: !canRestartRenderer }]" @select="restartRenderer" />
         </template>
+        <MatchSound v-if="hasSound" ref="sound" :blizzard="blizzard" />
         <button :title="fieldFullscreen ? 'Вернуть панели' : 'На весь экран'" :aria-label="fieldFullscreen ? 'Вернуть панели' : 'На весь экран'" @click="panel = null; fieldFullscreen = !fieldFullscreen">
           <AppIcon :name="fieldFullscreen ? 'restore' : 'expand'" />
         </button>
@@ -55,7 +59,7 @@
           <strong :class="{ 'text-danger': runStatusTone === 'danger' }">{{ showWinnerBanner ? finalOutcomeLabel : runStatusLabel }}</strong>
           <button class="agp-panel-toggle" @click="fieldFullscreen = !fieldFullscreen">{{ fieldFullscreen ? 'Вернуть панели' : 'На весь экран' }}</button>
         </header>
-        <div v-if="currentBotError && !firstShowWaiting" class="arena-match-code-error" role="alert">
+        <div v-if="currentBotError && !firstShowWaiting && (!compactBotError || panel === 'error')" class="arena-match-code-error" role="alert">
           <strong>Ошибка кода<span v-if="currentBotErrorSkipped"> · ход пропущен</span></strong>
           <span>{{ currentBotError.detail }}</span>
           <button v-if="canAskError" type="button" class="btn btn-sm btn-outline-danger" @click="askAboutMatch(true)">Объяснить ошибку</button>
@@ -64,12 +68,13 @@
         <div class="arena-match-view">
           <div v-if="(!rendererReady && safeRendererUrl) || firstShowWaiting || (isReplayLoading && !replayFrames.length)" class="arena-match-loading"><SnakeLoader :label="isQueuedDuel ? 'Дуэль в очереди' : firstShowWaiting ? 'Подготовка матча' : isReplayLoading ? 'Загрузка матча' : 'Загрузка визуализации'" /></div>
           <div v-if="firstReplayLockActive && !firstShowWaiting && isEmbedded" class="arena-match-lock">Первый показ</div>
+          <MatchSound v-if="hasSound && !overlay" ref="sound" :blizzard="blizzard" class="match-sound-floating" />
           <iframe v-if="safeRendererUrl" ref="rendererFrameRef" :key="rendererKey" :src="safeRendererUrl" title="Визуализация игры" sandbox="allow-scripts" @load="onRendererLoad"></iframe>
           <p v-else class="text-muted m-3">Для этой игры визуализация не настроена.</p>
         </div>
         <ReplayControls v-if="!isEmbedded && !isQueuedDuel && !(overlay && fieldFullscreen)" v-model:frame-index="replayFrameIndex" v-model:delay="replaySpeedMs" class="arena-match-playback" :frame-count="replayFrames.length" :playing="replayIsPlaying" :can-play="canPlayReplay" :can-step-backward="canStepBackward" :can-step-forward="canStepForward" :seek-disabled="firstReplayLockActive" :live="firstReplayLockActive" :live-label="firstShowWaiting ? 'Подготовка' : 'Первый показ'" :markers="watchMoments" @toggle="toggleReplayPlay" @step="stepReplay" />
         <p v-if="replayError && !isEmbedded" class="text-danger small m-2 replay-error" role="alert">{{ replayError }}</p>
-        <div v-if="!overlay || panel" :class="overlay ? 'match-hud-panel' : 'match-panes'">
+        <div v-if="!overlay || panel === 'insights' || panel === 'console'" :class="overlay ? 'match-hud-panel' : 'match-panes'">
           <button v-if="overlay" class="btn btn-sm match-hud-close" aria-label="Закрыть панель" @click="panel = null"><AppIcon name="close"/></button>
           <details v-if="!isEmbedded && replayFrames.length && (!overlay || panel === 'insights')" :open="overlay" class="arena-match-insights"><summary v-if="!overlay">Разбор хода</summary><strong v-else class="d-block p-2">Разбор хода</strong><ReplayInsights @pause="stopReplayPlayback()" :frames="replay?.frames ?? []" :events="replay?.events ?? []" :frame-index="replayFrameIndex" :locked="firstReplayLockActive" :actor-names="eventActorNames" @seek="seekMoment" @line="openRunLine" /></details>
         <BotConsole v-if="showBotConsole && (!overlay || panel === 'console')" :expanded="overlay" initially-collapsed label="Консоль и события">
@@ -102,6 +107,8 @@ import { firstShowPosition, sampleFirstShow, type FirstShowSample } from '../lib
 import { formatTime } from '../lib/attemptPresentation';
 import AppIcon from '../components/AppIcon.vue';
 import BotConsole from '../components/BotConsole.vue';
+import MatchSound from '../components/MatchSound.vue';
+import { isBlizzard, supportsGameSound } from '../lib/gameSounds';
 import ReplayControls from '../components/ReplayControls.vue';
 import ReplayInsights from '../components/ReplayInsights.vue';
 import { replayMoments } from '../lib/replayInsights';
@@ -223,8 +230,19 @@ const statsOpen = ref(false);
 const fieldFullscreen = ref(false);
 const supportsOverlay = ref(false);
 const overlay = computed(() => supportsOverlay.value && !isEmbedded.value && !sourceOpen.value && !errorMessage.value);
-const panel = ref<'insights' | 'console' | null>(null);
-function togglePanel(name: 'insights' | 'console') {
+// The public badge already identifies the disabled hero. Keep private details
+// accessible without covering the board or the bottom team's roster.
+const compactBotError = computed(() => {
+  if (!overlay.value || !currentBotError.value || firstShowWaiting.value) return false;
+  const players = currentReplayFrame.value?.frame.players;
+  return Array.isArray(players) && players.some(p => isRecord(p) && isRecord(p.bot_status) && p.bot_status.disabled);
+});
+type MatchPanel = 'insights' | 'console' | 'error';
+const panel = ref<MatchPanel | null>(null);
+watch(compactBotError, visible => {
+  if (!visible && panel.value === 'error') panel.value = null;
+});
+function togglePanel(name: MatchPanel) {
   panel.value = panel.value === name ? null : name;
 }
 function sendLayout() {
@@ -318,6 +336,8 @@ const isReplayLoading = ref(false);
 const isLoading = ref(false);
 const errorMessage = ref('');
 
+const sound = ref<InstanceType<typeof MatchSound>>();
+const hasSound = computed(() => supportsGameSound(watchContext.value?.game_slug) && !!safeRendererUrl.value);
 const rendererFrameRef = ref<HTMLIFrameElement | null>(null);
 const rendererKey = ref(0);
 const rendererReady = ref(false);
@@ -567,6 +587,8 @@ const isReplayAtLastFrame = computed(
   () => !firstShowWaiting.value && replayFrames.value.length > 0 && replayFrameIndex.value >= replayFrames.value.length - 1,
 );
 const showWinnerBanner = computed(() => replayFrames.value.length > 0 && isReplayAtLastFrame.value && !firstReplayLockActive.value);
+const blizzard = computed(() => rendererReady.value && !firstShowWaiting.value && !isReplayAtLastFrame.value &&
+  (replayIsPlaying.value || followingFirstShow.value) && isBlizzard(currentReplayFrame.value?.frame));
 const replayIsDraw = computed(() => {
   const metrics = replay.value?.summary?.metrics ?? run.value?.result_payload?.metrics;
   const scores = replayScoresByTeam();
@@ -1423,6 +1445,10 @@ function onRendererMessage(event: MessageEvent): void {
   if (!type.startsWith('agp.renderer.')) {
     return;
   }
+  if (type === 'agp.renderer.sound') {
+    if (data.payload?.tick === rendererTick.value) sound.value?.play(data.payload.cue);
+    return;
+  }
   if (type === 'agp.renderer.hold') {
     const local = replayIsPlaying.value && !firstReplayLockActive.value && !isEmbedded.value;
     const extra = localReplayHold(data.payload, replayFrameTick.value, local);
@@ -1739,6 +1765,21 @@ onUnmounted(() => {
 .arena-match-files select { width: auto; }
 .arena-match-source-foot { padding: 8px 12px; border-top: 1px solid var(--agp-border); }
 .arena-match-view { position: relative; flex: 1; min-height: 0; background: var(--agp-surface-soft); }
+.arena-match-lock:has(+ .match-sound-floating) { right: 52px; }
+.match-sound-floating {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #bee8ff3b;
+  border-radius: 12px;
+  background: #071d36dc;
+  color: #f3fcff;
+}
 .arena-match-view > iframe { display: block; width: 100%; height: 100%; border: 0; }
 .arena-match-loading { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; background: var(--agp-surface); }
 .arena-match-lock { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 4px 8px; border-radius: 6px; color: var(--agp-text-muted); background: var(--agp-surface); font-size: 11px; }
@@ -1823,6 +1864,16 @@ onUnmounted(() => {
 .match-hud-group :is(button,a):hover, .match-hud-group button[aria-expanded=true],
 .match-hud-group :deep(.arena-menu-trigger:hover),
 .arena-match-review--overlay .arena-match-playback :deep(button.agp-icon-button:hover) { background: #68cfff38; }
+.match-error-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font: 800 17px/1 system-ui;
+  color: white;
+  background: #c61d36;
+}
 .match-hud-title { margin: 0 10px 0 4px; min-width: 0; width: max-content; max-width: 180px; }
 .match-hud-title :is(h1,small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; color: inherit; line-height: 16px; }
 .match-hud-title h1 { font-size: 13px; font-weight: 650; }

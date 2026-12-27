@@ -19,7 +19,7 @@ class Guide:
 # Omit teaching material even when it shares a page with the rules.
 _TEACHING = re.compile(
     r"🎯|подсказк|совет|стратег|тактик|алгоритм|решени|пример|упражнен|разбор|"
-    r"быстрый старт|первый матч|запуск|как думать|как решать|важная идея|проверьте координаты|"
+    r"быстрый старт|первый матч|что попробовать первым|запуск|как думать|как решать|важная идея|проверьте координаты|"
     r"^\W*(?:поиск|как найти|как перебрать|как посмотреть на|как проверить|как устроена функция)",
     re.I,
 )
@@ -48,6 +48,10 @@ def _paragraphs(text: str) -> Iterator[tuple[str, str]]:
             if skip_level and level > skip_level:
                 continue
             skip_level = level if _TEACHING.search(label) else 0
+            # The first-match page starts with setup steps, then has separate
+            # subsections for game rules such as scoring and hero abilities.
+            if level == 2 and label == "Первый матч":
+                skip_level = 3
             if level <= 2:
                 title = re.sub(r"^\W+\s*", "", label) or "Правила"
                 continue

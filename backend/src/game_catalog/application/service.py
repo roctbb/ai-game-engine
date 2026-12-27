@@ -156,7 +156,7 @@ class GameCatalogService:
         game.learning_section = data.learning_section
         game.topics = data.topics
         game.mode = data.mode
-        # Refresh labels and optional tournament features for this game version.
+        # Refresh labels, playback speed and optional tournament features for this game version.
         if data.team_play:
             labels = {item["key"]: item for item in data.team_play["character_types"]}
             for key, version in game.versions.items():
@@ -166,7 +166,8 @@ class GameCatalogService:
                 for item in version.team_play["character_types"]:
                     label = labels.get(item["key"], item)
                     roles.append({**item, "title": label["title"], "description": label["description"]})
-                config = {**version.team_play, "character_types": roles}
+                config = {**version.team_play, "character_types": roles, "frame_ms": data.team_play["frame_ms"]}
+                config["captain_fills_vacancies"] = data.team_play.get("captain_fills_vacancies", False)
                 if {item["key"]: item.get("maximum") for item in roles} == {
                     key: item.get("maximum") for key, item in labels.items()
                 }:

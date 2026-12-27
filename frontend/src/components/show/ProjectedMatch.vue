@@ -30,6 +30,7 @@ const props = defineProps<{
   frame?: ShowUpdate['frame'];
   index: number;
 }>();
+const emit = defineEmits<{ sound: [cue: unknown] }>();
 const url = computed(() => rendererUrl(props.game.renderer_url));
 const renderer = ref<HTMLIFrameElement>();
 const failed = ref(false);
@@ -66,6 +67,8 @@ function draw() {
 }
 function onMessage(event: MessageEvent) {
   if (!renderer.value || event.source !== renderer.value.contentWindow) return;
+  if (event.data?.type === 'agp.renderer.sound' && props.frame && !props.view.show.paused_at &&
+      event.data.payload?.tick === props.frame.tick) emit('sound', event.data.payload.cue);
   if (event.data?.type === 'agp.renderer.ready') initialize();
   if (event.data?.type === 'agp.renderer.error') failed.value = true;
 }

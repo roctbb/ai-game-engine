@@ -89,6 +89,7 @@ class PersonalLineup(BaseModel):
     team_id: str
     slot: str
     programs: dict[str, int]
+    programs_by_slot: dict[str, dict[str, int]]
     choices: dict[str, str]
     confirmed: list[str]
 
@@ -97,6 +98,7 @@ class ChooseProgram(BaseModel):
     model_config = ConfigDict(extra="forbid")
     match_id: str = Field(min_length=1, max_length=120)
     character: str = Field(min_length=1, max_length=32)
+    slot: str | None = Field(default=None, min_length=1, max_length=64)
     confirm: bool = False
 
 

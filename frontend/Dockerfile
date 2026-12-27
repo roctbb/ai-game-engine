@@ -12,6 +12,7 @@ COPY frontend/vite.config.ts /app/vite.config.ts
 COPY frontend/index.html /app/index.html
 COPY frontend/src /app/src
 COPY frontend/public /app/public
+COPY services/worker/src/worker_service/arena_bot_runtime.py /services/worker/src/worker_service/arena_bot_runtime.py
 COPY games/sleigh_chase/engine.py games/sleigh_chase/turn_checks.py games/sleigh_chase/scenarios.py /games/sleigh_chase/
 COPY games/enchanted_forest/engine.py games/enchanted_forest/turn_checks.py games/enchanted_forest/scenarios.py /games/enchanted_forest/
 

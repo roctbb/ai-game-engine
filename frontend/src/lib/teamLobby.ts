@@ -8,13 +8,14 @@ export interface Position {
   published?: number;
   revision?: number;
   code?: string;
+  reserves?: Record<string, Position>;
 }
 
 export interface Member extends Position {
   name: string;
   team_id?: string;
   positions?: Record<string, Position>;
-  reserves?: Record<string, Position>;
+  covers?: Record<string, Position>;
 }
 
 export interface Team {
@@ -29,6 +30,7 @@ export interface Team {
 }
 
 export interface Roster {
+  captain_fills_vacancies?: boolean;
   closed_lineups?: { initiative: string } | null;
   me: string;
   staff: boolean;
@@ -42,6 +44,8 @@ export interface Roster {
 }
 
 export interface Player extends Position {
+  covered?: boolean;
+  seatNumber?: number;
   name: string;
   uid?: string;
   slot: string;
@@ -49,10 +53,11 @@ export interface Player extends Position {
 
 // Limits apply to the starting lineup, never to a private reserve program.
 export function fullRoles(types: Roster['types'], players: Player[], ownSlot?: string) {
-  const full = new Set<string>();
+  const full = new Map<string, Player[]>();
   for (const { key, maximum } of types) {
-    if (maximum && players.filter(p => p.slot !== ownSlot && p.character === key).length >= maximum)
-      full.add(key);
+    if (!maximum) continue;
+    const holders = players.filter(p => p.slot !== ownSlot && p.character === key);
+    if (holders.length >= maximum) full.set(key, holders);
   }
   return full;
 }
@@ -69,21 +74,25 @@ export function rosterPlayers(team: Team, data: Roster, slots: string[], lineup:
       }
     } else if (member.slot) {
       result.push({ ...member, slot: member.slot, uid });
+      for (const [slot, pos] of Object.entries(member.covers ?? {})) {
+        result.push({ ...pos, slot, uid, name: member.name, covered: true, seatNumber: slots.indexOf(slot) + 1 });
+      }
     }
   }
   return result.sort((a, b) => slots.indexOf(a.slot) - slots.indexOf(b.slot));
 }
 
-export function reserveProgram(member: Member | undefined, role: string): Position | undefined {
+export function reserveProgram(member: Position | undefined, role: string): Position | undefined {
   const options = member?.reserves;
   return options && Object.hasOwn(options, role) ? options[role] : undefined;
 }
 
 export function activePosition(data: Roster | undefined, slot: string, reserve = ''): Position | undefined {
   const author = data?.members[data.me];
-  const program = reserveProgram(author, reserve);
-  if (program) return program;
-  return author?.positions ? (author.positions[slot] ?? Object.values(author.positions)[0]) : author;
+  const position = author?.positions
+    ? (author.positions[slot] ?? Object.values(author.positions)[0])
+    : author?.covers && Object.hasOwn(author.covers, slot) ? author.covers[slot] : author;
+  return reserveProgram(position, reserve) ?? position;
 }
 
 // A human may choose any character in any seat. Only remap when the
@@ -96,7 +105,8 @@ export function templateSlot(p: Position | undefined, slots: string[], lineup: s
 }
 
 export function draftKey(lobby: string, roster: Roster, p: Position) {
-  const slot = roster.members[roster.me]?.positions ? p.slot + ':' : '';
+  const member = roster.members[roster.me];
+  const slot = member?.positions ? p.slot + ':' : p.slot && member?.covers?.[p.slot] ? 'cover:' + p.slot + ':' : '';
   return 'arena:draft:' + lobby + ':' + roster.me + ':' + slot + p.character;
 }
 

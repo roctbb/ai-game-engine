@@ -20,6 +20,7 @@ export default defineConfig({
   },
   server: {
     fs: { allow: [
+      '../services/worker/src/worker_service/arena_bot_runtime.py',
       '.', '../games/sleigh_chase/engine.py', '../games/sleigh_chase/turn_checks.py',
       '../games/enchanted_forest/engine.py', '../games/enchanted_forest/turn_checks.py',
       '../games/enchanted_forest/scenarios.py', '../games/sleigh_chase/scenarios.py',

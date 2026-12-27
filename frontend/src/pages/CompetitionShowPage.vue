@@ -27,6 +27,7 @@
           </template>
           <b v-else>{{ view.played }} / {{ view.games.length }}</b>
         </div>
+        <MatchSound v-if="supportsGameSound(game?.slug)" ref="sound" :blizzard="blizzard" class="show-full" />
         <button
           v-if="fullscreenAvailable"
           type="button"
@@ -54,6 +55,7 @@
           :game="game"
           :index="index"
           :frame="frame"
+          @sound="sound?.play($event)"
         />
         <div v-if="!playing" :key="choosing ? 'lineup' : phase" class="show-scene" :class="{ dense: dense }">
           <template v-if="phase === 'intro'">
@@ -270,6 +272,8 @@ import { useRoute } from 'vue-router';
 import AppIcon from '../components/AppIcon.vue';
 import LineupDesk from '../components/LineupDesk.vue';
 import ArenaBot from '../components/ArenaBot.vue';
+import MatchSound from '../components/MatchSound.vue';
+import { isBlizzard, supportsGameSound } from '../lib/gameSounds';
 import ProjectedMatch from '../components/show/ProjectedMatch.vue';
 import StageBackdrop from '../components/show/StageBackdrop.vue';
 import ShowResults from '../components/show/ShowResults.vue';
@@ -284,6 +288,8 @@ const { view, show, game, frame, index, elapsed, busy, error, staff, reconnectin
   useCompetitionShow(id);
 const phase = computed(() => show.value?.phase);
 const playing = computed(() => phase.value === 'playing');
+const blizzard = computed(() => playing.value && !show.value?.paused_at && !reconnecting.value &&
+  !error.value && isBlizzard(frame.value?.frame));
 const rules = computed(() => view.value?.competition.lineup_rules);
 const choosing = computed(() => phase.value === 'selection');
 const timeLeft = computed(() => Math.max(0, Math.ceil(((show.value?.duration_ms ?? 0) - elapsed.value) / 1000)));
@@ -294,6 +300,7 @@ const ready = (id: string) => selection.value?.ready_counts[id] ?? 0;
 const live = computed(() => view.value?.competition.status !== 'finished');
 const failed = computed(() => view.value?.match.tie_break_reason?.startsWith('Сбой'));
 const selected = ref<string[]>([]);
+const sound = ref<InstanceType<typeof MatchSound>>();
 const screen = ref<HTMLElement>();
 const main = ref<HTMLElement>();
 const dense = computed(() => {

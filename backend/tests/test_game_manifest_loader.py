@@ -288,6 +288,7 @@ def test_same_version_can_enable_closed_lineups_for_an_existing_catalog(containe
     game = catalog.get_game_by_slug(manifest.id)
     version = game.active_version
     version.team_play.pop("closed_lineups")
+    version.team_play.pop("captain_fills_vacancies")
     for role in version.team_play["character_types"]:
         if role.get("maximum") is None:
             role.pop("maximum", None)
@@ -295,4 +296,29 @@ def test_same_version_can_enable_closed_lineups_for_an_existing_catalog(containe
     catalog.sync_metadata_from_manifest(game.game_id, manifest.to_register_input())
     current = catalog.get_game_by_slug(manifest.id).active_version
     assert current.version_id == version.version_id
+    assert current.team_play["captain_fills_vacancies"] is True
     assert current.team_play["closed_lineups"]["initiative"] == manifest.team_play.closed_lineups.initiative
+
+
+@pytest.mark.parametrize("slug, previous", [("enchanted_forest", 180), ("sleigh_chase", 220)])
+def test_existing_winter_lobby_follows_manifest_team_settings(container, slug, previous):
+    from training_lobby.application.service import CreateLobbyInput
+    from training_lobby.domain.model import LobbyAccess, LobbyKind
+
+    manifest = load_game_manifest(_repo_root() / "games" / slug / "manifest.yaml")
+    catalog = container.game_catalog
+    game = catalog.get_game_by_slug(manifest.id)
+    game.active_version.team_play["frame_ms"] = previous
+    game.active_version.team_play.pop("captain_fills_vacancies")
+    catalog._repository.save(game)
+    service = container.training_lobby
+    lobby = service.create_lobby(CreateLobbyInput(
+        game.game_id, "Зимний матч", LobbyKind.TRAINING, LobbyAccess.PUBLIC, None, 2,
+    ))
+    lobby.roster["frame_ms"] = previous
+    service._repository.save(lobby)
+    catalog.sync_metadata_from_manifest(game.game_id, manifest.to_register_input())
+    version = catalog.get_version(game.game_id, lobby.game_version_id)
+    assert version.team_play["captain_fills_vacancies"] is True
+    assert version.frame_ms == 457
+    assert service.get_live_view(lobby.lobby_id, "viewer").cycle_frame_ms == 457

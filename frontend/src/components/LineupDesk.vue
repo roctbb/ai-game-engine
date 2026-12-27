@@ -14,7 +14,14 @@
     </div>
     <div class="desk-grid">
       <div>
-        <h3>Моя программа</h3>
+        <h3>{{ mySlots.length > 1 ? 'Мои программы' : 'Моя программа' }}</h3>
+        <div v-if="mySlots.length > 1" class="choices mb-2" role="group" aria-label="Мои места">
+          <button v-for="slot in mySlots" :key="slot" type="button" :disabled="sending"
+            :aria-pressed="slot === mine.slot" @click="selectedSlot = slot">
+            <strong>Место {{ rules.slots.indexOf(slot) + 1 }}</strong>
+            <small>{{ rules.titles[mine.choices[slot]] }} {{ mine.confirmed.includes(slot) ? '✓' : '' }}</small>
+          </button>
+        </div>
         <div class="choices">
           <button v-for="program in programs" :key="program.key" type="button"
             :disabled="!canChoose || !!program.blocked"
@@ -25,7 +32,7 @@
         </div>
         <div class="allies">
           <div v-for="(slot, i) of rules.slots" :key="slot" class="ally">
-            <span>{{ view.members(mine.team_id)[i] || slot }}{{ slot === mine.slot ? ' (вы)' : '' }}</span>
+            <span>{{ view.members(mine.team_id)[i] || slot }}{{ mySlots.includes(slot) ? ' (вы)' : '' }}</span>
             <b>{{ rules.titles[mine.choices[slot]] }}</b>
             <span v-if="mine.confirmed.includes(slot)" class="ready"><AppIcon name="check" />Готов</span>
             <span v-else class="hint">{{ seconds === null ? 'Ждёт' : 'Выбирает' }}</span>
@@ -90,7 +97,19 @@ const matchId = computed(() => {
   const match = view.value?.match;
   return match && !Object.keys(match.selection?.characters ?? {}).length ? match.match_id : '';
 });
-const mine = shallowRef<PersonalLineup | null>(null);
+const ballot = shallowRef<PersonalLineup | null>(null);
+const selectedSlot = ref('');
+const mySlots = computed(() => {
+  const view = ballot.value;
+  if (!view) return [];
+  return rules.value?.slots.filter(slot => view.programs_by_slot?.[slot] || slot === view.slot) ?? [];
+});
+const mine = computed(() => {
+  const view = ballot.value;
+  if (!view) return null;
+  const slot = mySlots.value.includes(selectedSlot.value) ? selectedSlot.value : view.slot;
+  return { ...view, slot, programs: view.programs_by_slot?.[slot] ?? view.programs };
+});
 const remaining = ref(0);
 const sending = ref(false);
 const problem = ref('');
@@ -113,7 +132,7 @@ const opponents = computed(() => {
 let poll = 0, clock = 0, serial = 0;
 function apply(result: PersonalLineup | null) {
   window.clearInterval(clock);
-  mine.value = result?.match_id === matchId.value ? result : null;
+  ballot.value = result?.match_id === matchId.value ? result : null;
   remaining.value = mine.value?.remaining_ms ?? 0;
   if (remaining.value && !mine.value?.paused) {
     const end = performance.now() + remaining.value;
@@ -148,8 +167,11 @@ async function vote(character: string, confirm: boolean) {
   sending.value = true;
   problem.value = '';
   try {
-    const result = await chooseProgram(props.competition.competition_id, matchId.value, character, confirm);
-    if (stamp === serial) apply(result);
+    const result = await chooseProgram(props.competition.competition_id, matchId.value, character, confirm, mine.value?.slot);
+    if (stamp === serial) {
+      apply(result);
+      if (confirm) selectedSlot.value = mySlots.value.find(slot => !result.confirmed.includes(slot)) ?? mine.value?.slot ?? '';
+    }
   } catch (e) {
     if (stamp === serial) problem.value = e instanceof Error ? e.message : 'Не удалось сохранить выбор';
   } finally {
@@ -164,6 +186,7 @@ function reset() {
   sending.value = false;
   problem.value = '';
   clearTimeout(poll);
+  selectedSlot.value = '';
   apply(null);
 }
 watch(matchId, () => { reset(); void sync(); }, { immediate: true });

@@ -56,7 +56,7 @@ def _play_hosted_series(client, cid, runs, teacher, student, monkeypatch):
     intro = see("intro")
     show = intro["competition"]["hosted_show"]
     assert sorted(map(len, show["member_names"].values())) == [3] * 5
-    assert intro["game"]["renderer_url"] and 1 < show["frame_count"] <= 321
+    assert intro["game"]["renderer_url"] and 1 < show["frame_count"] <= 331
     assert {run.result_summary["replay_frame_count"] for run in runs} == {show["frame_count"]}
     assert not intro["competition"]["last_scheduled_run_ids"]
     assert not intro["competition"]["winner_team_ids"]
@@ -280,20 +280,22 @@ def test_five_teams(distributed, client, teacher_headers, monkeypatch, presentat
         recording = replay.json()
         frames = recording["frames"]
         last = frames[-1]["frame"]
-        assert 1 < len(frames) == last["tick"] + 1 <= 321
+        assert 1 < len(frames) == last["tick"] + 1 <= 331
         assert frames[-1]["phase"] == "finished"
         assert last["event_left"] == last["turns_left"] == 0
-        assert last["turn_limit"] == 320 and last["next_event"] is None
+        assert last["turn_limit"] == 330 and last["next_event"] is None
         star = max(t["lights"] for t in last["teams"].values()) >= 4
         assert last["finish_reason"] == ("star" if star else "turn_limit")
-        assert star or last["tick"] == 320
+        assert star or last["tick"] == 330
         for item in frames[:-1]:
             frame = item["frame"]
-            assert frame["turns_left"] == 320 - frame["tick"]
+            assert frame["turns_left"] == 330 - frame["tick"]
             assert all(team["lights"] < 4 for team in frame["teams"].values())
-            if 200 <= frame["tick"] < 220:
+            if 120 <= frame["tick"] < 150:
+                assert frame["event"] == "big_bases" and frame["event_left"] == 150 - frame["tick"]
+            if 210 <= frame["tick"] < 230:
                 assert frame["event"] == "blizzard"
-            if frame["tick"] >= 220:
+            if frame["tick"] >= 230:
                 assert frame["event"] == "big_bases"
                 assert frame["event_left"] == frame["turns_left"]
                 assert all(len(team["base_zones"]) == 2 for team in frame["teams"].values())

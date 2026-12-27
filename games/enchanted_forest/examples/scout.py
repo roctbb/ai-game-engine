@@ -42,12 +42,14 @@ def make_move(x, y, field, state):
     if not me["snow"]:
         return "collect"
     enemies = {pos for pos, p in state["players"].items() if p["team_id"] != me["team_id"] and p["gifts"]}
+    # В таймере есть и свои сугробы. Они тоже останавливают снежок.
+    barriers = state["drift_turns"]
     for dx, dy, step in directions:
         for i in range(1, me["reach"] + 1):
             q = x + dx * i, y + dy * i
             if q in enemies:
                 return "shoot_" + step
-            if q in walls or q in drifts:
+            if q in walls or q in barriers:
                 break
     goals = gifts
     if me["gifts"] >= 2 or (me["gifts"] and not goals):

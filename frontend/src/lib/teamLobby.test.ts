@@ -74,12 +74,12 @@ describe('командное лобби', () => {
       { key: 'deer', title: 'Олень', description: '' },
     ];
     const players = rosterPlayers(team, roster, slots, lineup);
-    expect([...fullRoles(types, players, 'p1')]).toEqual(['elf']);
+    expect(fullRoles(types, players, 'p1').get('elf')?.map(p => p.name)).toEqual(['Оля']);
     expect(fullRoles(types, players, 'p2').size).toBe(0);
     const pair = players.map(p => ({ ...p, character: 'grinch' }));
     expect(fullRoles(types, pair, 'p1').size).toBe(0);
-    expect([...fullRoles(types, pair, 'p3')]).toEqual(['grinch']);
-    expect([...fullRoles(types, rosterPlayers(lab, roster, slots, lineup), 'p1')]).toEqual(['elf']);
+    expect(fullRoles(types, pair, 'p3').get('grinch')?.map(p => p.name)).toEqual(['Ира', 'Оля']);
+    expect(fullRoles(types, rosterPlayers(lab, roster, slots, lineup), 'p1').get('elf')?.[0].slot).toBe('p2');
   });
   it('открывает личный запасной черновик, сохраняя основного героя и его код', () => {
     const elf = { slot: 'p1', character: 'elf', code: 'other', published: 2, revision: 3 };
@@ -89,6 +89,28 @@ describe('командное лобби', () => {
     expect(draftKey('room', data, elf)).toBe('arena:draft:room:a1:elf');
     expect(activePosition(data, '', 'missing')).toEqual(author);
     expect(activePosition(data, '')?.code).toBe('main');
+  });
+
+  it('разделяет черновики капитана по местам и сохраняет личное место участника', () => {
+    const extra = {
+      slot: 'p3', character: 'deer', code: 'third',
+      reserves: { elf: { slot: 'p3', character: 'elf', code: 'third reserve' } },
+    };
+    const author = { ...roster.members.a1, code: 'first', covers: { p3: extra } };
+    const data = { ...roster, me: 'a1', members: { ...roster.members, a1: author } };
+    const players = rosterPlayers(team, data, slots, lineup);
+    expect(players.map(p => p.uid)).toEqual(['a1', 'a2', 'a1']);
+    expect(players.filter(p => !p.covered)).toHaveLength(2);
+    expect(players[2].seatNumber).toBe(3);
+    const roles = [{ key: 'deer', title: 'Олень', description: '', maximum: 1 }];
+    const holder = fullRoles(roles, players, 'p1').get('deer')?.[0];
+    expect(holder).toMatchObject({ name: 'Ира', slot: 'p3', covered: true });
+    expect(activePosition(data, 'p3')?.code).toBe('third');
+    expect(activePosition(data, 'p3', 'elf')?.code).toBe('third reserve');
+    expect(activePosition(data, 'p2')?.code).toBe('first');
+    expect(draftKey('room', data, author)).toBe('arena:draft:room:a1:deer');
+    expect(draftKey('room', data, extra)).not.toBe(draftKey('room', data, author));
+    expect(activePosition({ ...roster, me: 'a1' }, 'p3')?.slot).toBe('p1');
   });
 
   it('показывает игроков в порядке мест, отдельно от свободных игроков и ботов', () => {

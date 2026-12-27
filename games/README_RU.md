@@ -13,6 +13,10 @@
 В существующей БД миграция `0017_remove_intro_tasks` удаляет их записи и связанные
 попытки, повторы и рабочие команды. Перед обновлением сохраняется резервная копия БД.
 
+## Время на ход
+
+На каждый вызов программы движок даёт 0,5 секунды процессорного времени. Общего лимита для бота на матч нет. При первом и втором превышении бот пропускает ход. При третьем движок отключает его до конца матча, даже если превышения были не подряд. Если программа не успела запуститься за 0,5 секунды, она отключается сразу. В новой партии счётчик обнуляется.
+
 ## Как пользоваться каталогом
 
 1. Выбирайте задачу по механике: движение, сбор, выживание, защита или логика. Метка сложности сама по себе не определяет глубину игры.
@@ -55,7 +59,7 @@
 | [Дуэль защитников](defender_duel/player_guide_ru.md) | `defender_duel` | 2 | hard | Распределять деньги между башнями, доходом и отправкой отрядов сопернику | `examples/balanced.py` |
 | [Дуэль коней](knight_duel/player_guide_ru.md) | `knight_duel` | 2 | medium | BFS ходами коня: список направлений отличается от обычных up/down/left/right | `examples/demo.py` |
 | [Дуэль на конвейерах](conveyor_gem_duel/player_guide_ru.md) | `conveyor_gem_duel` | 2 | hard | Вычислять конец цепочки стрелок и сравнивать выигрыш от сдвигов с ценой кристалла | `examples/demo.py` |
-| [Заколдованный лес](enchanted_forest/player_guide_ru.md) | `enchanted_forest` | 2–4 тройки | hard | Выбрать состав тройки, доставлять подарки, перехватывать соперников и управлять сугробами | `examples/courier.py`, `examples/scout.py`, `examples/defender.py` |
+| [Заколдованный лес](enchanted_forest/player_guide_ru.md) | `enchanted_forest` | 2–4 команды по 1–3 игрока | hard | Выбрать трёх героев, доставлять подарки, перехватывать соперников и управлять сугробами | `examples/courier.py`, `examples/scout.py`, `examples/defender.py` |
 | [Захват территории](territory_capture/player_guide_ru.md) | `territory_capture` | 2–4 | hard | Замыкать области и перерезать незавершённые следы соперников | `examples/rectangles.py` |
 | [Захват флага](capture_flag/player_guide_ru.md) | `capture_flag` | 2–4 | medium | Общий флаг, возврат на базу, выстрелы по носителю флага и ограниченное строительство стен | `examples/demo.py` |
 | [Звезды на дороге](road_star_duel/player_guide_ru.md) | `road_star_duel` | 2 | hard | Проверять клетку до и после движения машин, учитывать выезд с другого края полосы | `examples/demo.py` |
@@ -65,7 +69,7 @@
 | [Монеты и ловушки](trap_coin_duel/player_guide_ru.md) | `trap_coin_duel` | 2 | medium | Оценка выгоды хода: сравнивайте расстояние до цели, очки за нее, близость соперника и будущие клетки движущихся ловушек | `examples/demo.py` |
 | [Охотник и беглец](tag_arena/player_guide_ru.md) | `tag_arena` | 2 | medium | Командная стратегия: у каждой команды есть беглец для сбора звезд и охотник для поимки чужого беглеца | `examples/runner_bfs.py`, `examples/hunter_bfs.py` |
 | [Планетные войны](planet_wars/player_guide_ru.md) | `planet_wars` | 2–4 | hard | Производить корабли, прогнозировать перелёты и одновременно захватывать планеты | `examples/expansion.py` |
-| [Погоня за санями](sleigh_chase/player_guide_ru.md) | `sleigh_chase` | 2 тройки | medium | Первыми доставить 7 подарков или набрать больше очков за 300 ходов | `examples/elf.py`, `examples/gunner.py`, `examples/snowman.py` |
+| [Погоня за санями](sleigh_chase/player_guide_ru.md) | `sleigh_chase` | 2 команды по 1–3 игрока | medium | Первыми доставить 7 подарков или набрать больше очков за 300 ходов | `examples/elf.py`, `examples/gunner.py`, `examples/snowman.py` |
 | [Танки](tanks/player_guide_ru.md) | `tanks` | 2–16 | hard | Координировать водителя и поддержку, выжить и разрушить базу DareAncient | `examples/coin_shooter.py`, `examples/support_boost.py` |
 | [Яблочный рынок](apple_market/player_guide_ru.md) | `apple_market` | 2–4 | medium | Доставлять яблоки на базу, превращать их в сок и решать, когда потратить яблоко на бросок | `examples/demo.py` |
 

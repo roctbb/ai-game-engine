@@ -411,7 +411,7 @@ class CompetitionService:
 
     def choose_program(
         self, competition_id: str, *, match_id: str, team_id: str | None, subject: str,
-        character: str, confirm: bool,
+        character: str, confirm: bool, slot: str | None = None,
     ) -> dict | None:
         # Competing confirmations, the deadline and host commands share the same lock.
         with self._mutation(competition_id):
@@ -425,7 +425,7 @@ class CompetitionService:
             if show.due(utc_now()):
                 self._seal_selection(competition)
                 raise InvariantViolationError("Время выбора истекло")
-            ready = self._lineups.choose(competition, team_id, subject, character, confirm=confirm)
+            ready = self._lineups.choose(competition, team_id, subject, character, confirm=confirm, slot=slot)
             if ready:
                 self._seal_selection(competition)
             else:

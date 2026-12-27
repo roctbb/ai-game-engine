@@ -6,6 +6,7 @@ import lockUrl from 'pyodide/pyodide-lock.json?url';
 import worker from './worker.js?raw';
 import type { Layout } from './layout';
 import runner from './scenario_runner.py?raw';
+import botRuntime from '../../../../services/worker/src/worker_service/arena_bot_runtime.py?raw';
 import forestScenarios from '../../../../games/enchanted_forest/scenarios.py?raw';
 import sleighScenarios from '../../../../games/sleigh_chase/scenarios.py?raw';
 import sleighEngine from '../../../../games/sleigh_chase/engine.py?raw';
@@ -112,7 +113,7 @@ export async function runChecks(game: CheckGame, code: string, role: string, sig
         else if (data.done) resolve();
         else fail();
       };
-      frame.onload = () => frame.contentWindow?.postMessage({ script, input: { files, engine, checks, scenarios, runner, code, role, plan } }, '*', [port2]);
+      frame.onload = () => frame.contentWindow?.postMessage({ script, input: { files, botRuntime, engine, checks, scenarios, runner, code, role, plan } }, '*', [port2]);
       document.body.appendChild(frame);
     });
   } finally {

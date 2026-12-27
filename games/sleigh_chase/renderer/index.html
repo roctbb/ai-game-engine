@@ -73,6 +73,7 @@
       border-radius: 8px;
       font-size: 13px;
       white-space: pre-line;
+      max-width: min(340px, 92vw);
     }
     header,
     #teams,
@@ -687,6 +688,22 @@
       #melt:not([hidden]) { gap: .3em; }
       #melt svg { display: none; }
     }
+    .inventory[data-bot] > span:last-of-type,
+    .inventory[data-bot] .hit-count:not([hidden]) { display: none; }
+    .inventory[data-bot]::after {
+      content: attr(data-bot);
+      margin-left: auto;
+      flex: none;
+      font-size: .88em;
+      font-weight: 750;
+      line-height: 1.4;
+      color: #362408;
+      background: #ffd05a;
+      padding: 0 .45em;
+      border-radius: .4em;
+    }
+    .inventory.bot-off[data-bot]::after { color: #fff; background: #b62037; }
+    .inventory.bot-off canvas { filter: grayscale(1); }
   </style>
   <div id="cover"><img src="splash.webp" alt="" />Погоня за санями</div>
   <canvas id="sky"></canvas>
@@ -1066,7 +1083,7 @@
     ];
     function icedPortrait(p, color, strength = 1) {
       const remaining = p.stun;
-      if (!strength) return portrait(p.role, color);
+      if (!strength) return heroPortrait(p, color);
       c.save();
       c.globalAlpha *= strength;
       shape(frostEdge, '#28b7ee');
@@ -1104,7 +1121,7 @@
       c.restore();
       c.save();
       c.scale(1 - strength * 0.16, 1 - strength * 0.16);
-      portrait(p.role, color);
+      heroPortrait(p, color);
       c.restore();
       c.save();
       c.globalAlpha *= strength;
@@ -1219,7 +1236,7 @@
       c.translate(0, -jump);
       if (p.stun) icedPortrait(p, color);
       else if (thaw > 0) icedPortrait({ ...p, stun: 1 }, color, thaw);
-      else portrait(p.role, color);
+      else heroPortrait(p, color);
     }
     function between(a, b, u) {
       return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
@@ -1385,6 +1402,7 @@
         },
         0.96 + 0.55 * lift,
       );
+      botIcon(player, pos);
     }
     function snowWall(hp, grow, number, tint) {
       // A damaged fort keeps its full tile. The lower rail remains visible under a hero.
@@ -1443,6 +1461,66 @@
     function repaint() {
       cancelAnimationFrame(animation);
       paint(performance.now());
+    }
+    function botInfo(p) {
+      const s = p.bot_status;
+      if (!s) return '';
+      const when = s.turn ? 'Ход ' + s.turn : 'При запуске';
+      const reason = s.reason === 'timeout'
+        ? 'Превышен лимит времени' + (s.turn ? ' (' + s.count + ' из ' + s.limit + ')' : '')
+        : s.reason === 'compile' ? 'Синтаксическая ошибка' : 'Ошибка Python';
+      return when + ' · ' + reason + (s.disabled ? ' · Бот отключён до конца матча' : ' · Ход пропущен');
+    }
+    function botLabel(button, p) {
+      const s = p.bot_status;
+      button.classList.toggle('bot-off', !!s?.disabled);
+      if (s) button.dataset.bot = s.disabled ? 'Бот отключён' : 'Таймаут ' + s.count + '/' + s.limit;
+      else delete button.dataset.bot;
+      return s ? ' · ' + botInfo(p) : '';
+    }
+    function heroPortrait(p, color) {
+      if (!p.bot_status?.disabled) return portrait(p.role, color);
+      // Reuse the team portrait so only the hero loses colour, not ice or cargo.
+      const sprite = rowByPlayer.get(keyOf(p)).button.firstElementChild;
+      c.save();
+      c.filter = 'grayscale(1)';
+      c.drawImage(sprite, -40 / 2.4, -43 / 2.4, 80 / 2.4, 80 / 2.4);
+      c.restore();
+    }
+    function iconOffset([x, y]) {
+      return [x >= (model.size || model.width) - 1 ? -11 : 11, y < 0.5 ? -3 : -13];
+    }
+    function hoveredCell(x, y) {
+      // The badge can extend into the next tile. Give it the same tooltip as its owner.
+      for (const p of model.players) {
+        if (!p.bot_status) continue;
+        const [dx, dy] = iconOffset(p.pos);
+        if (Math.abs(x - coord(p.pos[0]) - dx) <= 11 && Math.abs(y - coord(p.pos[1]) - dy) <= 10)
+          return p.pos;
+      }
+      return [Math.floor(x / cell), Math.floor(y / cell)];
+    }
+    function botIcon(p, pos) {
+      if (!p.bot_status) return;
+      local(pos, () => {
+        c.translate(...iconOffset(pos));
+        if (!p.bot_status.disabled) {
+          dot(0, 0, 10, '#342638');
+          dot(0, 0, 8.3, '#ffcb30');
+          shape([[0, -5], [0, 0], [4, 2]], '#342638', 2.3);
+          return;
+        }
+        rect(-11, -8, 22, 18, 5, '#47182b');
+        rect(-9.5, -6.5, 19, 15, 4, '#e8203c');
+        shape([[0, -7], [0, -11]], '#47182b', 2.4);
+        dot(0, -11, 2.8, '#47182b');
+        dot(0, -11, 1.7, '#ff4957');
+        for (const x of [-4, 4]) {
+          shape([[x - 2, -3], [x + 2, 1]], '#fff', 1.9);
+          shape([[x + 2, -3], [x - 2, 1]], '#fff', 1.9);
+        }
+        rect(-3, 4, 6, 1.8, 0.9, '#fff');
+      });
     }
     function makeRow(p, tint) {
       const button = document.createElement('button');
@@ -1562,7 +1640,7 @@
         button.classList.toggle('frozen', !!p.stun);
         if (p.stun && p.role === 'gunner') freeze.classList.add('cannon');
         else freeze.classList.remove('cannon');
-        button.title = identity(p);
+        button.title = identity(p) + botLabel(button, p);
         if (p.stun)
           button.title +=
             (p.role === 'gunner' ? ' · Пушка замёрзла' : ' · Заморозка') +
@@ -2133,6 +2211,7 @@
       : 'Блок №' + e.wall_id + (shattered(e) ? ' разбит' : ' · 1/2');
     // The host allocates one interval for the entire volley. The close-ups
     // are consecutive, while the actual moves and return flights happen once.
+    const frameMs = 457;
     const impactAt = 0.49;
     const wide = { scale: 1, x: 0, y: 0 };
     let camera = wide,
@@ -2157,7 +2236,7 @@
       pickup = f.effects.find((e) => e.kind === 'pickup');
       delivery = f.effects.find((e) => e.kind === 'deliver');
       expiry = f.effects.find((e) => e.kind === 'expire');
-      const mainTime = Math.max(220, total);
+      const mainTime = Math.max(frameMs, total);
       deliveryStart = delivery ? mainTime / (mainTime + deliveryDuration) : 1;
       let offset = 0;
       shots = events.map((e, index) => {
@@ -2178,6 +2257,37 @@
       movementEnd = shots.length ? shots[0].endAt * 0.18 : pickup?.points ? 0.42 : 0.8;
       returnAt = shots.length ? lerp(shots.at(-1).begin, 1, 0.63) : 0.58;
       shownScore = '';
+    }
+    let soundProgress = 1;
+    function playCues(progress) {
+      if (progress <= soundProgress) return;
+      const crossed = (at) => soundProgress < at && at <= progress;
+      const sound = (cue) => parent.postMessage({ type: 'agp.renderer.sound', payload: { tick: model.tick, cue } }, '*');
+      if (!slowUntil && soundProgress === 0 && model.players.some((p) =>
+        p.bot_status?.disabled && (p.bot_status.turn === model.tick || (!p.bot_status.turn && model.tick === 1))
+      )) sound('bot_disabled');
+      const weather = model.weather?.kind;
+      if (!slowUntil && soundProgress === 0 && weather && weather !== prev.weather?.kind) {
+        if (weather === 'calm') sound('bell');
+        else if (['snowfall', 'wind', 'thaw'].includes(weather)) sound(weather);
+      }
+      for (const shot of shots) {
+        if (crossed(lerp(shot.begin, shot.endAt, 0.17) * deliveryStart)) sound('throw');
+        if (crossed(shot.land * deliveryStart)) {
+          if (shot.saved || shot.impact === 'wall') sound('block');
+          else if (shot.impact === 'hit' || shot.impact === 'gift') sound('hit');
+        }
+      }
+      // A pushed or repaired block keeps its ID. Only a new block is built.
+      if (crossed(movementEnd * deliveryStart * 0.5) && model.teams.some((team, i) =>
+        team.walls.some((w) => !prev.teams[i].walls.some((old) => old.id === w.id)))) sound('build');
+      if (pickup && crossed(movementEnd * deliveryStart)) sound('pickup');
+      if (!slowUntil && crossed(0.9) && model.effects.some((e) => e.kind === 'landing')) sound('gift');
+      if (crossed(delivery ? lerp(deliveryStart, 1, 0.21) : returnAt)) {
+        if (finalResult(model)) sound('finish');
+        else if (delivery) sound('deliver');
+      }
+      soundProgress = progress;
     }
     function currentShot(t) {
       if (!duration || t >= 1) return null;
@@ -2570,7 +2680,7 @@
         });
         const players = f.players.map((p, j) => {
           const hit = pending.find((s) => s.target === p);
-          return hit ? { ...prev.players[j], pos: hit.end } : p;
+          return hit ? { ...prev.players[j], pos: hit.end, bot_status: p.bot_status } : p;
         });
         scoreboard({
           ...f,
@@ -2790,6 +2900,7 @@
       const move = bounded(t / movementEnd);
       const impact = shots.length ? returnAt : 0.58;
       const blast = bounded((t - impact) / (1 - impact));
+      playCues(progress);
       reveal(t, active, arrival);
       camera = celebrating ? deliveryCamera(delivery, arrival) : shotCamera(active);
       // The cell can change under a stationary pointer when the replay advances.
@@ -2865,7 +2976,7 @@
           },
           1.18,
         );
-      const airborne = [];
+      const airborne = [], icons = [];
       const showOldCarrier = prev && ((expiry ? t < impact : move < 1) || (delivery && !arrival));
       for (let j = 0; j < f.players.length; j++) {
         const p = f.players[j],
@@ -2941,6 +3052,7 @@
           });
         }
         if (p.ammo !== undefined) snowballs(p, old, at, move);
+        if (p.bot_status) icons.push(() => botIcon(p, at));
       }
       baseChecks(f, arrival);
       if (active) {
@@ -2998,6 +3110,7 @@
         rect(x - w / 2, y - 7, w, 14, 6, color);
         label(text, x, y, white);
       }
+      icons.forEach((fn) => fn());
       airborne.forEach((fn) => fn());
       shotOverlay(active);
       if (celebrating) celebrate(delivery, arrival);
@@ -3014,6 +3127,7 @@
       colors = Object.fromEntries(f.teams.map((team, i) => [team.id, palette[1 - i]]));
       terrain(f);
       showConditions(f, false);
+      soundProgress = old && ms > 0 ? 0 : 1;
       prepareShots(f);
       $('#cover').hidden = true;
       $('#bell').textContent = slowUntil
@@ -3050,21 +3164,21 @@
       $('#slow').hidden = !lastHit || reduced;
       $('#slow').textContent = lastHit?.[0].effects.some((e) => e.protected) ? '↺ Защита' : '↺ Попадание';
       latest = f;
-      let ms = p.motion?.duration_ms ?? 220;
+      let ms = p.motion?.duration_ms ?? frameMs;
       // Only local playback may extend a legacy recording. A projected match
       // follows the shared server clock, at the same pace for all spectators.
       if (old && p.motion?.local_scale && !reduced) {
         const volley = shotEvents(f).reduce((sum, e) => sum + shotDuration(e), 0);
         const extra = Math.min(
           2000,
-          Math.max(220, volley) - 220 + (f.effects.some((e) => e.kind === 'deliver') ? deliveryDuration : 0),
+          Math.max(frameMs, volley) - frameMs + (f.effects.some((e) => e.kind === 'deliver') ? deliveryDuration : 0),
         );
         if (extra > (f.replay_hold_ms || 0)) {
           parent.postMessage(
             { type: 'agp.renderer.hold', payload: { tick: f.tick, replay_hold_ms: extra } },
             '*',
           );
-          ms = (220 + extra) * p.motion.local_scale;
+          ms = (frameMs + extra) * p.motion.local_scale;
         }
       }
       if (!slowUntil) display(f, old, ms);
@@ -3084,10 +3198,10 @@
     };
     function cellAt(e) {
       const r = board.getBoundingClientRect();
-      return [
-        Math.floor(((width * (e.clientX - r.left)) / r.width - camera.x) / (camera.scale * cell)),
-        Math.floor(((height * (e.clientY - r.top)) / r.height - camera.y) / (camera.scale * cell)),
-      ];
+      return hoveredCell(
+        (width * (e.clientX - r.left) / r.width - camera.x) / camera.scale,
+        (height * (e.clientY - r.top) / r.height - camera.y) / camera.scale,
+      );
     }
     const atCell = ([x, y]) => model?.players.find((p) => p.pos[0] === x && p.pos[1] === y);
     // The projected board is shared. Each bot sees its own base at y = 15.
@@ -3125,6 +3239,7 @@
       const i = y < model.river[x] ? 1 : 0;
       const wall = model.teams[i].walls.find((w) => wallPos(model, i, w).join() === q.join());
       const info = [p ? identity(p) + ' · ' + model.teams[p.side].name : ''];
+      if (p?.bot_status) info.push(botInfo(p));
       if (model.teams[0].pickups !== undefined && model.channel) {
         const selected = model.players.find((hero) => keyOf(hero) === tracked);
         for (const side of selected ? [selected.side] : [0, 1]) {

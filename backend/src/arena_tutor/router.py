@@ -230,7 +230,9 @@ def ask(
         raise InvariantViolationError("Выберите запуск для разбора хода")
     elif lobby and lobby.roster is not None:
         member = lobby.roster["members"][session.subject]
-        if member.get("slot") != question.slot or not member.get("character"):
+        if member.get("slot") != question.slot:
+            member = member.get("covers", {}).get(question.slot, {})
+        if not member.get("character"):
             raise ForbiddenError("Выберите своего персонажа")
         character = member["character"]
         if question.character and question.character != character:

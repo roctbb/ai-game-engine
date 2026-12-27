@@ -345,6 +345,7 @@ export interface PersonalLineup {
   team_id: string;
   slot: string;
   programs: Record<string, number>;
+  programs_by_slot?: Record<string, Record<string, number>>;
   choices: Record<string, string>;
   confirmed: string[];
   remaining_ms: number | null;
@@ -1042,9 +1043,9 @@ export function playLobby(payload: {
   });
 }
 
-export function createLobbyDuel(lobbyId: string, opponentTeamId: string, practice = false, practiceCharacter?: string): Promise<{ run_id: string; run_ids: string[] }> {
+export function createLobbyDuel(lobbyId: string, opponentTeamId: string, practice = false, practiceCharacter?: string, practiceSlot?: string): Promise<{ run_id: string; run_ids: string[] }> {
   return request(`/lobbies/${encodeURIComponent(lobbyId)}/duels`, {
-    method: 'POST', body: JSON.stringify({ opponent_team_id: opponentTeamId, practice, practice_character: practiceCharacter }),
+    method: 'POST', body: JSON.stringify({ opponent_team_id: opponentTeamId, practice, practice_character: practiceCharacter, practice_slot: practiceSlot }),
   });
 }
 
@@ -1237,9 +1238,9 @@ export function myLineup(id: string): Promise<PersonalLineup | null> {
   return request(`/competitions/${encodeURIComponent(id)}/lineup`, { cache: 'no-store' });
 }
 
-export function chooseProgram(id: string, matchId: string, character: string, confirm: boolean): Promise<PersonalLineup> {
+export function chooseProgram(id: string, matchId: string, character: string, confirm: boolean, slot?: string): Promise<PersonalLineup> {
   return request(`/competitions/${encodeURIComponent(id)}/lineup`, {
-    method: 'POST', body: JSON.stringify({ match_id: matchId, character, confirm }),
+    method: 'POST', body: JSON.stringify({ match_id: matchId, character, confirm, slot }),
   });
 }
 

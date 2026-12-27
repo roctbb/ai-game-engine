@@ -10,6 +10,8 @@ defineProps<{ name: string }>();
 const paths: Record<string, string[]> = {
   users: ['M15 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M12.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a4 4 0 0 1 3 4v2'],
   play: ['m8 5 11 7-11 7Z'],
+  sound: ['M11 4 5 9H2v6h3l6 5Z', 'M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14'],
+  muted: ['M11 4 5 9H2v6h3l6 5Z', 'm16 9 6 6m0-6-6 6'],
   pause: ['M8 5v14M16 5v14'],
   stop: ['M6 6h12v12H6Z'],
   previous: ['m14 6-6 6 6 6'],

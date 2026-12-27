@@ -67,7 +67,7 @@ def make_move(x, y, field, state):
                 gifts.add((a, b))
     directions = [(1, 0, "right"), (0, 1, "down"), (-1, 0, "left"), (0, -1, "up")]
     gate = rival_gate(state, me["team_id"])
-    if gate in drifts or state["tick"] >= 80:
+    if gate in state["drift_turns"] or state["tick"] >= 80:
         built = True
     if not me["snow"] or (not built and me["snow"] < 3):
         return "collect"
@@ -77,6 +77,8 @@ def make_move(x, y, field, state):
         (1, -1, "up_right"),
         (-1, -1, "up_left"),
     ]
+    # В таймере есть и свои сугробы. Они тоже останавливают снежок.
+    barriers = state["drift_turns"]
     for dx, dy, step in shots:
         for i in range(1, me["reach"] + 1):
             q = x + dx * i, y + dy * i
@@ -86,14 +88,14 @@ def make_move(x, y, field, state):
                 and (
                     (q[0] - dx, q[1]) in walls
                     or (q[0], q[1] - dy) in walls
-                    or (q[0] - dx, q[1]) in drifts
-                    or (q[0], q[1] - dy) in drifts
+                    or (q[0] - dx, q[1]) in barriers
+                    or (q[0], q[1] - dy) in barriers
                 )
             ):
                 break
             if q in targets:
                 return "shoot_" + step
-            if q in walls or q in drifts:
+            if q in walls or q in barriers:
                 break
     center = state["size"] // 2
     goals = {(center + dx * 3, center + dy * 3) for dx, dy, step in directions}

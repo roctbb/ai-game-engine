@@ -747,7 +747,7 @@ def create_duel(lobby_id: str, request: DuelRequest, session: AppSession = Depen
                 raise ForbiddenError("На дуэль вызывает капитан")
         runs = container.training_lobby.create_duel(
             lobby_id, lobby.actor(session), request.opponent_team_id, practice=request.practice,
-            practice_character=request.practice_character,
+            practice_character=request.practice_character, practice_slot=request.practice_slot,
         )
     return DuelResponse(run_id=runs[0], run_ids=runs)
 

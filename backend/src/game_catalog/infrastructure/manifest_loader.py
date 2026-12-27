@@ -42,6 +42,7 @@ class ClosedLineups(BaseModel):
 
 
 class TeamPlay(BaseModel):
+    captain_fills_vacancies: bool = False
     closed_lineups: ClosedLineups | None = None
     model_config = ConfigDict(extra="forbid")
     function: str = Field(default="make_move", pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$")

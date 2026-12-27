@@ -1,5 +1,5 @@
 // Appended to the two Pyodide scripts in a disposable, offline worker.
-self.onmessage = async ({ data: { files, engine, checks, scenarios, runner, code, role, plan } }) => {
+self.onmessage = async ({ data: { files, botRuntime, engine, checks, scenarios, runner, code, role, plan } }) => {
   try {
     // Serve only the packaged Python runtime. Never request packages from a CDN.
     self.fetch = async (url) => {
@@ -8,6 +8,7 @@ self.onmessage = async ({ data: { files, engine, checks, scenarios, runner, code
       return new Response(file);
     };
     const py = await self.loadPyodide({ indexURL: 'https://offline.invalid/', jsglobals: {} });
+    py.FS.writeFile('arena_bot_runtime.py', botRuntime);
     py.FS.writeFile('engine.py', engine);
     py.FS.writeFile('turn_checks.py', checks);
     py.FS.writeFile('scenarios.py', scenarios);

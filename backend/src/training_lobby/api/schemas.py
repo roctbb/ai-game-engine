@@ -95,6 +95,7 @@ class LobbyParticipantStatsResponse(BaseModel):
 
 class DuelRequest(BaseModel):
     practice_character: str | None = Field(default=None, max_length=32)
+    practice_slot: str = Field(default="", max_length=64)
     practice: bool = False
     opponent_team_id: str
 
