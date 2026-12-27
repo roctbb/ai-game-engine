@@ -660,6 +660,9 @@ def _build_package_archive(package_dir: Path, context_bytes: bytes | None = None
             )
         ]
         paths.append(
+            (Path(__file__).with_name("arena_bot_runtime.py"), ".agp-runtime/arena_bot_runtime.py")
+        )
+        paths.append(
             (Path(__file__).with_name("game_runtime.py"), ".agp-runtime/entry.py")
         )
         paths.append(

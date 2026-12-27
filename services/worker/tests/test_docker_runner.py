@@ -231,6 +231,15 @@ def test_parse_engine_payload_enforces_result_turn_limit() -> None:
         settings.result_max_turns = old_limit
 
 
+def test_engine_timeout_defaults_to_one_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    from worker_service.settings import Settings
+
+    monkeypatch.delenv("EXECUTION_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("ENGINE_TIMEOUT_CAP_SECONDS", raising=False)
+    defaults = Settings(_env_file=None)
+    assert defaults.execution_timeout_seconds == defaults.engine_timeout_cap_seconds == 60.0
+
+
 def test_engine_timeout_is_capped_to_one_minute() -> None:
     old_timeout = settings.execution_timeout_seconds
     old_cap = settings.engine_timeout_cap_seconds

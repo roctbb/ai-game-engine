@@ -1,4 +1,4 @@
-"""Optional, bounded bot diagnostics around an unchanged engine entrypoint.
+"""Per-program CPU limits and bounded diagnostics around a game entrypoint.
 
 This file is also included in isolated game archives; it only needs the stdlib.
 Player code keeps its existing signature, globals and restricted builtins.
@@ -8,6 +8,7 @@ from __future__ import annotations
 import builtins
 from contextlib import redirect_stdout
 import dis
+from functools import wraps
 from itertools import islice
 import json
 import math
@@ -17,6 +18,11 @@ import runpy
 import sys
 import tempfile
 import types
+
+if __package__:
+    from .arena_bot_runtime import BudgetExceeded, TurnBudget
+else:
+    from arena_bot_runtime import BudgetExceeded, TurnBudget
 
 
 class BoundedOutput:
@@ -75,12 +81,16 @@ def execute(entrypoint: str) -> None:
     if path := os.environ.pop("AGP_CONTEXT_PATH", None):
         os.environ["AGP_RUN_CONTEXT"] = Path(path).read_text(encoding="utf-8")
     context = json.loads(os.environ.get("AGP_RUN_CONTEXT", "{}"))
-    if context.get("run_kind") != "single_task":
-        runpy.run_path(entrypoint, run_name="__main__")
-        return
-    sources = context.get("codes_by_slot", {})
+    entrypoint = str(Path(entrypoint).resolve())
+    single = context.get("run_kind") == "single_task"
+    sources = context.get("codes_by_slot") or {}
     source_slots = {source.strip(): str(slot) for slot, source in sources.items() if isinstance(source, str)}
-    debug = context.get("debug_trace") is True
+    for player in context.get("participants") or ():
+        if isinstance(player, dict):
+            for slot, source in (player.get("codes_by_slot") or {}).items():
+                if isinstance(source, str):
+                    source_slots.setdefault(source.strip(), str(slot))
+    debug = single and context.get("debug_trace") is True
     events: list[dict[str, object]] = []
     calls: dict[int, dict[str, object]] = {}
     errors: set[tuple[str, object, str]] = set()
@@ -107,14 +117,56 @@ def execute(entrypoint: str) -> None:
             globals, locals = caller.f_globals, caller.f_locals if locals is None else locals
         elif locals is None:
             locals = globals
-        slot = source_slots.get(source.strip()) if isinstance(source, str) else None
-        if slot is not None:
-            try:
-                source = compile(source, f"<bot:{slot}>", "exec")
-            except SyntaxError as exc:
+        # Only intercept the engine loading a player into its own namespace.
+        # Engines using TurnBudget directly compile with their own filename.
+        if caller.f_code.co_filename != entrypoint or globals is not locals or globals is caller.f_globals:
+            return original_exec(source, globals, locals, **kwargs)
+        if isinstance(source, str):
+            mapped = source_slots.get(source.strip())
+            if mapped is None and "__builtins__" not in globals:
+                return original_exec(source, globals, locals, **kwargs)
+            values = caller.f_locals
+            slot = str(values.get("slot_key") or values.get("slot") or values.get("role") or mapped or "agent")
+        elif isinstance(source, types.CodeType) and source.co_filename.startswith("<bot:"):
+            slot = source.co_filename[5:-1]
+        else:
+            return original_exec(source, globals, locals, **kwargs)
+
+        budget = TurnBudget()
+        # Internal calls and recursion stay inside a single timed invocation.
+        scope = globals.copy()
+
+        def timeout(message):
+            events.append({"type": "bot_timeout", "role": slot, "slot_key": slot,
+                           "tick": tick_for(sys._getframe()), "message": message})
+
+        def load():
+            code = compile(source, f"<bot:{slot}>", "exec") if isinstance(source, str) else source
+            original_exec(code, scope, scope, **kwargs)
+
+        try:
+            budget.invoke(load, timeout, loading=True)
+        except SyntaxError as exc:
+            if single:
                 add_error(slot, 0, exc, exc.lineno)
-                raise
-        return original_exec(source, globals, locals, **kwargs)
+            raise
+        if budget.disabled:
+            return
+
+        def guarded(fn):
+            @wraps(fn)
+            def call(*args, **kw):
+                return budget.invoke(lambda: fn(*args, **kw), timeout)
+            return call
+
+        for name, value in scope.items():
+            if isinstance(value, types.FunctionType) and value.__globals__ is scope:
+                value = guarded(value)
+            elif name == "Bot" and isinstance(value, type):
+                for method, fn in vars(value).items():
+                    if isinstance(fn, types.FunctionType) and fn.__globals__ is scope:
+                        setattr(value, method, guarded(fn))
+            globals[name] = value
 
     def tick_for(frame) -> int:
         parent = frame.f_back
@@ -122,7 +174,7 @@ def execute(entrypoint: str) -> None:
             if parent is None:
                 break
             values = parent.f_locals
-            pc = values.get("print_context")
+            pc = values.get("print_context") or values.get("clock")
             if type(pc) is dict and type(pc.get("tick")) is int:
                 return max(0, pc["tick"])
             for key in ("turn", "tick", "turn_index"):
@@ -136,6 +188,8 @@ def execute(entrypoint: str) -> None:
         filename = frame.f_code.co_filename
         bot = filename.startswith("<bot:")
         fn = frame.f_locals.get("fn") if frame.f_code.co_name == "_safe_call" else None
+        if isinstance(fn, types.FunctionType):
+            fn = getattr(fn, "__wrapped__", fn)
         safe_call = isinstance(fn, types.FunctionType) and fn.__code__.co_filename.startswith("<bot:")
         if not bot and not safe_call:
             return None
@@ -161,6 +215,9 @@ def execute(entrypoint: str) -> None:
             failed = arg is None and "exception" in call and (
                 not bot or dis.opname[frame.f_code.co_code[frame.f_lasti]] not in ("RETURN_VALUE", "RETURN_CONST")
             )
+            if failed and isinstance(call["exception"][0], (BudgetExceeded, GeneratorExit)):
+                # Timeouts already have an event. Short-circuited generators close normally.
+                return trace
             if failed:
                 exc, line = call["exception"]
                 add_error(call["slot"], call["tick"], exc, line)
@@ -184,15 +241,21 @@ def execute(entrypoint: str) -> None:
 
     output = BoundedOutput()
     builtins.exec = instrumented_exec
-    sys.settrace(trace)
+    if single:
+        sys.settrace(trace)
     try:
         with redirect_stdout(output):
-            runpy.run_path(str(Path(entrypoint).resolve()), run_name="__main__")
-        payload = json.loads(output.last_line())
+            runpy.run_path(entrypoint, run_name="__main__")
+        result = output.last_line()
     finally:
-        sys.settrace(None)
+        if single:
+            sys.settrace(None)
         builtins.exec = original_exec
         output.stream.close()
+    if not events and not debug:
+        sys.stdout.write(result)
+        return
+    payload = json.loads(result)
     if events:
         payload.setdefault("events", []).extend(events)
     if errors:

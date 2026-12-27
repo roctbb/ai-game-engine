@@ -1,14 +1,21 @@
-from contextlib import contextmanager
 import ast
 import json
 import math
 import os
 import random
-import signal
 import traceback
 from dataclasses import dataclass, field
-from types import FrameType
 from typing import Any, Callable, Iterator
+
+
+try:
+    from arena_bot_runtime import TurnBudget
+except ModuleNotFoundError:
+    # Standalone simulations run from the source checkout, outside the worker archive.
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/worker/src/worker_service"))
+    from arena_bot_runtime import TurnBudget
 
 
 _MAP_TEMPLATE = """
@@ -49,7 +56,6 @@ _MAX_HEALTH = 50
 _STARTING_SHIELD = _MAX_HEALTH // 2
 _INITIAL_COINS = 30
 _COIN_SPAWN_CHANCE = 0.48
-_BOT_TIMEOUT_SECONDS = 0.4
 _ACTIONS = {
     "go_up",
     "go_down",
@@ -110,10 +116,6 @@ _ALLOWED_IMPORT_ROOTS = {
 }
 
 
-class _TurnTimeout(Exception):
-    pass
-
-
 @dataclass(slots=True)
 class BotProgram:
     key: str
@@ -122,6 +124,7 @@ class BotProgram:
     team_id: str
     code_object: object | None = None
     compile_error: str | None = None
+    budget: TurnBudget = field(default_factory=TurnBudget)
 
 
 @dataclass(slots=True)
@@ -396,40 +399,27 @@ def _choose_action(
         "__name__": f"tanks_ai_legacy_{program.key}",
         "__builtins__": _safe_builtins(events, program.key, print_context),
     }
-    try:
-        with _time_limit(_BOT_TIMEOUT_SECONDS):
-            exec(program.code_object, namespace, namespace)
-            fn = namespace.get("make_choice")
-            if not callable(fn):
-                raise RuntimeError("make_choice is not defined")
-            choice = fn(tank.x, tank.y, _clone_field(field_value))
-    except _TurnTimeout:
+    def choose():
+        exec(program.code_object, namespace, namespace)
+        fn = namespace.get("make_choice")
+        if not callable(fn):
+            raise RuntimeError("make_choice is not defined")
+        return fn(tank.x, tank.y, _clone_field(field_value))
+
+    def timed_out(message):
         tank.crashes += 1
         tank.last_error = "timeout"
-        events.append({"type": "bot_timeout", "tick": print_context["tick"] + 1, "role": program.key})
-        return "crash"
+        events.append({"type": "bot_timeout", "tick": print_context["tick"] + 1, "role": program.key,
+                       "team_id": program.team_id, "message": message})
+
+    try:
+        choice = program.budget.invoke(choose, timed_out, fallback="crash")
     except Exception as exc:
         tank.crashes += 1
         tank.last_error = f"{exc} {traceback.format_exc(limit=3)}"
         events.append({"type": "bot_crash", "tick": print_context["tick"] + 1, "role": program.key, "message": str(exc)})
         return "crash"
     return choice if isinstance(choice, str) else str(choice)
-
-
-@contextmanager
-def _time_limit(seconds: float) -> Iterator[None]:
-    previous_handler = signal.getsignal(signal.SIGALRM)
-
-    def handle_timeout(_signum: int, _frame: FrameType | None) -> None:
-        raise _TurnTimeout()
-
-    signal.signal(signal.SIGALRM, handle_timeout)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
-    try:
-        yield
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous_handler)
 
 
 def _safe_builtins(

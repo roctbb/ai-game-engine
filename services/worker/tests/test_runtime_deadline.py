@@ -33,3 +33,4 @@ def test_archive_cache_uses_contents_and_includes_runtime(tmp_path):
     with tarfile.open(fileobj=BytesIO(new), mode="r:gz") as archive:
         assert archive.extractfile("engine.py").read() == b"print('new')"
         assert ".agp-runtime/supervisor.py" in archive.getnames()
+        assert ".agp-runtime/arena_bot_runtime.py" in archive.getnames()

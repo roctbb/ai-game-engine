@@ -74,7 +74,7 @@ def install_command(base_url, worker_id, enrollment_key, slots):
             "-e",
             "AUTO_POLL_ENABLED=true",
             "-e",
-            "EXECUTION_TIMEOUT_SECONDS=20",
+            "EXECUTION_TIMEOUT_SECONDS=60",
             "-e",
             "REQUEST_TIMEOUT_SECONDS=30",
             image,
