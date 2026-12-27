@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import desc, select
+from sqlalchemy import case, desc, insert, select, update
 from sqlalchemy.orm import Session, defer, sessionmaker
 
 from execution.domain.model import Run, RunKind, RunStatus
 from execution.infrastructure.sqlalchemy_models import RunOrm
 from execution.infrastructure.sqlalchemy_repository import _map_run_from_orm, _map_run_to_orm
 from team_workspace.domain.model import Team, TeamSnapshot
+from team_workspace.infrastructure.sqlalchemy_models import WorkspaceTeamOrm
 from team_workspace.infrastructure.sqlalchemy_repository import _map_snapshot_to_orm, _map_team_to_orm
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus, LobbyTeamState
 from training_lobby.infrastructure.sqlalchemy_models import LobbyOrm, LobbyDraftOrm
@@ -55,6 +56,43 @@ class SqlAlchemyLobbyRepository:
             session.merge(_map_lobby_to_orm(lobby))
             if team:
                 session.merge(_map_team_to_orm(team))
+
+    def editor_drafts(self, lobby_id, subjects):
+        draft = LobbyDraftOrm
+        query = select(
+            draft.subject, draft.character, draft.slot_key, draft.revision,
+            case((draft.subject.in_(subjects), draft.code)),
+        ).where(draft.lobby_id == lobby_id)
+        revisions, drafts = {}, {}
+        with self._session_factory() as session:
+            for uid, role, slot, revision, code in session.execute(query):
+                revisions[uid, role, slot] = revision
+                if code is not None:
+                    drafts[uid, role, slot] = revision, code
+        return revisions, drafts
+
+    def save_edits(self, lobby, teams, drafts):
+        # The lobby lock spans the read and commit. Only touch fields changed by
+        # publication, and commit all slot revisions and the roster together.
+        with self._session_factory.begin() as session:
+            new, changed = [], []
+            for (uid, role, slot), (previous, revision, code) in drafts.items():
+                target = changed if previous else new
+                target.append(dict(lobby_id=lobby.lobby_id, subject=uid, character=role,
+                                   slot_key=slot, revision=revision, code=code))
+            if new:
+                session.execute(insert(LobbyDraftOrm), new)
+            if changed:
+                session.execute(update(LobbyDraftOrm), changed)
+            if teams:
+                session.execute(update(LobbyOrm).where(LobbyOrm.lobby_id == lobby.lobby_id)
+                                .values(roster_json=lobby.roster))
+                rows = [_map_team_to_orm(team) for team in teams]
+                session.execute(update(WorkspaceTeamOrm), [
+                    dict(team_id=row.team_id, slots_json=row.slots_json,
+                         role_programs=row.role_programs, lineup=row.lineup)
+                    for row in rows
+                ])
 
     def draft_revisions(self, lobby_id):
         with self._session_factory() as session:

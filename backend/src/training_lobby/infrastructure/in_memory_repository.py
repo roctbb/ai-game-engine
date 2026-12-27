@@ -14,6 +14,16 @@ class InMemoryLobbyRepository:
         if team:
             self.teams.save(team)
 
+    def editor_drafts(self, lobby_id, subjects):
+        revisions = self.draft_revisions(lobby_id)
+        return revisions, {key: self.draft(lobby_id, *key) for key in revisions if key[0] in subjects}
+
+    def save_edits(self, lobby, teams, drafts):
+        for (uid, role, slot), (_, revision, code) in drafts.items():
+            self.save_draft(lobby.lobby_id, uid, role, revision, code, slot)
+        for team in teams:
+            self.save_roster(lobby, team)
+
     def draft_revisions(self, lobby_id):
         return {(uid, role, slot): revision for (lid, uid, role, slot), (revision, _) in self._drafts.items() if lid == lobby_id}
 

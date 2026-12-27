@@ -1,7 +1,7 @@
 """Membership and publication inside the lobby mutation boundary."""
 
 import ast
-from copy import deepcopy
+from copy import copy, deepcopy
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -71,18 +71,26 @@ def cover_draft_key(slot: str) -> str:
 
 class Roster:
     def __init__(self, lobby, session, catalog, workspace, repository):
-        self.lobby = deepcopy(lobby)
-        require(lobby.roster is not None, "В этой игре нет совместных команд")
-        self.members = self.lobby.roster["members"]
-        self.invites = self.lobby.roster["invites"]
-        self.actor = session.subject
-        self.staff = session.role != UserRole.STUDENT
+        self._bind(lobby, session)
         self.workspace = workspace
         self.repo = repository
         version = catalog.get_version(lobby.game_id, lobby.game_version_id)
         self.config = version.team_play
         self.slots = version.required_slot_keys
         self.bounds = catalog.get_game(lobby.game_id).match_player_bounds
+
+    def for_editor(self, lobby, session):
+        editor = copy(self)
+        editor._bind(lobby, session)
+        return editor
+
+    def _bind(self, lobby, session):
+        self.lobby = deepcopy(lobby)
+        require(lobby.roster is not None, "В этой игре нет совместных команд")
+        self.members = self.lobby.roster["members"]
+        self.invites = self.lobby.roster["invites"]
+        self.actor = session.subject
+        self.staff = session.role != UserRole.STUDENT
 
     def join(self, session, code):
         if self.actor in self.members:

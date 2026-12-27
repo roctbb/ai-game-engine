@@ -83,3 +83,13 @@ def test_runtime_subsection_does_not_expose_its_parent_or_sibling_lesson():
         "### Следующий шаг\nПосле раздела\n## Цель\nВыйти на финиш."
     )
     assert _chapters(text) == {"Ограничения Python": "Доступны списки.", "Цель": "Выйти на финиш."}
+
+
+def test_live_debug_controls_and_distinct_time_limits_reach_the_tutor():
+    for slug in ("sleigh_chase_v1", "enchanted_forest_v1"):
+        guide = guide_for(slug)
+        for question in ("Как увидеть, что видит персонаж?", "Какой лимит времени?"):
+            text = select(guide, question, intent="chat")["Ограничения Python"]
+            assert "Несколько ходов" in text and "`state`" in text and "`print`" in text
+            assert "1 секунда процессорного времени" in text
+            assert "Время работы всего матча" in text

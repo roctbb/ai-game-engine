@@ -379,10 +379,11 @@ def _has_lobby_detail_access(
     container: ServiceContainer,
     session: AppSession,
     lobby_id: str,
+    lobby: Lobby | None = None,
 ) -> bool:
     if session.role in {UserRole.TEACHER, UserRole.ADMIN}:
         return True
-    lobby = container.training_lobby.get_lobby(lobby_id)
+    lobby = lobby or container.training_lobby.get_lobby(lobby_id)
     if lobby.fair_mode and lobby.status not in {LobbyStatus.STOPPED, LobbyStatus.CLOSED}:
         from training_lobby.application.guard import team_has_network
         binding = lobby.guard_bindings.get(lobby.actor(session), {})
@@ -1147,6 +1148,14 @@ def update_roster(lobby_id: str, request: RosterAction,
                   session: AppSession = Depends(get_current_session),
                   container: ServiceContainer = Depends(get_container)):
     service = container.training_lobby
+    if request.action in ("draft", "publish"):
+        return service.code_edits.submit(
+            service, lobby_id, session, request,
+            lambda actor, lobby: _has_lobby_detail_access(
+                container=container, session=actor, lobby_id=lobby_id, lobby=lobby
+            ),
+            lambda: _has_lobby_locking_competition(container, lobby_id),
+        )
     with service.mutation(lobby_id):
         _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
         roster = service.roster(lobby_id, session)

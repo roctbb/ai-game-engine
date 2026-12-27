@@ -14,6 +14,7 @@ from execution.domain.model import Run, RunKind, RunStatus, WorkerStatus
 from execution.domain.result_payload import longest_replay, replay_timing
 from game_catalog.application.service import GameCatalogService
 from team_workspace.application.service import TeamWorkspaceService
+from training_lobby.application.publication import CodeEdits
 from training_lobby.application.repositories import DuelQueue, LobbyRepository
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus, LobbyTeamState
 from shared.config.settings import settings
@@ -324,6 +325,7 @@ class TrainingLobbyService:
         self._matchmaking_locks: dict[str, RLock] = {}
         self._last_viewer_marked: dict[tuple[str, str], datetime] = {}
         self._mutation_state = local()
+        self.code_edits = CodeEdits()
         self._released_at: dict[str, float] = {}
         self._participant_stats_cache: dict[
             str,
@@ -365,15 +367,19 @@ class TrainingLobbyService:
     @contextmanager
     def mutation(self, lobby_id: str):
         from training_lobby.application.guard import request_admissions
-        from shared.kernel import ForbiddenError
 
         with self._lobby_mutation(lobby_id):
             admission = request_admissions.get().get(lobby_id)
             if admission:
-                lobby = self.get_lobby(lobby_id)
-                if (lobby.guard_version, lobby.guard_room_id, lobby.guard_actor_id) != admission:
-                    raise ForbiddenError("Условия учебной сети изменились. Повторите вход.")
+                self.check_admission(self.get_lobby(lobby_id), admission)
             yield
+
+    @staticmethod
+    def check_admission(lobby, admission):
+        from shared.kernel import ForbiddenError
+
+        if admission and (lobby.guard_version, lobby.guard_room_id, lobby.guard_actor_id) != admission:
+            raise ForbiddenError("Условия учебной сети изменились. Повторите вход.")
 
     def roster(self, lobby_id, session):
         from training_lobby.application.roster import Roster
