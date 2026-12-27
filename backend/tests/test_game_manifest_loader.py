@@ -320,5 +320,5 @@ def test_existing_winter_lobby_follows_manifest_team_settings(container, slug, p
     catalog.sync_metadata_from_manifest(game.game_id, manifest.to_register_input())
     version = catalog.get_version(game.game_id, lobby.game_version_id)
     assert version.team_play["captain_fills_vacancies"] is True
-    assert version.frame_ms == 457
-    assert service.get_live_view(lobby.lobby_id, "viewer").cycle_frame_ms == 457
+    assert version.frame_ms == 400
+    assert service.get_live_view(lobby.lobby_id, "viewer").cycle_frame_ms == 400

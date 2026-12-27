@@ -254,14 +254,15 @@
       tick = Math.max(0, Math.min(n, match.frames.length - 1));
       seek.value = tick;
       const row = match.frames[tick];
-      // Older tournaments did not reserve a separate pause for scoring.
+      // Older tournaments may have shorter close-ups or no scoring pause.
+      const frameMs = 400;
       const delivery = row.frame.effects.some((e) => e.kind === 'deliver');
       const volley = row.frame.effects
         .filter((e) => e.kind === 'shot')
-        .reduce((n, e) => n + (e.protected ? 1500 : e.impact === 'hit' ? 1200 : 680), 0);
-      const ms =
-        (delivery ? Math.min(2457, Math.max(457, volley) + 1150) : 457 + row.frame.replay_hold_ms) /
-        Number($('#speed').value);
+        .reduce((n, e) => n + (e.protected ? 1750 : e.impact === 'hit' ? 1400 : 800), 0);
+      const extra = Math.max(0, volley - frameMs) + (delivery ? 1150 : 0);
+      const hold = Math.min(2000, Math.max(row.frame.replay_hold_ms || 0, extra));
+      const ms = (frameMs + hold) / Number($('#speed').value);
       send('state', { ...row, motion: { duration_ms: animate ? ms : 0 } });
       if (tick === match.frames.length - 1) playing = false;
       play.textContent = playing ? 'Пауза' : tick === match.frames.length - 1 ? 'Заново' : 'Старт';

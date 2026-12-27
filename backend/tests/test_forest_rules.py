@@ -414,10 +414,10 @@ def test_fireworks_share_one_wide_shot_after_the_volley():
     assert forest.replay_hold_ms([delivery], None) == 0
     assert forest.replay_hold_ms([delivery, lights[0]], None) == forest.FIREWORK_HOLD_MS
     assert forest.replay_hold_ms(lights, None) == forest.FIREWORK_HOLD_MS
-    assert forest.replay_hold_ms([hit, *lights], None) == 1200 - forest.FRAME_MS + forest.FIREWORK_HOLD_MS
+    assert forest.replay_hold_ms([hit, *lights], None) == 1400 - forest.FRAME_MS + forest.FIREWORK_HOLD_MS
     assert forest.replay_hold_ms([hit, hit, *lights], None) == 2000
     assert forest.replay_hold_ms(lights, "star") == forest.STAR_HOLD_MS
-    assert forest.replay_hold_ms([hit, hit, *lights], "star") == 2400 - forest.FRAME_MS
+    assert forest.replay_hold_ms([hit, hit, *lights], "star") == 2000
 
 
 def test_crowded_cabin_preserves_heroes_over_the_reserve():
@@ -583,11 +583,11 @@ def test_two_grinches_keep_individual_hit_totals_on_a_shared_target(game):
     "impacts, extra",
     [
         ([], 0),
-        (["miss"], 680 - forest.FRAME_MS),
-        (["hit"], 1200 - forest.FRAME_MS),
-        (["shield", "wall"], 1360 - forest.FRAME_MS),
-        (["miss", "hit"], 1880 - forest.FRAME_MS),
-        (["hit", "hit"], 2400 - forest.FRAME_MS),
+        (["miss"], 800 - forest.FRAME_MS),
+        (["hit"], 1400 - forest.FRAME_MS),
+        (["shield", "wall"], 1600 - forest.FRAME_MS),
+        (["miss", "hit"], 2200 - forest.FRAME_MS),
+        (["hit", "hit"], 2000),
         (["hit", "wall", "hit"], 2000),
         (["hit"] * 12, 2000),
     ],

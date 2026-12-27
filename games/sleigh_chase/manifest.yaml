@@ -14,7 +14,7 @@ learning_section: Соревновательные стратегии
 topics: [условия, координаты, координация]
 team_play:
   captain_fills_vacancies: true
-  frame_ms: 457
+  frame_ms: 400
   character_types:
     - key: elf
       title: Эльф

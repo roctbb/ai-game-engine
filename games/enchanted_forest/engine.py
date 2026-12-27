@@ -23,7 +23,7 @@ FIRST_FAIR_TURNS = 30
 FINAL_FAIR_TURNS = 100
 GIFTS_PER_LIGHT = 4
 WINNING_LIGHTS = 4
-FRAME_MS = 457
+FRAME_MS = 400
 FIREWORK_HOLD_MS = 900
 STAR_HOLD_MS = 1800
 MAX_HOLD_MS = 2000
@@ -675,7 +675,7 @@ def volley_hold_ms(shots):
         return 0
     # The host already includes one ordinary turn. The pause includes
     # time to read the result, even if the snowball travels just one cell.
-    duration = sum(1200 if cue["impact"] == "hit" else 680 for cue in shots)
+    duration = sum(1400 if cue["impact"] == "hit" else 800 for cue in shots)
     return min(MAX_HOLD_MS, duration - FRAME_MS)
 
 

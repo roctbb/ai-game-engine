@@ -1045,9 +1045,9 @@
     // Each frame describes the path since the previous tick, including one-cell hits.
     // One simultaneous volley. Run the step once and keep every shooter on the
     // field until the last close-up, even if the first shot hit that shooter.
-    const frameMs = 457;
+    const frameMs = 400;
     const stepAt = 0.21,
-      impactAt = 0.46;
+      impactAt = 0.49;
     const freezeAt = new Map();
     let flights = [],
       resolveAt = 0,
@@ -2419,7 +2419,7 @@
       // A synchronised screening always follows the server's recorded timing.
       if (motion?.local_scale && !reduced && frame?.tick === model?.tick + 1) {
         const shots = (frame.effects || []).filter((cue) => cue.kind === 'flight' && cue.impact);
-        const duration = shots.reduce((ms, shot) => ms + (shot.impact === 'hit' ? 1200 : 680), 0);
+        const duration = shots.reduce((ms, shot) => ms + (shot.impact === 'hit' ? 1400 : 800), 0);
         const extra = Math.min(2000, duration - frameMs);
         if (extra > (frame.replay_hold_ms || 0)) {
           parent.postMessage({ type: 'agp.renderer.hold', payload: { tick, replay_hold_ms: extra } }, '*');

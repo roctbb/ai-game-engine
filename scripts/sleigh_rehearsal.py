@@ -11,7 +11,7 @@ import time
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1] / "games" / "sleigh_chase"
-FRAME_MS = 457
+FRAME_MS = 400
 ROLES = ("elf", "gunner", "snowman")
 # Caution, lead the sleigh, target guns, break walls, rescue drops, repair.
 ROSTERS = {
@@ -77,7 +77,7 @@ def check_cover(frame, shot, previous):
     assert not elf["stun"] and tuple(elf["pos"]) == (x, y)
     assert x == shot["x"]
     assert max(abs(u - x), abs(v - y)) == 1
-    assert frame["replay_hold_ms"] >= 1500 - FRAME_MS
+    assert frame["replay_hold_ms"] >= 1750 - FRAME_MS
     shooter = shot["side"]
     hits = frame["teams"][shooter]["hits"] - previous["teams"][shooter]["hits"]
     walls = frame["teams"][side]["walls"]
@@ -271,7 +271,7 @@ def check_frames(frames):
         for e in f["effects"]:
             if e.get("impact") == "hit":
                 assert e["end"][1] not in (1, f["height"] - 2)
-                assert e["slot"] and e["target_slot"] and f["replay_hold_ms"] >= 1200 - FRAME_MS
+                assert e["slot"] and e["target_slot"] and f["replay_hold_ms"] >= 1400 - FRAME_MS
             if e["kind"] == "shot":
                 assert f["weather"]["kind"] != "blizzard"
                 if "protected" in e:

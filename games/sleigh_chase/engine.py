@@ -85,7 +85,7 @@ class Bot(TeamBot):
 
 
 WIDTH, HEIGHT, LIMIT = 21, 17, 300
-FRAME_MS = 457
+FRAME_MS = 400
 GIFT_TARGET = 7
 GIFT_TURN_LIMIT = 15
 MID_X, MID_Y = WIDTH // 2, HEIGHT // 2
@@ -187,7 +187,7 @@ def ready_to_fire(player, weather):
 def replay_hold_ms(effects):
     """Include the close-ups in the shared Arena clock."""
     volley = sum(
-        1500 if "protected" in e else 1200 if e["impact"] == "hit" else 680
+        1750 if "protected" in e else 1400 if e["impact"] == "hit" else 800
         for e in effects
         if e["kind"] == "shot"
     )

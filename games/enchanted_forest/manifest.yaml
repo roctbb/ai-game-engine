@@ -17,7 +17,7 @@ topics:
   - симуляция
 team_play:
   captain_fills_vacancies: true
-  frame_ms: 457
+  frame_ms: 400
   closed_lineups:
     initiative: При первом попадании по команде герой пропускает два хода вместо трёх.
   character_types:

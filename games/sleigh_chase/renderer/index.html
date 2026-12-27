@@ -2211,8 +2211,8 @@
       : 'Блок №' + e.wall_id + (shattered(e) ? ' разбит' : ' · 1/2');
     // The host allocates one interval for the entire volley. The close-ups
     // are consecutive, while the actual moves and return flights happen once.
-    const frameMs = 457;
-    const impactAt = 0.49;
+    const frameMs = 400;
+    const impactAt = 0.52;
     const wide = { scale: 1, x: 0, y: 0 };
     let camera = wide,
       shots = [],
@@ -2228,7 +2228,7 @@
       return x * x * (3 - 2 * x);
     };
     const lerp = (a, b, u) => a + (b - a) * u;
-    const shotDuration = (e) => (e.protected ? 1500 : e.impact === 'hit' ? 1200 : 680);
+    const shotDuration = (e) => (e.protected ? 1750 : e.impact === 'hit' ? 1400 : 800);
     const shotEvents = (f) => f.effects.filter((e) => e.kind === 'shot');
     function prepareShots(f) {
       const events = shotEvents(f);
