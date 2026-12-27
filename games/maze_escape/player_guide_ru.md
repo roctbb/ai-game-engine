@@ -35,6 +35,12 @@ def make_move(x, y, maze):
 
 Для отладки можно использовать `print(...)`. Вывод появится в консоли под визуализацией синхронно с кадрами replay.
 
+## Ограничения Python
+
+В программе игрока нельзя импортировать модули. Очередь `collections.deque` недоступна. Можно использовать список и индекс первого необработанного элемента.
+
+Доступны `abs`, `all`, `any`, `bool`, `dict`, `enumerate`, `float`, `int`, `len`, `list`, `max`, `min`, `print`, `range`, `set`, `str`, `sum`, `tuple`, `hasattr`, `getattr`, `setattr`.
+
 <!-- DOCS-EXTENDED-START -->
 ## Подробный разбор
 

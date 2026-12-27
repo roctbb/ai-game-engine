@@ -57,3 +57,29 @@ def test_scoreboard_and_multiple_sources_stay_available():
     knight = guide_for("knight_coins_v1")
     selected = select(knight, "Сдвиг коня. Может ли он перепрыгнуть стену и приземлиться в яму?")
     assert "Цель" in selected and "Конь собирает монеты" in selected
+
+
+def test_programming_answers_get_each_games_documented_python_limits():
+    for slug in ("coins_right_down_v1", "maze_escape_v1", "sleigh_chase_v1", "enchanted_forest_v1"):
+        guide = guide_for(slug)
+        for intent in ("chat", "idea", "debug"):
+            selected = select(guide, "Как обойти поле?", intent=intent)
+            limits = selected["Ограничения Python"]
+            assert "collections.deque" in limits
+            assert "Что можно улучшить" not in limits
+            if slug in ("coins_right_down_v1", "maze_escape_v1"):
+                assert "нельзя импортировать" in limits
+                assert "Общий формат карты" in selected
+            else:
+                assert "Можно импортировать" in limits
+            assert len(selected) <= 3 and sum(map(len, selected.values())) <= 7500
+
+
+def test_runtime_subsection_does_not_expose_its_parent_or_sibling_lesson():
+    from arena_tutor.rules import _chapters
+
+    text = (
+        "## Подсказки\nДо раздела\n### Ограничения Python\nДоступны списки.\n"
+        "### Следующий шаг\nПосле раздела\n## Цель\nВыйти на финиш."
+    )
+    assert _chapters(text) == {"Ограничения Python": "Доступны списки.", "Цель": "Выйти на финиш."}

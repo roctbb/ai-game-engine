@@ -5,7 +5,7 @@ import time
 
 import httpx
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from shared.config.settings import settings
 from shared.kernel import ExternalServiceError, InvariantViolationError
@@ -14,7 +14,7 @@ from shared.kernel import ExternalServiceError, InvariantViolationError
 class Answer(BaseModel):
     answer: str = Field(min_length=1, max_length=2600)
     line: int | None = Field(ge=1)
-    example: str | None = Field(max_length=400)
+    example: str | None = Field(max_length=1600)
     guided: bool
     kind: str | None = None
     goal: str | None = Field(default=None, max_length=500)
@@ -23,6 +23,13 @@ class Answer(BaseModel):
     cost_usd: float | None = None
     cached: bool = False
     sources: list[str] = Field(default_factory=list, max_length=4)
+
+    @field_validator("example")
+    @classmethod
+    def limit_example_lines(cls, value: str | None) -> str | None:
+        if value is not None and len(value.splitlines()) > 20:
+            raise ValueError("Пример длиннее 20 строк")
+        return value
 
 
 class Limits(BaseModel):

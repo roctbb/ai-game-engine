@@ -16,6 +16,9 @@ class Guide:
     chapters: dict[str, str]
 
 
+PYTHON_LIMITS = "Ограничения Python"
+
+
 # Omit teaching material even when it shares a page with the rules.
 _TEACHING = re.compile(
     r"🎯|подсказк|совет|стратег|тактик|алгоритм|решени|пример|упражнен|разбор|"
@@ -40,11 +43,16 @@ def _paragraphs(text: str) -> Iterator[tuple[str, str]]:
     text = re.sub(r"<!--.*?-->|!\[[^\n]*?\]\([^)]*\)", "", text, flags=re.S)
     title = "Правила"
     skip_level = 0
+    runtime_section = False
     for raw in text.splitlines():
         line = raw.strip()
         heading = re.match(r"^(#{1,6})\s+(.+)", line)
         if heading:
             level, label = len(heading[1]), heading[2].strip()
+            # Runtime constraints may be a subsection of a teaching page.
+            runtime_section = label == PYTHON_LIMITS
+            if runtime_section:
+                continue
             if skip_level and level > skip_level:
                 continue
             skip_level = level if _TEACHING.search(label) else 0
@@ -55,7 +63,7 @@ def _paragraphs(text: str) -> Iterator[tuple[str, str]]:
             if level <= 2:
                 title = re.sub(r"^\W+\s*", "", label) or "Правила"
                 continue
-        if skip_level:
+        if skip_level and not runtime_section:
             continue
         if _LESSON_START.search(line.strip("* ")):
             skip_level = 2
@@ -68,7 +76,7 @@ def _paragraphs(text: str) -> Iterator[tuple[str, str]]:
                 sentence for sentence in re.split(r"(?<=[.!?])\s+", line)
                 if not _COACHING.search(sentence)
             )
-        yield title, line
+        yield (PYTHON_LIMITS if runtime_section else title), line
 
 
 @lru_cache(maxsize=64)

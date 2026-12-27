@@ -7,7 +7,7 @@ from collections import Counter
 from functools import lru_cache
 from io import StringIO
 
-from arena_tutor.rules import Guide
+from arena_tutor.rules import PYTHON_LIMITS, Guide
 
 _MAX_CHAPTERS = 3
 _MAX_CHARS = 7500
@@ -150,6 +150,15 @@ def select_chapters(guide: Guide, payload: dict) -> dict[str, str]:
     ranked.sort(key=lambda item: -item[1])
     selected = {}
     remaining = _MAX_CHARS
+    # A programming question need not name the unavailable library. Include
+    # the public runtime contract even when it has no words in common.
+    if PYTHON_LIMITS in chapters and payload.get("intent") in {"chat", "idea", "debug", "turn"}:
+        selected[PYTHON_LIMITS] = chapters[PYTHON_LIMITS]
+        remaining -= len(chapters[PYTHON_LIMITS])
+        ranked = [(title, score) for title, score in ranked if title != PYTHON_LIMITS]
+        if len(chapters) == 2 and not ranked:
+            # Keep the only game description, just as before adding the limits.
+            ranked = [(title, 1.0) for title in chapters if title != PYTHON_LIMITS]
     # Allow supporting sections in compact guides where a rule spans short chapters.
     threshold = 0.32 if sum(map(len, chapters.values())) < 1500 else 0.65
     for title, score in ranked:

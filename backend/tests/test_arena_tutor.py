@@ -19,6 +19,18 @@ from shared.config.settings import settings
 ANSWER = dict(answer="Проверь номер столбца.", line=1, example=None, guided=False)
 
 
+def test_tutor_fragment_size_and_visible_line_limit():
+    from pydantic import ValidationError
+
+    lines = ["    seen.add((x, y))  # visited"] * 20
+    example = "\n".join(lines)
+    assert len(example) > 400
+    assert geekclass.Answer(**(ANSWER | {"example": example})).example == example
+    for invalid in [example + "\npass", "\r".join(lines + ["pass"]), "a" * 1601]:
+        with pytest.raises(ValidationError):
+            geekclass.Answer(**(ANSWER | {"example": invalid}))
+
+
 @pytest.fixture()
 def student(container, monkeypatch):
     monkeypatch.setattr(settings, "arena_tutor_secret", "t" * 32)
