@@ -4,6 +4,7 @@ import signal
 import threading
 import time
 
+LOAD_CPU_SECONDS = 0.5
 TURN_CPU_SECONDS = 0.5
 MAX_TIMEOUTS = 3
 
@@ -19,19 +20,21 @@ def interrupt(*args):
 class TurnBudget:
     """One instance per player program per match. Successful turns consume no future budget."""
 
+    turn_cpu_seconds = TURN_CPU_SECONDS
+
     def __init__(self):
         self.running = False
         self.timeouts = 0
         self.disabled = False
         self.timed = hasattr(signal, "setitimer") and threading.current_thread() is threading.main_thread()
 
-    def _invoke(self, fn):
+    def _invoke(self, fn, limit):
         if not self.timed:
             # Browser checks have an external worker deadline instead of signals.
             return fn()
         old = signal.signal(signal.SIGPROF, interrupt)
         try:
-            signal.setitimer(signal.ITIMER_PROF, TURN_CPU_SECONDS)
+            signal.setitimer(signal.ITIMER_PROF, limit)
             return fn()
         finally:
             # A pending SIGPROF can arrive during cleanup. Restore the handler
@@ -52,9 +55,10 @@ class TurnBudget:
         if defer_gc:
             gc.disable()
         try:
+            limit = LOAD_CPU_SECONDS if loading else self.turn_cpu_seconds
             start = time.process_time()
-            result = self._invoke(fn)
-            if time.process_time() - start > TURN_CPU_SECONDS:
+            result = self._invoke(fn, limit)
+            if time.process_time() - start > limit:
                 raise BudgetExceeded()
             return result
         except BudgetExceeded:
@@ -64,7 +68,7 @@ class TurnBudget:
                 message = "Превышено время запуска программы. Бот отключён до конца матча."
             else:
                 status = "Бот отключён до конца матча." if self.disabled else "Ход пропущен."
-                message = f"Превышен лимит {int(TURN_CPU_SECONDS * 1000)} мс ({self.timeouts} из {MAX_TIMEOUTS}). {status}"
+                message = f"Превышен лимит {int(limit * 1000)} мс ({self.timeouts} из {MAX_TIMEOUTS}). {status}"
             on_timeout(message)
             return fallback
         finally:
@@ -75,6 +79,8 @@ class TurnBudget:
 
 class TeamBot(TurnBudget):
     """Common event and failure handling for games with individually scripted heroes."""
+
+    turn_cpu_seconds = 1.0
 
     def __init__(self, player, events):
         super().__init__()

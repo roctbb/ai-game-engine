@@ -23,6 +23,7 @@ def test_expiry_during_timer_cleanup_counts_against_only_the_current_player(monk
     original = signal.getsignal(signal.SIGPROF)
 
     def expire_on_disarm(timer, duration):
+        assert duration in (0, 1.0)
         if not duration:
             signal.getsignal(signal.SIGPROF)(signal.SIGPROF, None)
 
@@ -69,3 +70,27 @@ def test_public_replay_shows_temporary_warning_then_persistent_disable_without_p
     assert "private_name" not in str(frames)
     assert any("private_name" in e["message"] for e in game.events)
     assert all("bot_status" not in player for player in game.players)
+
+
+def test_each_winter_bot_has_one_second_per_turn(monkeypatch, engine):
+    import arena_bot_runtime as runtime
+
+    code = "def make_move(*args): return 'right'"
+    participants = [dict(team_id=t, codes_by_slot=dict.fromkeys(("p1", "p2", "p3"), code)) for t in "AB"]
+    game = engine.Match(participants, 1)
+    assert len(game.bots) == 6
+    assert runtime.TurnBudget.turn_cpu_seconds == 0.5
+    assert runtime.LOAD_CPU_SECONDS == 0.5
+
+    # Exercise the elapsed CPU check independently of OS signal delivery.
+    elapsed = [0.75] * 6 + [1.01, 0.75, 0.75]
+    clock = iter(value for duration in elapsed for value in (0, duration))
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime.time, "process_time", lambda: next(clock))
+        for bot in game.bots:
+            assert bot.call(lambda: "right") == "right"
+        assert game.bots[0].call(lambda: "right") == "stay"
+        assert game.bots[1].call(lambda: "right") == "right"
+        assert game.bots[0].call(lambda: "right") == "right"
+    assert [bot.timeouts for bot in game.bots] == [1, 0, 0, 0, 0, 0]
+    assert "1000 мс" in game.events[-1]["message"]
