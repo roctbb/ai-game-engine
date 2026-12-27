@@ -800,7 +800,7 @@ async function startDuel(opponent: string): Promise<void> {
   isBusy.value = true; duelOpponent.value = opponent; errorMessage.value = '';
   try {
     await flushCodeAutosave();
-    const duel = await createLobbyDuel(lobby.value.lobby_id, opponent);
+    const duel = await createLobbyDuel(lobby.value.lobby_id, { opponent_team_id: opponent });
     await router.push({ name: 'run-watch', params: { runId: duel.run_id }, query: { back: route.fullPath } });
   } catch (error) { errorMessage.value = error instanceof Error ? error.message : 'Не удалось начать дуэль'; }
   finally { isBusy.value = false; duelOpponent.value = ''; }

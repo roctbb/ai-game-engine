@@ -97,7 +97,8 @@ class DuelRequest(BaseModel):
     practice_character: str | None = Field(default=None, max_length=32)
     practice_slot: str = Field(default="", max_length=64)
     practice: bool = False
-    opponent_team_id: str
+    opponent_team_id: str | None = None
+    bot_difficulty: Literal["easy", "medium", "hard"] | None = None
 
 
 class DuelResponse(BaseModel):
@@ -106,6 +107,7 @@ class DuelResponse(BaseModel):
 
 
 class LobbyMatchGroupResponse(BaseModel):
+    participant_names: dict[str, str] = Field(default_factory=dict)
     kind: str = "training"
     group_id: str
     batch_id: str

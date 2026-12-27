@@ -38,7 +38,7 @@ from training_lobby.api.schemas import (
     SwitchGameVersionRequest,
 )
 from training_lobby.application.roster import RosterAction
-from training_lobby.application.service import CreateLobbyInput, LobbyLiveView, LobbyMatchGroupView, LobbyNotFoundError, TrainingLobbyService
+from training_lobby.application.service import CreateLobbyInput, DuelBots, LobbyLiveView, LobbyMatchGroupView, LobbyNotFoundError, TrainingLobbyService
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus
 
 router = APIRouter(prefix="/lobbies", tags=["training_lobby"])
@@ -149,6 +149,7 @@ def _match_group_response(item: LobbyMatchGroupView) -> dict[str, object]:
     return {
         "group_id": item.group_id,
         "kind": item.kind,
+        "participant_names": item.participant_names,
         "batch_id": item.batch_id,
         "run_ids": list(item.run_ids),
         "team_ids": list(item.team_ids),
@@ -287,7 +288,7 @@ def _next_demo_bot_name(container: ServiceContainer, lobby: Lobby) -> str:
     return f"Бот {uuid4().hex[:8]}"
 
 
-def _demo_bot_code_by_slot(container: ServiceContainer, lobby: Lobby) -> dict[str, str]:
+def _demo_bot_code_by_slot(container: ServiceContainer, lobby: Lobby, difficulty: str = "hard") -> dict[str, str]:
     game = container.game_catalog.get_game(lobby.game_id)
     version = container.game_catalog.get_version(game_id=lobby.game_id, version_id=lobby.game_version_id)
     try:
@@ -297,6 +298,13 @@ def _demo_bot_code_by_slot(container: ServiceContainer, lobby: Lobby) -> dict[st
         raise InvariantViolationError("Для игры не найден manifest с примерами") from exc
 
     package_root = Path(manifest_path).parent
+    if difficulty != "hard":
+        # One self-contained program chooses its strategy by the current role.
+        filename = {"easy": "easy.py", "medium": "medium.py"}[difficulty]
+        path = package_root / "bots" / filename
+        if not path.is_file():
+            raise InvariantViolationError("Для этой игры нет ботов выбранной сложности")
+        return dict.fromkeys(version.required_slot_keys, path.read_text(encoding="utf-8"))
     codes: dict[str, str] = {}
     for slot_key in version.required_slot_keys:
         demo_strategy = next((item for item in manifest.demo_strategies if item.slot_key == slot_key), None)
@@ -745,9 +753,20 @@ def create_duel(lobby_id: str, request: DuelRequest, session: AppSession = Depen
             own = lobby.member_team(session.subject)
             if not own or (not request.practice and container.team_workspace.get_team(own).captain_user_id != session.subject):
                 raise ForbiddenError("На дуэль вызывает капитан")
+        if (request.opponent_team_id is None) == (request.bot_difficulty is None):
+            raise InvariantViolationError("Выберите либо команду соперника, либо сложность ботов")
+        bots = None
+        if request.bot_difficulty:
+            if lobby.roster is None:
+                raise InvariantViolationError("Выбор сложности доступен в командных играх")
+            bots = DuelBots(
+                difficulty=request.bot_difficulty,
+                opponents=_demo_bot_code_by_slot(container, lobby, request.bot_difficulty),
+                allies=_demo_bot_code_by_slot(container, lobby) if request.practice else {},
+            )
         runs = container.training_lobby.create_duel(
             lobby_id, lobby.actor(session), request.opponent_team_id, practice=request.practice,
-            practice_character=request.practice_character, practice_slot=request.practice_slot,
+            practice_character=request.practice_character, practice_slot=request.practice_slot, bots=bots,
         )
     return DuelResponse(run_id=runs[0], run_ids=runs)
 

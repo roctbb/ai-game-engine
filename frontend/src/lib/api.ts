@@ -232,6 +232,7 @@ export interface LobbyParticipantStatsDto {
 }
 
 export interface LobbyMatchGroupDto {
+  participant_names?: Record<string, string>;
   kind?: 'training' | 'duel' | 'practice';
   group_id: string;
   batch_id: string;
@@ -1043,9 +1044,14 @@ export function playLobby(payload: {
   });
 }
 
-export function createLobbyDuel(lobbyId: string, opponentTeamId: string, practice = false, practiceCharacter?: string, practiceSlot?: string): Promise<{ run_id: string; run_ids: string[] }> {
+export type BotDifficulty = 'easy' | 'medium' | 'hard';
+export type DuelOpponent = { opponent_team_id: string } | { bot_difficulty: BotDifficulty };
+
+export function createLobbyDuel(
+  lobbyId: string, opponent: DuelOpponent, practice = false, practiceCharacter?: string, practiceSlot?: string,
+): Promise<{ run_id: string; run_ids: string[] }> {
   return request(`/lobbies/${encodeURIComponent(lobbyId)}/duels`, {
-    method: 'POST', body: JSON.stringify({ opponent_team_id: opponentTeamId, practice, practice_character: practiceCharacter, practice_slot: practiceSlot }),
+    method: 'POST', body: JSON.stringify({ ...opponent, practice, practice_character: practiceCharacter, practice_slot: practiceSlot }),
   });
 }
 

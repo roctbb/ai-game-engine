@@ -54,7 +54,12 @@
     </LobbyHero>
     <LobbyGuardMonitor v-if="data?.staff && lobby.fair_mode" :lobby="lobby" />
     <p v-else-if="lobby.fair_mode">Честный режим · {{ lobby.guard_room_name }}. Оставайтесь в сети exam.</p>
-    <p v-if="error" class="alert alert-danger mb-0" role="alert">{{ error }}</p>
+    <BotDuelDialog
+      v-if="botMode && own && data && !data.locked"
+      :game="gameSlug" :practice="botMode === 'practice'" :training="own.training_only" :busy="busy" :error="error"
+      @close="botMode = undefined" @start="duel({ bot_difficulty: $event }, botMode === 'practice')"
+    />
+    <p v-else-if="error" class="alert alert-danger mb-0" role="alert">{{ error }}</p>
     <p v-else-if="refreshError" class="alert alert-warning mb-0" role="status">{{ refreshError }}</p>
     <p v-else-if="note" class="alert alert-success mb-0" role="status">{{ note }}</p>
     <template v-if="data">
@@ -156,7 +161,7 @@
           :tournaments="teamTournaments(series, detail.id, own?.id)"
           @action="act"
           @disband="selectTeamAction('disband', detail)"
-          @duel="duel(detail.id, false)"
+          @duel="duel({ opponent_team_id: detail.id }, false)"
           @edit="editPosition"
         />
       </template>
@@ -177,6 +182,9 @@
             <template v-else-if="canInvite">Пригласите игроков из списка «Без команды».</template>
             <template v-else>Для дуэли опубликуйте все программы.</template>
           </span>
+          <button v-if="captain && own.ready" class="btn btn-outline-primary" :disabled="busy" @click="openBots('team')">
+            Дуэль с ботами
+          </button>
           <RouterLink v-if="needsPublication && !own.training_only" :to="tabTarget('code')">
             {{ member?.character ? 'Открыть редактор' : 'Выбрать персонажа' }} →
           </RouterLink>
@@ -270,12 +278,10 @@
             </li>
           </ul>
         </section>
-        <div v-if="data.staff && !data.locked && (!demo || occupied < lobby.max_teams)" class="rowline">
-          <span class="text-muted small">{{
-            demo
-              ? 'Дополнительные боты могут участвовать в тренировочных матчах.'
-              : 'Для пробных запусков добавьте демонстрационную команду. Она займёт одно место в лобби.'
-          }}</span>
+        <div v-if="data.staff && !data.locked && occupied < lobby.max_teams" class="rowline">
+          <span class="text-muted small">
+            Для очереди можно добавить демонстрационную команду. Она займёт одно место. Для проб и дуэлей с ботами это не требуется.
+          </span>
           <button
             class="btn btn-outline-secondary"
             :disabled="busy || occupied >= lobby.max_teams"
@@ -290,9 +296,6 @@
         <p v-if="!me?.character && !data.locked" class="mb-0 small text-muted">
           {{ canPrepare ? 'Выберите основного героя.' : 'Выберите свободного персонажа.' }}
           Для первой пробы подойдёт стартовый шаблон.
-        </p>
-        <p v-if="me?.character && !demo && !data.locked" class="mb-0 small text-muted">
-          Для пробы с ботами попросите преподавателя добавить бота в лобби.
         </p>
         <div class="rowline editor-toolbar">
           <div class="roles" role="group" aria-label="Персонаж">
@@ -343,7 +346,7 @@
                 :can-ask="tutor?.canAskCheck" :waiting="tutor?.waiting" :review="tutor?.reviewCheck"
                 :scope="[id, data.me, me.slot, me.character].join(':')"
                 :key="me.slot + ':' + me.character" :character="me.character" :code="code" @line="showCheckLine" />
-              <button v-if="demo" class="btn btn-outline-primary" :disabled="busy" @click="duel(demo.id, true)">
+              <button class="btn btn-outline-primary" :disabled="busy" @click="openBots('practice')">
                 Проверить с ботами
               </button>
               <button v-if="editingReserve" class="btn btn-outline-primary" :disabled="busy || !me.published || occupiedRoles.has(me.character)" @click="makePrimary">
@@ -369,16 +372,16 @@
             <pre class="mt-2">{{ starter(me) }}</pre>
           </details>
           <small v-if="data.locked">Редактор откроется для изменений после возобновления тренировки.</small>
-          <small v-else-if="own.training_only && demo"
+          <small v-else-if="own.training_only"
             >Проба запускает все три черновика против ботов. Если программа ещё не сохранена, для неё
             возьмём стартовый шаблон. В дуэли и очереди играют опубликованные версии.</small
           >
           <small v-else-if="canPrepare">
-            <template v-if="demo">В пробе с ботами играет открытый черновик. </template>
+            В пробе с ботами играет открытый черновик.
             В дуэлях играет основной герой. Для турнира с закрытым выбором можно опубликовать по одной программе на каждого героя.
           </small>
           <small v-else-if="!own.training_only">
-            <template v-if="demo">В пробном матче ваш черновик играет с союзниками-ботами. </template>
+            В пробном матче ваш черновик играет с союзниками-ботами.
             В дуэлях и турнире играет опубликованная версия. При смене персонажа опубликуйте программу заново.
           </small>
         </article>
@@ -513,6 +516,7 @@
 </template>
 
 <script setup lang="ts">
+import BotDuelDialog from '../components/BotDuelDialog.vue';
 import LobbyHero from '../components/LobbyHero.vue';
 import ActionMenu from '../components/ActionMenu.vue';
 import LobbyManagementMenu from '../components/LobbyManagementMenu.vue';
@@ -547,6 +551,7 @@ import {
   listCompetitions,
   startLobbyCompetition,
   createLobbyDuel,
+  type DuelOpponent,
   type LobbyDto,
   type CompetitionDto,
   type CompetitionPresentationMode,
@@ -618,7 +623,7 @@ const editingReserve = computed(() => !!reserve.value && me.value?.character !==
 const publication = (key: string) => key === primary.value?.character
   ? primary.value?.published : primary.value?.reserves?.[key]?.published;
 const own = computed(() => data.value?.teams.find((t) => t.id === member.value?.team_id));
-const demo = computed(() => data.value?.teams.find((t) => t.bot));
+const botMode = ref<'practice' | 'team'>();
 const captain = computed(() => Boolean(own.value && own.value.captain === data.value?.me));
 const occupied = computed(() => data.value?.teams.filter((t) => !t.training_only).length ?? 0);
 const sortedTeams = computed(() =>
@@ -982,7 +987,11 @@ function publish() {
     );
   });
 }
-async function duel(opponent: string, practice: boolean) {
+function openBots(mode: 'practice' | 'team') {
+  error.value = '';
+  botMode.value = mode;
+}
+async function duel(opponent: DuelOpponent, practice: boolean) {
   let run = '';
   await perform(async () => {
     await flush(practice);

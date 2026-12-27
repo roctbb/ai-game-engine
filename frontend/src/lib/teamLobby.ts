@@ -175,7 +175,7 @@ export function trainingMatches(
         runId: g.run_ids[index] || g.run_ids[0],
         teams: g.team_ids.map((id) => ({
           id,
-          name: teamName(id),
+          name: g.participant_names?.[id] || teamName(id),
           score: finished ? g.scores_by_team[id] : undefined,
         })),
         finished,

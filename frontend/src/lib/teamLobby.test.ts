@@ -161,6 +161,8 @@ describe('командное лобби', () => {
     group.finished_at = '2026-12-27T10:10:01Z';
     expect(trainingMatches([group], name)[0].playedAt).toBe(group.finished_at);
     expect(trainingMatches([group], name, undefined, 'b')[0].teams[1].score).toBe(84);
+    const duel = { ...group, participant_names: { b: 'Средние боты' } };
+    expect(trainingMatches([duel], name)[0].teams[1].name).toBe('Средние боты');
   });
   it('не раскрывает будущие матчи и очки при показе серии по очереди', () => {
     const match: CompetitionMatchDto = {

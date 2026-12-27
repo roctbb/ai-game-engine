@@ -49,6 +49,21 @@ class TeamWorkspaceService:
         self._team_repository.save(team)
         return team
 
+    def prepare_duel_bot(
+        self, *, lobby_id: str, game_id: str, version_id: str, team_id: str,
+        name: str, codes: dict[str, str],
+    ) -> None:
+        # Runs and snapshots need a persisted team, but this opponent never joins the roster.
+        version = self._game_catalog.get_version(game_id=game_id, version_id=version_id)
+        roles = dict(zip(version.required_slot_keys, version.team_play["demo_lineup"], strict=True))
+        team = Team(
+            team_id=team_id, game_id=game_id, name=name, captain_user_id=f"bot:{team_id}",
+            lobby_id=lobby_id, lineup={"name": name, "authors": {}, "characters": roles},
+        )
+        for slot in roles:
+            team.publish(slot, codes[slot])
+        self._team_repository.save(team)
+
     def get_team(self, team_id: str) -> Team:
         team = self._team_repository.get(team_id)
         if team is None:
@@ -59,7 +74,9 @@ class TeamWorkspaceService:
         return self._team_repository.by_ids(list(lobby.teams))
 
     def list_teams_by_game(self, game_id: str) -> tuple[Team, ...]:
-        return tuple(self._team_repository.list_by_game(game_id))
+        # Automatic duel opponents exist only for their runs and replays.
+        return tuple(team for team in self._team_repository.list_by_game(game_id)
+                     if not team.captain_user_id.startswith("bot:duel_"))
 
     def list_teams_by_game_and_captain(self, game_id: str, captain_user_id: str) -> tuple[Team, ...]:
         teams = self._team_repository.list_by_game_and_captain(
