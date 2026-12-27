@@ -315,17 +315,16 @@ class ExecutionService:
                 run.result_summary = result_summary_from_payload(merged_payload)
                 self._run_repository.save(run)
                 self._merge_primary_match_payload(run=run, payload=payload)
-            self._complete_run(run)
-            return run
-        run.require_active_lease(worker_id=None, lease_id=lease_id)
-        validate_result_payload(run_kind=run.run_kind, payload=payload)
-        run.mark_finished(payload=payload)
-        run.result_summary = result_summary_from_payload(payload)
-        run.dispatch_pending = False
-        run.completion_pending = True
-        self._run_repository.save(run)
-        # The result is durable. A background delivery may finish the
-        # same replay or match while we are settling its member runs.
+        else:
+            run.require_active_lease(worker_id=None, lease_id=lease_id)
+            validate_result_payload(run_kind=run.run_kind, payload=payload)
+            run.mark_finished(payload=payload)
+            run.result_summary = result_summary_from_payload(payload)
+            run.dispatch_pending = False
+            run.completion_pending = True
+            self._run_repository.save(run)
+        # A duplicate delivery can also see a durable result whose original
+        # callback is still settling the replay and match members.
         for attempt in range(3):
             try:
                 self._complete_run(run)

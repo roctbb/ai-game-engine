@@ -128,6 +128,12 @@ def test_burst_waits_for_quiet_then_refreshes_once(client, admission, container,
     lobby.flush_duel_maintenance()
     cleanup.assert_not_called()
     clock.return_value = 3
+    with monkeypatch.context() as patch:
+        refresh = Mock(side_effect=service.ConflictError("concurrent result"))
+        patch.setattr(lobby, "reconcile_training_lobby_status", refresh)
+        lobby.flush_duel_maintenance()
+        refresh.assert_called_once_with(lobby_id=url.split("/")[-1])
+        cleanup.assert_not_called()
     lobby.flush_duel_maintenance()
     lobby.flush_duel_maintenance()
     cleanup.assert_called_once_with(lobby_id=url.split("/")[-1])

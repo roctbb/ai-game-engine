@@ -1224,8 +1224,10 @@ class TrainingLobbyService:
                     self.cleanup_training_match_archive(lobby_id=lid)
             except NotFoundError:
                 pass  # The lobby has been removed.
-            except InvariantViolationError:
-                continue  # Busy lobby, retry on the next maintenance tick.
+            except (ConflictError, InvariantViolationError):
+                # A concurrent callback or a busy lobby can invalidate this
+                # refresh. Keep it pending and continue with other lobbies.
+                continue
             with self._maintenance_lock:
                 if self._duel_maintenance.get(lid) == previous:
                     self._duel_maintenance.pop(lid, None)

@@ -253,3 +253,24 @@ def test_background_recovery_grace_and_revision_guard(container, sql_runs, monke
     assert saved.result_payload == run.result_payload
     with pytest.raises(ConflictError):
         sql_runs.confirm_completion(stale)
+
+
+def test_duplicate_finish_racing_confirmation_reloads_current_revision(container, sql_runs, monkeypatch):
+    service = container.execution
+    service._run_repository = sql_runs
+    run = queued_run(container)
+    payload = {"status": "finished", "metrics": {}, "frames": [{"tick": 0, "frame": {}}]}
+    run.mark_finished(payload)
+    run.completion_pending = True
+    sql_runs.save(run)
+    confirm = sql_runs.confirm_completion
+
+    def concurrent_confirmation(stale):
+        confirm(sql_runs.get(stale.run_id))
+        confirm(stale)
+
+    monkeypatch.setattr(sql_runs, "confirm_completion", concurrent_confirmation)
+    result = service.finish_run(run.run_id, payload)
+    assert result.status is RunStatus.FINISHED and not result.completion_pending
+    assert result.revision == run.revision + 1 == sql_runs.get(run.run_id).revision
+    assert container.spectator_replay.get_by_run_id(run.run_id).frames == payload["frames"]
