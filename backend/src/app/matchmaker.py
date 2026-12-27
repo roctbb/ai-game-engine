@@ -16,8 +16,8 @@ async def run_matchmaker_loop(stop_event: asyncio.Event) -> None:
     logger.info("Training lobby matchmaker loop started with interval %.2fs", interval)
     while not stop_event.is_set():
         try:
-            await asyncio.to_thread(get_container().execution.dispatch_pending_runs)
-            await asyncio.to_thread(get_container().training_lobby.run_due_matchmaking_cycles)
+            await asyncio.to_thread(get_container().execution.dispatch_pending_runs, background=True)
+            await asyncio.to_thread(get_container().training_lobby.run_due_matchmaking_cycles, batch_duels=True)
         except Exception:
             logger.exception("Training lobby matchmaker tick failed")
         with suppress(asyncio.TimeoutError):

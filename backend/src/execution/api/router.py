@@ -1174,10 +1174,13 @@ def mark_run_finished(
         container=container, run_id=run_id, payload=request.payload
     )
     run = container.execution.finish_run(run_id=run_id, payload=payload, lease_id=request.lease_id)
-    container.training_lobby.finish_shadow_match_runs(primary_run=run, payload=payload)
-    _reconcile_training_lobby_for_terminal_run(container=container, run=run)
-    if run.run_kind is RunKind.TRAINING_MATCH and run.lobby_id is not None:
-        container.training_lobby.cleanup_training_match_archive(lobby_id=run.lobby_id)
+    # MatchExecution already settled every member in finish_run. Legacy
+    # shadow runs and non-deferred lobbies keep the synchronous path.
+    if not container.training_lobby.defer_duel_maintenance(run):
+        container.training_lobby.finish_shadow_match_runs(primary_run=run, payload=payload)
+        _reconcile_training_lobby_for_terminal_run(container=container, run=run)
+        if run.run_kind is RunKind.TRAINING_MATCH and run.lobby_id is not None:
+            container.training_lobby.cleanup_training_match_archive(lobby_id=run.lobby_id)
     _advance_competition_for_terminal_run(container=container, run=run)
     return _run_response(run)
 

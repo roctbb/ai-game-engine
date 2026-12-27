@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from functools import wraps
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from threading import RLock, local
+from threading import Lock, RLock, local
 import time
 from random import SystemRandom
 
@@ -312,6 +312,8 @@ class TrainingLobbyService:
     ) -> None:
         self._repository = repository
         self._duel_queue = duel_queue
+        self._duel_maintenance: dict[str, tuple[float, float]] = {}
+        self._maintenance_lock = Lock()
         self._game_catalog = game_catalog
         self._team_workspace = team_workspace
         self._execution = execution
@@ -1193,17 +1195,65 @@ class TrainingLobbyService:
         finally:
             local_lock.release()
 
-    def run_due_matchmaking_cycles(self, requested_by: str = "system") -> tuple[Lobby, ...]:
+    def defer_duel_maintenance(self, run: Run) -> bool:
+        # Matchmaking scans SQL independently. Only batch redundant status and
+        # archive refreshes here, never the result, replay, or queue delivery.
+        if (self._duel_queue is None or run.run_kind is not RunKind.TRAINING_MATCH
+                or not run.match_execution_id or run.match_primary_run_id != run.run_id
+                or not run.lobby_id or not run.execution_options.get("duel_id")):
+            return False
+        self._clear_lobby_derived_caches(run.lobby_id)
+        now = time.monotonic()
+        with self._maintenance_lock:
+            first, _ = self._duel_maintenance.get(run.lobby_id, (now, now))
+            self._duel_maintenance[run.lobby_id] = (first, now)
+        return True
+
+    def flush_duel_maintenance(self) -> None:
+        now = time.monotonic()
+        with self._maintenance_lock:
+            due = [lid for lid, (first, latest) in self._duel_maintenance.items()
+                   if now - latest >= 1 or now - first >= 8]
+        for lid in due:
+            with self._maintenance_lock:
+                # A new completion during this refresh must remain pending.
+                previous = self._duel_maintenance.get(lid)
+            try:
+                with self.mutation(lid):
+                    self.reconcile_training_lobby_status(lobby_id=lid)
+                    self.cleanup_training_match_archive(lobby_id=lid)
+            except NotFoundError:
+                pass  # The lobby has been removed.
+            except InvariantViolationError:
+                continue  # Busy lobby, retry on the next maintenance tick.
+            with self._maintenance_lock:
+                if self._duel_maintenance.get(lid) == previous:
+                    self._duel_maintenance.pop(lid, None)
+
+    def run_due_matchmaking_cycles(
+        self, requested_by: str = "system", *, batch_duels: bool = False,
+    ) -> tuple[Lobby, ...]:
         advanced: list[Lobby] = []
-        pending_duel_lobbies = {run.lobby_id for run in self._execution.list_runs(
+        pending: dict[str, list[datetime]] = {}
+        for run in self._execution.list_runs(
             run_kind=RunKind.TRAINING_MATCH, status=RunStatus.CREATED, include_result_payload=False,
-        ) if _is_waiting_duel(run)}
+        ):
+            if _is_waiting_duel(run) and run.lobby_id:
+                pending.setdefault(run.lobby_id, []).append(_datetime_or_none(run.created_at) or utc_now())
+        now = utc_now()
         for lobby in self._repository.list():
             if lobby.kind is not LobbyKind.TRAINING:
                 continue
             if lobby.status not in {LobbyStatus.OPEN, LobbyStatus.RUNNING}:
                 continue
-            has_pending_duel = lobby.lobby_id in pending_duel_lobbies
+            arrivals = pending.get(lobby.lobby_id, [])
+            has_pending_duel = bool(arrivals)
+            # Do not take the lobby lock away from a burst of admissions to
+            # schedule a partial batch. A lone pair never waits an extra tick.
+            if (batch_duels and len(arrivals) > 2
+                    and now - max(arrivals) < timedelta(milliseconds=450)
+                    and now - min(arrivals) < timedelta(seconds=4)):
+                continue
             if not has_pending_duel and not lobby.last_scheduled_run_ids and not any(state.ready for state in lobby.teams.values()):
                 continue
             if not has_pending_duel and not lobby.last_scheduled_run_ids and not self._has_active_viewer(lobby):

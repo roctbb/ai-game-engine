@@ -88,3 +88,46 @@ def test_broken_pair_leaves_no_bot_or_snapshot(client, container, admission, exe
         for model in (RunOrm, WorkspaceTeamSnapshotOrm):
             assert session.scalar(select(func.count()).select_from(model)) == 0
         assert session.scalar(select(func.count()).select_from(WorkspaceTeamOrm)) == 1
+
+
+def test_burst_waits_for_quiet_then_refreshes_once(client, admission, container, monkeypatch):
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from training_lobby.application import service
+
+    url, headers, _ = admission
+    second, _, captain = player(client, url, "second")
+    captain("create", name="Second")
+    captain("choose", character="elf")
+    captain("draft", character="elf", code="def make_move(*args): return 'stay'")
+    lobby = container.training_lobby
+    ids = []
+    for user in [headers, second]:
+        response = client.post(url + "/duels", headers=user, json={"practice": True, "bot_difficulty": "easy"})
+        assert response.status_code == 200
+        ids.append(response.json()["run_id"])
+    get = container.execution.get_run
+    last = get(ids[-1]).created_at
+    if not last.tzinfo:
+        last = last.replace(tzinfo=service.utc_now().tzinfo)
+    monkeypatch.setattr(service, "utc_now", lambda: last)
+    assert not lobby.run_due_matchmaking_cycles(batch_duels=True)
+    monkeypatch.setattr(service, "utc_now", lambda: last + timedelta(seconds=1))
+    lobby.run_due_matchmaking_cycles(batch_duels=True)
+    assert all(get(rid).status is RunStatus.QUEUED for rid in ids)
+    clock = Mock(return_value=1)
+    monkeypatch.setattr(service, "time", SimpleNamespace(monotonic=clock))
+    cleanup = Mock()
+    monkeypatch.setattr(lobby, "cleanup_training_match_archive", cleanup)
+    for rid in ids:
+        finished = container.execution.finish_run(rid, {"status": "finished", "scores": {get(rid).team_id: 1}})
+        assert lobby.defer_duel_maintenance(finished)
+        assert not get(rid).completion_pending
+        assert container.spectator_replay.get_by_run_id(rid).run_id == rid
+    lobby.flush_duel_maintenance()
+    cleanup.assert_not_called()
+    clock.return_value = 3
+    lobby.flush_duel_maintenance()
+    lobby.flush_duel_maintenance()
+    cleanup.assert_called_once_with(lobby_id=url.split("/")[-1])

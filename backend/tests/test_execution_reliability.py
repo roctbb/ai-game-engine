@@ -230,3 +230,26 @@ def test_frozen_package_cache_rechecks_content_and_disk(container, tmp_path, mon
     engine = games / "snake/engine.py"
     engine.write_bytes(engine.read_bytes()[:-1] + b"#")
     assert freeze() != original and compress.call_count == 3
+
+
+def test_background_recovery_grace_and_revision_guard(container, sql_runs, monkeypatch):
+    from datetime import timedelta
+    from execution.application import service as module
+
+    service = container.execution
+    service._run_repository = sql_runs
+    run = queued_run(container)
+    run.mark_finished({"status": "finished", "metrics": {}, "frames": [{"tick": 0, "frame": {}}]})
+    run.completion_pending = True
+    sql_runs.save(run)
+    stale = sql_runs.get(run.run_id)
+    monkeypatch.setattr(module, "utc_now", lambda: run.finished_at + timedelta(seconds=1))
+    service.dispatch_pending_runs(background=True)
+    assert sql_runs.get(run.run_id).completion_pending
+    monkeypatch.setattr(module, "utc_now", lambda: run.finished_at + timedelta(seconds=6))
+    service.dispatch_pending_runs(background=True)
+    saved = sql_runs.get(run.run_id)
+    assert not saved.completion_pending
+    assert saved.result_payload == run.result_payload
+    with pytest.raises(ConflictError):
+        sql_runs.confirm_completion(stale)

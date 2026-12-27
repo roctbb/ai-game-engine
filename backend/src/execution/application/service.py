@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 import logging
 
@@ -31,7 +31,7 @@ from execution.domain.model import (
 from execution.domain.result_contract import validate_result_payload
 from execution.domain.result_payload import result_summary_from_payload
 from game_catalog.application.service import GameCatalogService
-from shared.kernel import ConflictError, ExternalServiceError, InvariantViolationError
+from shared.kernel import ConflictError, ExternalServiceError, InvariantViolationError, utc_now
 from team_workspace.application.service import TeamWorkspaceService
 
 
@@ -415,8 +415,7 @@ class ExecutionService:
                     logger.warning("Scheduler cancellation pending for %s", run.run_id)
                     return
         if run.completion_pending:
-            run.completion_pending = False
-            self._run_repository.save(run)
+            self._run_repository.confirm_completion(run)
 
     def _settle_match_members(self, primary: Run) -> None:
         if primary.match_primary_run_id != primary.run_id or primary.match_execution_id is None:
@@ -441,8 +440,10 @@ class ExecutionService:
             elif primary.status is RunStatus.CANCELED:
                 self.cancel_run(run_id, primary.error_message or "primary_run_canceled")
 
-    def dispatch_pending_runs(self) -> None:
-        for run in self._run_repository.list_pending():
+    def dispatch_pending_runs(self, *, background: bool = False) -> None:
+        # Allow in-flight callback transactions to settle before replay recovery.
+        cutoff = utc_now() - timedelta(seconds=5) if background else None
+        for run in self._run_repository.list_pending(completed_before=cutoff):
             try:
                 if run.status is RunStatus.QUEUED:
                     self._dispatch_run(run)

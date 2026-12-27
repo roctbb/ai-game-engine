@@ -60,13 +60,27 @@ class SqlAlchemyRunRepository:
             ) from exc
         run.revision = next_revision
 
-    def list_pending(self) -> list[Run]:
+    def confirm_completion(self, run: Run) -> None:
+        # Do not send the full replay to PostgreSQL a second time just to clear a flag.
+        with self._session_factory.begin() as session:
+            changed = session.execute(
+                update(RunOrm)
+                .where(RunOrm.run_id == run.run_id, RunOrm.revision == run.revision)
+                .values(completion_pending=False, revision=run.revision + 1)
+            ).rowcount
+            if changed != 1:
+                raise ConflictError("Запуск уже изменен другим запросом. Обновите его состояние.")
+        run.revision += 1
+        run.completion_pending = False
+
+    def list_pending(self, *, completed_before: datetime | None = None) -> list[Run]:
+        pending = RunOrm.completion_pending.is_(True)
+        if completed_before is not None:
+            pending = pending & or_(RunOrm.finished_at.is_(None), RunOrm.finished_at <= completed_before)
         with self._session_factory() as session:
             rows = session.scalars(
-                select(RunOrm).where(
-                    (RunOrm.dispatch_pending.is_(True)) | (RunOrm.completion_pending.is_(True))
-                )
-            ).all()
+                select(RunOrm).where(RunOrm.dispatch_pending.is_(True) | pending)
+            )
             return [_map_run_from_orm(row) for row in rows]
 
     def get(self, run_id: str, *, include_result_payload: bool = True) -> Run | None:

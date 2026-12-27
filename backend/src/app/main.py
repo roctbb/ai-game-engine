@@ -18,7 +18,8 @@ async def _execution_maintenance_loop() -> None:
     while True:
         await asyncio.sleep(1)
         try:
-            await asyncio.to_thread(get_container().execution.dispatch_pending_runs)
+            await asyncio.to_thread(get_container().execution.dispatch_pending_runs, background=True)
+            await asyncio.to_thread(get_container().training_lobby.flush_duel_maintenance)
         except Exception:
             logger.exception("Execution maintenance failed")
 

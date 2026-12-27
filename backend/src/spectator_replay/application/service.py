@@ -27,7 +27,7 @@ class SpectatorReplayService:
             return
 
         frames, events, summary = _build_replay_payload(run)
-        current = self._repository.get_by_run_id(run.run_id)
+        current = self._repository.get_by_run_id(run.run_id, include_content=False)
         if current is None:
             current = ReplayRecord.create(
                 run_id=run.run_id,

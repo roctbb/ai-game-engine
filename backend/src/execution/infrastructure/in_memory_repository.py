@@ -44,12 +44,18 @@ class InMemoryRunRepository:
             run.revision += 1
             self._items[run.run_id] = deepcopy(run)
 
-    def list_pending(self) -> list[Run]:
+    def confirm_completion(self, run: Run) -> None:
+        run.completion_pending = False
+        self.save(run)
+
+    def list_pending(self, *, completed_before: datetime | None = None) -> list[Run]:
         with self._lock:
             return [
                 deepcopy(run)
                 for run in self._items.values()
-                if run.dispatch_pending or run.completion_pending
+                if run.dispatch_pending or (run.completion_pending and (
+                    completed_before is None or run.finished_at is None or run.finished_at <= completed_before
+                ))
             ]
 
     def get(self, run_id: str, *, include_result_payload: bool = True) -> Run | None:
