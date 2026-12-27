@@ -13,14 +13,19 @@ class HttpSchedulerGateway:
         self._worker_client = None
         self._worker_client_lock = Lock()
 
+    def _client(self) -> httpx.Client:
+        with self._worker_client_lock:
+            if self._worker_client is None:
+                self._worker_client = httpx.Client(timeout=self._timeout_seconds)
+            return self._worker_client
+
     def schedule_run(
         self, run_id: str, required_worker_labels: dict[str, str] | None = None
     ) -> None:
         url = f"{self._scheduler_base_url}/internal/runs/{run_id}/schedule"
         payload = {"required_worker_labels": required_worker_labels or {}}
         try:
-            with httpx.Client(timeout=self._timeout_seconds) as client:
-                response = client.post(url, json=payload)
+            response = self._client().post(url, json=payload)
         except httpx.HTTPError as exc:
             raise ExternalServiceError(
                 f"Не удалось связаться с scheduler-service при постановке run {run_id} в очередь"
@@ -53,11 +58,7 @@ class HttpSchedulerGateway:
             "ack": "/internal/runs/ack-finished",
         }
         try:
-            with self._worker_client_lock:
-                if self._worker_client is None:
-                    self._worker_client = httpx.Client(timeout=self._timeout_seconds)
-                client = self._worker_client
-            response = client.post(self._scheduler_base_url + paths[operation], json=payload)
+            response = self._client().post(self._scheduler_base_url + paths[operation], json=payload)
             response.raise_for_status()
             return response.json()
         except httpx.HTTPError as exc:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from functools import lru_cache
 from io import StringIO
 import tokenize
 from dataclasses import dataclass, field
@@ -121,8 +122,14 @@ class Team:
                 self.slots[slot] = TeamSlotCode(slot, program.code, program.revision, utc_now())
         characters[slot] = role
 
-    def publish(self, slot_key: str, code: str) -> TeamSlotCode:
-        normalized = self._normalize(code)
+    @staticmethod
+    @lru_cache(maxsize=32)
+    def _normalize_builtin(code: str) -> str:
+        # Only packaged strategies are shared. Never cache a student's draft.
+        return Team._normalize(code)
+
+    def publish(self, slot_key: str, code: str, *, builtin: bool = False) -> TeamSlotCode:
+        normalized = self._normalize_builtin(code) if builtin else self._normalize(code)
         previous = self.slots.get(slot_key)
         revision = 1 if previous is None else previous.revision + 1
         slot = TeamSlotCode(

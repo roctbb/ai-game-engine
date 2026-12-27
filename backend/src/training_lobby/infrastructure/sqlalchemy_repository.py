@@ -3,10 +3,43 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import desc, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, defer, sessionmaker
 
+from execution.domain.model import Run, RunKind, RunStatus
+from execution.infrastructure.sqlalchemy_models import RunOrm
+from execution.infrastructure.sqlalchemy_repository import _map_run_from_orm, _map_run_to_orm
+from team_workspace.domain.model import Team, TeamSnapshot
+from team_workspace.infrastructure.sqlalchemy_repository import _map_snapshot_to_orm, _map_team_to_orm
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus, LobbyTeamState
 from training_lobby.infrastructure.sqlalchemy_models import LobbyOrm, LobbyDraftOrm
+
+
+class SqlAlchemyDuelQueue:
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
+    def active(self, lobby_id: str) -> list[Run]:
+        # Only live runs can conflict with the new request. Never read old replays.
+        with self._session_factory() as session:
+            rows = session.scalars(
+                select(RunOrm).options(defer(RunOrm.result_payload)).where(
+                    RunOrm.lobby_id == lobby_id,
+                    RunOrm.run_kind == RunKind.TRAINING_MATCH.value,
+                    RunOrm.status.in_([RunStatus.CREATED.value, RunStatus.QUEUED.value, RunStatus.RUNNING.value]),
+                ).order_by(desc(RunOrm.created_at))
+            )
+            return [_map_run_from_orm(row, include_result_payload=False) for row in rows]
+
+    def enqueue(self, bot: Team | None, snapshots: list[TeamSnapshot], runs: list[Run]) -> None:
+        # The matchmaker must see both participants and their exact drafts, or nothing.
+        with self._session_factory.begin() as session:
+            if bot is not None:
+                session.merge(_map_team_to_orm(bot))
+            session.add_all(_map_snapshot_to_orm(snapshot) for snapshot in snapshots)
+            for run in runs:
+                row = _map_run_to_orm(run)
+                row.revision = 1
+                session.add(row)
 
 
 class SqlAlchemyLobbyRepository:
@@ -18,7 +51,6 @@ class SqlAlchemyLobbyRepository:
             session.merge(_map_lobby_to_orm(lobby))
 
     def save_roster(self, lobby, team=None):
-        from team_workspace.infrastructure.sqlalchemy_repository import _map_team_to_orm
         with self._session_factory.begin() as session:
             session.merge(_map_lobby_to_orm(lobby))
             if team:

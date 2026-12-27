@@ -13,7 +13,7 @@ from app.dependencies import ServiceContainer, get_container, get_games_root
 from competition.application.service import CreateCompetitionInput
 from competition.domain.lineups import LineupRules
 from competition.domain.model import Competition, CompetitionCodePolicy, CompetitionFormat, CompetitionPresentationMode, CompetitionStatus, TieBreakPolicy
-from game_catalog.infrastructure.manifest_loader import find_game_manifest_path, load_game_manifest
+from game_catalog.infrastructure.manifest_loader import GameManifest, find_game_manifest_path, load_game_manifest
 from identity.domain.model import AppSession, UserRole
 from shared.api.sse import sse_envelope, sse_event, sse_payload_hash
 from shared.config.settings import settings
@@ -288,25 +288,40 @@ def _next_demo_bot_name(container: ServiceContainer, lobby: Lobby) -> str:
     return f"Бот {uuid4().hex[:8]}"
 
 
-def _demo_bot_code_by_slot(container: ServiceContainer, lobby: Lobby, difficulty: str = "hard") -> dict[str, str]:
+def _demo_bot_code_by_slot(container: ServiceContainer, lobby: Lobby) -> dict[str, str]:
+    return _duel_bots(container, lobby, "hard", practice=False).opponents
+
+
+def _duel_bots(container: ServiceContainer, lobby: Lobby, difficulty: str, *, practice: bool) -> DuelBots:
     game = container.game_catalog.get_game(lobby.game_id)
-    version = container.game_catalog.get_version(game_id=lobby.game_id, version_id=lobby.game_version_id)
+    version = game.versions.get(lobby.game_version_id)
+    if version is None:
+        raise NotFoundError("Версия игры не найдена")
     try:
         manifest_path = find_game_manifest_path(games_root=get_games_root(), game_id=game.slug)
         manifest = load_game_manifest(manifest_path)
     except InvariantViolationError as exc:
         raise InvariantViolationError("Для игры не найден manifest с примерами") from exc
 
-    package_root = Path(manifest_path).parent
+    root = Path(manifest_path).parent
+    slots = version.required_slot_keys
+    opponents = _bot_programs(manifest, root, slots, difficulty)
+    allies = {}
+    if practice:
+        allies = opponents if difficulty == "hard" else _bot_programs(manifest, root, slots, "hard")
+    return DuelBots(difficulty=difficulty, opponents=opponents, allies=allies)
+
+
+def _bot_programs(manifest: GameManifest, package_root: Path, slot_keys: tuple[str, ...], difficulty: str) -> dict[str, str]:
     if difficulty != "hard":
         # One self-contained program chooses its strategy by the current role.
         filename = {"easy": "easy.py", "medium": "medium.py"}[difficulty]
         path = package_root / "bots" / filename
         if not path.is_file():
             raise InvariantViolationError("Для этой игры нет ботов выбранной сложности")
-        return dict.fromkeys(version.required_slot_keys, path.read_text(encoding="utf-8"))
+        return dict.fromkeys(slot_keys, path.read_text(encoding="utf-8"))
     codes: dict[str, str] = {}
-    for slot_key in version.required_slot_keys:
+    for slot_key in slot_keys:
         demo_strategy = next((item for item in manifest.demo_strategies if item.slot_key == slot_key), None)
         if demo_strategy is not None:
             demo_path = package_root / demo_strategy.path
@@ -759,11 +774,7 @@ def create_duel(lobby_id: str, request: DuelRequest, session: AppSession = Depen
         if request.bot_difficulty:
             if lobby.roster is None:
                 raise InvariantViolationError("Выбор сложности доступен в командных играх")
-            bots = DuelBots(
-                difficulty=request.bot_difficulty,
-                opponents=_demo_bot_code_by_slot(container, lobby, request.bot_difficulty),
-                allies=_demo_bot_code_by_slot(container, lobby) if request.practice else {},
-            )
+            bots = _duel_bots(container, lobby, request.bot_difficulty, practice=request.practice)
         runs = container.training_lobby.create_duel(
             lobby_id, lobby.actor(session), request.opponent_team_id, practice=request.practice,
             practice_character=request.practice_character, practice_slot=request.practice_slot, bots=bots,

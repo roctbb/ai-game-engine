@@ -67,7 +67,7 @@ from team_workspace.infrastructure.sqlalchemy_repository import (
 from training_lobby.application.service import TrainingLobbyService
 from training_lobby.application.guard import LobbyGuardService
 from training_lobby.infrastructure.in_memory_repository import InMemoryLobbyRepository
-from training_lobby.infrastructure.sqlalchemy_repository import SqlAlchemyLobbyRepository
+from training_lobby.infrastructure.sqlalchemy_repository import SqlAlchemyDuelQueue, SqlAlchemyLobbyRepository
 from training_lobby.infrastructure.redis_presence import RedisLobbyViewerPresence
 from shared.config.settings import settings
 from shared.db.base import Base
@@ -254,7 +254,13 @@ def _build_container() -> ServiceContainer:
             game_catalog, get_games_root(), Path(settings.game_packages_root)
         ),
     )
+    duel_queue = None
+    if settings.training_lobby_defer_duels:
+        if not (use_core_sqlalchemy and use_execution_sqlalchemy and sql_session_factory):
+            raise ValueError("Deferred duels require SQL for both core and execution")
+        duel_queue = SqlAlchemyDuelQueue(sql_session_factory)
     training_lobby = TrainingLobbyService(
+        duel_queue=duel_queue,
         repository=lobby_repo,
         game_catalog=game_catalog,
         team_workspace=team_workspace,

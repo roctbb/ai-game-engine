@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from game_catalog.application.service import GameCatalogService
+from game_catalog.domain.model import GameVersion
 from team_workspace.application.repositories import TeamRepository, TeamSnapshotRepository
 from team_workspace.domain.model import Team, TeamCompatibility, TeamSnapshot
 from shared.kernel import NotFoundError, InvariantViolationError
@@ -49,20 +50,25 @@ class TeamWorkspaceService:
         self._team_repository.save(team)
         return team
 
-    def prepare_duel_bot(
-        self, *, lobby_id: str, game_id: str, version_id: str, team_id: str,
+    def build_duel_bot(
+        self, *, lobby_id: str, game_id: str, version: GameVersion, team_id: str,
         name: str, codes: dict[str, str],
-    ) -> None:
-        # Runs and snapshots need a persisted team, but this opponent never joins the roster.
-        version = self._game_catalog.get_version(game_id=game_id, version_id=version_id)
+    ) -> Team:
+        # This opponent never joins the roster.
         roles = dict(zip(version.required_slot_keys, version.team_play["demo_lineup"], strict=True))
         team = Team(
             team_id=team_id, game_id=game_id, name=name, captain_user_id=f"bot:{team_id}",
             lobby_id=lobby_id, lineup={"name": name, "authors": {}, "characters": roles},
         )
         for slot in roles:
-            team.publish(slot, codes[slot])
-        self._team_repository.save(team)
+            team.publish(slot, codes[slot], builtin=True)
+        return team
+
+    def save_duel_inputs(self, bot: Team | None, snapshots: list[TeamSnapshot]) -> None:
+        if bot is not None:
+            self._team_repository.save(bot)
+        for snapshot in snapshots:
+            self._snapshot_repository.save(snapshot)
 
     def get_team(self, team_id: str) -> Team:
         team = self._team_repository.get(team_id)

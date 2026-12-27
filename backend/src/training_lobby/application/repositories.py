@@ -1,9 +1,18 @@
 from __future__ import annotations
 
 from typing import Protocol
-from team_workspace.domain.model import Team
+from execution.domain.model import Run
+from team_workspace.domain.model import Team, TeamSnapshot
 
 from training_lobby.domain.model import Lobby
+
+
+class DuelQueue(Protocol):
+    """Durable hand-off to a separate matchmaking process."""
+
+    def active(self, lobby_id: str) -> list[Run]: ...
+
+    def enqueue(self, bot: Team | None, snapshots: list[TeamSnapshot], runs: list[Run]) -> None: ...
 
 
 class LobbyRepository(Protocol):

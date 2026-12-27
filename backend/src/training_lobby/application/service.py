@@ -14,7 +14,7 @@ from execution.domain.model import Run, RunKind, RunStatus, WorkerStatus
 from execution.domain.result_payload import longest_replay, replay_timing
 from game_catalog.application.service import GameCatalogService
 from team_workspace.application.service import TeamWorkspaceService
-from training_lobby.application.repositories import LobbyRepository
+from training_lobby.application.repositories import DuelQueue, LobbyRepository
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus, LobbyTeamState
 from shared.config.settings import settings
 from shared.kernel import ConflictError, ExternalServiceError, InvariantViolationError, NotFoundError, new_id, utc_now
@@ -308,8 +308,10 @@ class TrainingLobbyService:
         execution: ExecutionService,
         matchmaking_lock_client: _DistributedLockClient | None = None,
         viewer_presence: LobbyViewerPresence | None = None,
+        duel_queue: DuelQueue | None = None,
     ) -> None:
         self._repository = repository
+        self._duel_queue = duel_queue
         self._game_catalog = game_catalog
         self._team_workspace = team_workspace
         self._execution = execution
@@ -775,7 +777,7 @@ class TrainingLobbyService:
         lobby = self.get_lobby(lobby_id)
         if lobby.kind is not LobbyKind.TRAINING or lobby.status not in {LobbyStatus.OPEN, LobbyStatus.RUNNING}:
             raise InvariantViolationError("Дуэль доступна в открытом тренировочном лобби")
-        own = self.find_user_team_in_lobby(lobby_id, user_id)
+        own = lobby.member_team(user_id) if lobby.roster is not None else self.find_user_team_in_lobby(lobby_id, user_id)
         if own is None:
             raise InvariantViolationError("Для дуэли нужно участвовать в лобби")
         if bots:
@@ -796,13 +798,23 @@ class TrainingLobbyService:
             raise InvariantViolationError("Для дуэли оба игрока должны подтвердить учебную сеть")
         if practice and not bots and (lobby.roster is None or not self.is_demo_bot(opponent_team_id)):
             raise InvariantViolationError("Пробный запуск доступен только против демонстрационной команды")
-        for team_id in members:
+        version = game.versions.get(lobby.game_version_id)
+        if version is None:
+            raise NotFoundError("Версия игры не найдена")
+        teams = {tid: self._team_workspace.get_team(tid) for tid in members}
+        for team_id, team in teams.items():
+            if team.game_id != game.game_id:
+                raise InvariantViolationError("team_id и game_id запуска не согласованы")
             if practice and team_id == own:
                 continue
-            compatible = self._team_workspace.evaluate_compatibility(team_id=team_id, game_id=lobby.game_id, version_id=lobby.game_version_id)
-            if not compatible.compatible:
+            if not team.compatibility(version.required_slot_keys).compatible:
                 raise InvariantViolationError("Для дуэли нужно заполнить код обоих игроков")
-        runs = self._execution.list_runs(lobby_id=lobby_id, run_kind=RunKind.TRAINING_MATCH, include_result_payload=False)
+        if self._duel_queue is not None:
+            runs = self._duel_queue.active(lobby_id)
+        else:
+            runs = self._execution.list_runs(
+                lobby_id=lobby_id, run_kind=RunKind.TRAINING_MATCH, include_result_payload=False,
+            )
         active = [run for run in runs if run.status in _ACTIVE_RUN_STATUSES]
         existing = next((run for run in active if run.team_id == own and run.execution_options.get("duel_opponent") == opponent_team_id), None)
         if existing and (practice or existing.execution_options.get("practice")):
@@ -811,48 +823,67 @@ class TrainingLobbyService:
             peers = [run.run_id for run in active
                      if run.execution_options.get("duel_id") == existing.execution_options["duel_id"]]
             return [existing.run_id, *(run_id for run_id in peers if run_id != existing.run_id)]
-        bot_options = {}
+        bot_options: dict[str, object] = {}
+        bot = None
         if bots:
-            self._team_workspace.prepare_duel_bot(
-                lobby_id=lobby_id, game_id=lobby.game_id, version_id=lobby.game_version_id,
+            bot = self._team_workspace.build_duel_bot(
+                lobby_id=lobby_id, game_id=lobby.game_id, version=version,
                 team_id=opponent_team_id, name=bots.name, codes=bots.opponents,
             )
+            teams[opponent_team_id] = bot
             bot_options = {"bot_difficulty": bots.difficulty, "bot_team_id": opponent_team_id, "bot_name": bots.name}
-        duel_id = new_id("duel")
-        # A requested duel uses the code saved at the moment of the request,
-        # even if its participants are finishing another match first.
-        snapshots = {team_id: self._team_workspace.create_snapshot(
-            team_id=team_id, game_id=lobby.game_id, version_id=lobby.game_version_id,
-        ).snapshot_id for team_id in (own, opponent_team_id) if not practice or team_id != own}
         if practice:
-            snapshots[own] = self._practice_snapshot(
-                lobby, user_id, own, opponent_team_id, practice_character, practice_slot, bots
+            teams[own] = self._practice_team(
+                lobby, user_id, teams[own], teams[opponent_team_id], version,
+                practice_character, practice_slot, bots,
             )
+        # Freeze the submitted code even when a participant is still playing.
+        snapshots = [
+            teams[tid].create_snapshot(version.version_id, version.required_slot_keys)
+            for tid in (own, opponent_team_id)
+        ]
+        options = {
+            **bot_options, "duel_id": new_id("duel"), "practice": practice,
+            "duel_team_ids": [own, opponent_team_id],
+            "duel_snapshot_ids": {snap.team_id: snap.snapshot_id for snap in snapshots},
+        }
+        inputs = [
+            CreateRunInput(
+                team_id=participant, game_id=lobby.game_id, requested_by=user_id,
+                run_kind=RunKind.TRAINING_MATCH, lobby_id=lobby_id, version_id=version.version_id,
+                execution_options={**options, "duel_opponent": opponent},
+            )
+            for participant, opponent in ((own, opponent_team_id), (opponent_team_id, own))
+        ]
+        if self._duel_queue is not None:
+            pending = [item.new_run() for item in inputs]
+            self._duel_queue.enqueue(bot, snapshots, pending)
+            self._clear_lobby_derived_caches(lobby_id)
+            return [run.run_id for run in pending]
+
+        self._team_workspace.save_duel_inputs(bot, snapshots)
         created: list[str] = []
         try:
-            for team_id in (own, opponent_team_id):
-                run = self._execution.create_run(CreateRunInput(team_id=team_id, game_id=lobby.game_id,
-                    requested_by=user_id, run_kind=RunKind.TRAINING_MATCH, lobby_id=lobby_id,
-                    version_id=lobby.game_version_id, execution_options={**bot_options, "duel_id": duel_id, "practice": practice,
-                    "duel_team_ids": [own, opponent_team_id], "duel_snapshot_ids": snapshots,
-                    "duel_opponent": opponent_team_id if team_id == own else own}))
+            new_runs = []
+            for item in inputs:
+                run = self._execution.create_run(item)
                 created.append(run.run_id)
-            self._dispatch_waiting_duels(lobby, runs + [self._execution.get_run(rid) for rid in created])
+                new_runs.append(run)
+            self._dispatch_waiting_duels(lobby, runs + new_runs)
         except Exception:
             self._cancel_unqueued_batch_runs(run_ids=created, message="duel_queue_failed")
             raise
         self._clear_lobby_derived_caches(lobby_id)
         return created
 
-    def _practice_snapshot(self, lobby, uid, own, opponent, practice_character=None, practice_slot="", bots=None):
+    def _practice_team(self, lobby, uid, own, opponent, version, practice_character, practice_slot, bots):
         """Use the author's private draft with demo allies, leaving all published slots intact."""
         from copy import deepcopy
         from training_lobby.application.roster import cover_draft_key, validate_source
 
         member = lobby.roster["members"][uid]
-        version = self._game_catalog.get_version(lobby.game_id, lobby.game_version_id)
-        if lobby.teams[own].training_only:
-            training = deepcopy(self._team_workspace.get_team(own))
+        if lobby.teams[own.team_id].training_only:
+            training = deepcopy(own)
             training.lineup["name"] += " · проба"
             for index, (slot, position) in enumerate(member["positions"].items(), 1):
                 revision, code = self._repository.draft(lobby.lobby_id, uid, position["character"], slot)
@@ -860,7 +891,7 @@ class TrainingLobbyService:
                     raise InvariantViolationError(f"Сохраните программу персонажа № {index}")
                 validate_source(code, version.team_play["function"])
                 training.publish(slot, code).revision = revision
-            return self._team_workspace.capture(training, version).snapshot_id
+            return training
         position = member
         draft_key = ""
         if practice_slot:
@@ -879,20 +910,20 @@ class TrainingLobbyService:
             role = practice_character
         revision, code = self._repository.draft(lobby.lobby_id, uid, role, draft_key)
         validate_source(code, version.team_play["function"])
-        demo = deepcopy(self._team_workspace.get_team(opponent))
+        demo = deepcopy(opponent)
         if bots:
             # Keep allies fixed when comparing a draft against different opponents.
             for key, source in bots.allies.items():
-                demo.publish(key, source)
-        demo.team_id = own
-        demo.lineup["name"] = self._team_workspace.get_team(own).name + " · проба"
+                demo.publish(key, source, builtin=True)
+        demo.team_id = own.team_id
+        demo.lineup["name"] = own.name + " · проба"
         roles = demo.lineup["characters"]
         slot = next((s for s, value in roles.items() if value == role), position["slot"])
         roles[slot] = role
         demo.lineup["authors"] = {slot: uid}
         demo.lineup["names_by_slot"] = {slot: member["name"]}
         demo.publish(slot, code).revision = revision
-        return self._team_workspace.capture(demo, version).snapshot_id
+        return demo
 
     def _dispatch_waiting_duels(self, lobby: Lobby, runs: list[Run]) -> bool:
         groups: dict[str, list[Run]] = {}

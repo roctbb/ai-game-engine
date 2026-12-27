@@ -51,6 +51,18 @@ class CreateRunInput:
     version_id: str | None = None
     execution_options: dict[str, object] = field(default_factory=dict)
 
+    def new_run(self) -> Run:
+        run = Run.create(
+            team_id=self.team_id,
+            game_id=self.game_id,
+            requested_by=self.requested_by,
+            run_kind=self.run_kind,
+            lobby_id=self.lobby_id,
+            target_version_id=self.version_id,
+        )
+        run.execution_options = dict(self.execution_options)
+        return run
+
 
 @dataclass(slots=True)
 class RegisterWorkerInput:
@@ -97,15 +109,7 @@ class ExecutionService:
             self._game_catalog.get_version(game_id=data.game_id, version_id=data.version_id)
         if data.run_kind is RunKind.SINGLE_TASK:
             self._ensure_single_task_can_be_queued(requested_by=data.requested_by)
-        run = Run.create(
-            team_id=data.team_id,
-            game_id=data.game_id,
-            requested_by=data.requested_by,
-            run_kind=data.run_kind,
-            lobby_id=data.lobby_id,
-            target_version_id=data.version_id,
-        )
-        run.execution_options = dict(data.execution_options)
+        run = data.new_run()
         self._run_repository.save(run)
         return run
 
@@ -417,7 +421,7 @@ class ExecutionService:
     def _settle_match_members(self, primary: Run) -> None:
         if primary.match_primary_run_id != primary.run_id or primary.match_execution_id is None:
             return
-        match = self.get_match_execution(primary.match_execution_id)
+        match = self.get_match_execution(primary.match_execution_id, include_result_payload=False)
         for run_id in match.run_ids:
             if run_id == primary.run_id:
                 continue
