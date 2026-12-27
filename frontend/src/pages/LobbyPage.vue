@@ -146,7 +146,36 @@
               </button>
             </header>
 
-            <fieldset class="arena-roster-picker"><legend>Участники</legend><label><input v-model="competitionRosterMode" type="radio" value="queue" />Все в очереди · {{ lobby.teams.filter(t => t.ready).length }}</label><label><input v-model="competitionRosterMode" type="radio" value="selected" />Выбрать игроков</label><div v-if="competitionRosterMode === 'selected'"><button class="btn btn-sm btn-outline-secondary" type="button" @click="competitionSelectedTeams = lobby.teams.map(t => t.team_id)">Выбрать всех</button><label v-for="player in lobby.teams" :key="player.team_id"><input v-model="competitionSelectedTeams" type="checkbox" :value="player.team_id" />{{ teamLabel(player.team_id) }}<span class="text-muted">{{ player.is_bot ? 'Бот' : player.online ? 'Онлайн' : 'Офлайн' }}</span></label></div></fieldset>
+            <fieldset class="arena-roster-picker">
+              <legend>Участники</legend>
+              <small v-if="roster.loading" class="text-muted" role="status">Проверяем код участников…</small>
+              <small v-else-if="roster.loadFailed" class="text-danger" role="alert">
+                Не удалось получить список участников. Повторяем попытку…
+              </small>
+              <template v-else>
+                <small v-if="roster.players.length < competitionMinMatchSize" class="text-muted" role="status">
+                  Недостаточно игроков с кодом для старта. Доступно {{ roster.players.length }} из {{ competitionMinMatchSize }} необходимых.
+                </small>
+                <small v-else-if="roster.players.length < lobby.teams.length" class="text-muted">
+                  Показаны только игроки с кодом для всех обязательных ролей.
+                </small>
+                <label>
+                  <input v-model="roster.mode" type="radio" value="queue" />
+                  Все в очереди · {{ roster.queuedCount }}
+                </label>
+                <label><input v-model="roster.mode" type="radio" value="selected" />Выбрать игроков</label>
+                <div v-if="roster.mode === 'selected' && roster.players.length">
+                  <button class="btn btn-sm btn-outline-secondary" type="button" @click="roster.selectedIds = roster.players.map(t => t.team_id)">
+                    Выбрать всех
+                  </button>
+                  <label v-for="player in roster.players" :key="player.team_id">
+                    <input v-model="roster.selectedIds" type="checkbox" :value="player.team_id" />
+                    {{ teamLabel(player.team_id) }}
+                    <span class="text-muted">{{ player.is_bot ? 'Бот' : player.online ? 'Онлайн' : 'Офлайн' }}</span>
+                  </label>
+                </div>
+              </template>
+            </fieldset>
             <div class="lobby-competition-settings-grid">
               <label class="lobby-competition-setting">
                 <span>{{ competitionMatchSizeLabel }}</span>
@@ -196,7 +225,7 @@
               <button
                 class="btn btn-dark"
                 type="button"
-                :disabled="isBusy || Boolean(activeCompetition) || (competitionRosterMode === 'queue' ? lobby.teams.filter(t => t.ready).length : competitionSelectedTeams.length) < competitionMinMatchSize"
+                :disabled="!canStartCompetition"
                 @click="startCompetitionFromLobby"
               >
                 {{ isBusy ? 'Запускаем...' : 'Начать соревнование' }}
@@ -513,7 +542,8 @@ import MatchTime from '../components/MatchTime.vue';
 import AppIcon from '../components/AppIcon.vue';
 import { statusPillClass } from '../lib/statusTone';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useCompetitionRoster } from '../lib/useCompetitionRoster';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 
 import { formatTime } from '../lib/attemptPresentation';
@@ -675,8 +705,6 @@ function closeEditorReference(): void {
 }
 const lobbyMobilePane = ref<'code' | 'field'>('code');
 const liveStatsOpen = ref(false);
-const competitionRosterMode = ref<'queue' | 'selected'>('queue');
-const competitionSelectedTeams = ref<string[]>([]);
 const editorCode = ref('');
 const replacementUndo = ref<string | null>(null);
 function undoCodeReplacement(): void { if (replacementUndo.value !== null) { editorCode.value = replacementUndo.value; replacementUndo.value = null; } }
@@ -747,6 +775,10 @@ const CODE_DRAFT_STORAGE_PREFIX = 'agp_lobby_code_draft';
 const canManage = computed(() => canManageLobbies(sessionStore.role));
 const canUseAdminBots = computed(() => sessionStore.role === 'admin');
 const competitionMinMatchSize = computed(() => game.value?.min_players_per_match ?? 2);
+const roster = reactive(useCompetitionRoster(lobby, showCompetitionDialog));
+const canStartCompetition = computed(() =>
+  !isBusy.value && !activeCompetition.value && roster.count >= competitionMinMatchSize.value,
+);
 const competitionMaxMatchSize = computed(() => game.value?.max_players_per_match ?? 64);
 const competitionMatchSizeFixed = computed(() => competitionMinMatchSize.value === competitionMaxMatchSize.value);
 const competitionMatchSizeLabel = computed(() =>
@@ -2807,15 +2839,15 @@ async function stop(): Promise<void> {
 }
 
 async function startCompetitionFromLobby(): Promise<void> {
-  if (!lobby.value) return;
+  if (!lobby.value || !canStartCompetition.value) return;
   clampCompetitionSettingsToGame();
   isBusy.value = true;
   try {
     const competition = await startLobbyCompetition({
       lobby_id: lobby.value.lobby_id,
       title: competitionPresentationMode.value === 'hosted' ? lobby.value.title : `${lobby.value.title} / соревнование`,
-      participant_selection: competitionRosterMode.value,
-      team_ids: competitionSelectedTeams.value,
+      participant_selection: roster.mode,
+      team_ids: roster.mode === 'selected' ? roster.selectedIds : [],
       tie_break_policy: competitionTieBreakPolicy.value,
       code_policy: competitionCodePolicy.value,
       presentation_mode: competitionPresentationMode.value,

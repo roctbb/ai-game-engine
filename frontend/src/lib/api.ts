@@ -1178,6 +1178,10 @@ export function runLobbyMatchmakingTick(payload: {
   });
 }
 
+export function listEligibleCompetitionTeams(lobbyId: string): Promise<string[]> {
+  return request<string[]>(`/lobbies/${encodeURIComponent(lobbyId)}/competitions/eligible-teams`);
+}
+
 export function startLobbyCompetition(payload: {
   closed_lineups?: boolean;
   presentation_mode?: CompetitionPresentationMode;

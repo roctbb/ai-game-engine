@@ -789,6 +789,26 @@ def _competition_response(competition: Competition) -> LobbyCompetitionResponse:
     )
 
 
+def _competition_teams_with_code(container: ServiceContainer, lobby: Lobby) -> set[str]:
+    version = container.game_catalog.get_version(lobby.game_id, lobby.game_version_id)
+    return {
+        team_id
+        for team_id, team in container.team_workspace.lobby_teams(lobby).items()
+        if not lobby.teams[team_id].training_only
+        and team.compatibility(version.required_slot_keys).compatible
+    }
+
+
+@router.get("/{lobby_id}/competitions/eligible-teams")
+def list_eligible_competition_teams(
+    lobby_id: str,
+    _session: AppSession = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN)),
+    container: ServiceContainer = Depends(get_container),
+) -> list[str]:
+    lobby = container.training_lobby.get_lobby(lobby_id)
+    return sorted(_competition_teams_with_code(container, lobby))
+
+
 @router.post("/{lobby_id}/competitions/start", response_model=LobbyCompetitionResponse)
 def start_lobby_competition(
     lobby_id: str,
@@ -829,16 +849,8 @@ def _start_locked(lobby_id, request, session, container):
         selected = {tid for tid in available if lobby.teams[tid].ready}
     else:
         selected = available
-    ready_team_ids = [
-        team_id
-        for team_id in sorted(lobby.teams.keys())
-        if team_id in selected and container.team_workspace.evaluate_compatibility(
-            team_id=team_id,
-            game_id=lobby.game_id,
-            version_id=lobby.game_version_id,
-        ).compatible
-    ]
-    if set(ready_team_ids) != selected:
+    ready_team_ids = sorted(selected & _competition_teams_with_code(container, lobby))
+    if request.participant_selection != "queue" and set(ready_team_ids) != selected:
         raise InvariantViolationError("У выбранных участников должен быть заполнен код")
     if not all(container.training_lobby.team_has_network(lobby, team_id) for team_id in ready_team_ids):
         raise InvariantViolationError("Все выбранные участники должны подтвердить учебную сеть")

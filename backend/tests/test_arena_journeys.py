@@ -194,6 +194,43 @@ def test_competition_roster_is_fixed_to_selection(client, container, mode):
     assert set(competition.entrants) == set(chosen)
 
 
+def test_competition_picker_only_offers_lobby_members_with_code(client, container):
+    lobby, teams = _setup(client, container, count=2)
+    lobby_id = lobby["lobby_id"]
+    path = f"/api/v1/lobbies/{lobby_id}/competitions/eligible-teams"
+    newcomer = container.team_workspace.create_team(lobby["game_id"], "New", "new")
+    container.training_lobby.join_team(lobby_id, newcomer.team_id, access_code=None)
+    outsider = container.team_workspace.create_team(lobby["game_id"], "Other", "other")
+    container.team_workspace.update_slot_code(outsider.team_id, "other", "bot", "pass")
+
+    assert set(client.get(path).json()) == {team["team_id"] for team in teams}
+    container.team_workspace.update_slot_code(newcomer.team_id, "new", "bot", "pass")
+    container.team_workspace.update_slot_code(teams[0]["team_id"], "player-0", "bot", "  \n")
+    assert set(client.get(path).json()) == {teams[1]["team_id"], newcomer.team_id}
+
+    student = client.post("/api/v1/auth/dev-login", json={"nickname": "new", "role": "student"}).json()
+    assert client.get(path, headers={"X-Session-Id": student["session_id"]}).status_code == 403
+
+
+def test_competition_rechecks_code_when_a_queued_player_clears_it(client, container):
+    lobby, teams = _setup(client, container, count=3)
+    lobby_id = lobby["lobby_id"]
+    path = f"/api/v1/lobbies/{lobby_id}/competitions/start"
+    ids = [team["team_id"] for team in teams]
+    for team_id in ids:
+        container.training_lobby.set_ready(lobby_id, team_id, True)
+    container.team_workspace.update_slot_code(ids[0], "player-0", "bot", " ")
+
+    stale = client.post(path, json={"title": "Кубок", "participant_selection": "selected", "team_ids": ids})
+    assert stale.status_code == 422
+    assert not container.competition.list_competitions(lobby_id=lobby_id)
+
+    queued = client.post(path, json={"title": "Кубок", "participant_selection": "queue"})
+    assert queued.status_code == 200, queued.text
+    competition = container.competition.get_competition(queued.json()["competition_id"])
+    assert set(competition.entrants) == set(ids[1:])
+
+
 def test_invalid_roster_does_not_interrupt_training(client, container):
     lobby, _ = _setup(client, container)
     response = client.post(f"/api/v1/lobbies/{lobby['lobby_id']}/competitions/start", json={
