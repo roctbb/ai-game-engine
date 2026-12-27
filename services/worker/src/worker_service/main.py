@@ -273,7 +273,10 @@ def _pull_and_execute_in_slot() -> dict[str, object]:
                 "status": exc.status,
             }
         except httpx.HTTPError as exc:
-            if remote.enabled() and _is_retryable_http_error(exc):
+            if _is_retryable_http_error(exc) and (
+                remote.enabled()
+                or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 409)
+            ):
                 # Infrastructure loss must leave the lease for recovery, not fail pupil code.
                 return {"worker_id": settings.worker_id, "run_id": run_id, "status": "connection_lost"}
             reported_terminal = _best_effort_report_failed(
@@ -879,6 +882,13 @@ def _headers_for_request(url: str) -> dict[str, str] | None:
 def _is_retryable_http_error(exc: httpx.HTTPError) -> bool:
     if isinstance(exc, httpx.HTTPStatusError):
         status_code = exc.response.status_code
+        # Run callbacks are idempotent for a fixed lease. A concurrent
+        # SQL delivery is infrastructure contention, not a bot failure.
+        if status_code == 409 and exc.request.method == "POST":
+            path = exc.request.url.path
+            return path.endswith(("/accepted", "/started", "/finished", "/failed")) and (
+                "/runs/" in path
+            )
         return status_code >= 500 or status_code in {408, 425, 429}
     return True
 

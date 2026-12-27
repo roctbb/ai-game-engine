@@ -24,6 +24,8 @@ class GamePackageStore:
         self._catalog = game_catalog
         self._games_root = games_root
         self._packages_root = packages_root
+        # Keep only two small digests per game, never the source archives.
+        self._last_package: dict[str, tuple[bytes, str]] = {}
 
     def freeze(self, run: Run) -> None:
         if run.execution_options.get("package_digest"):
@@ -47,15 +49,25 @@ class GamePackageStore:
                 info = tarfile.TarInfo(str(relative))
                 info.size, info.mode = len(data), 0o644
                 archive.addfile(info, io.BytesIO(data))
-        data = gzip.compress(buffer.getvalue(), mtime=0)
-        digest = hashlib.sha256(data).hexdigest()
-        self._packages_root.mkdir(parents=True, exist_ok=True)
-        target = self._packages_root / f"{digest}.tar.gz"
-        if not target.exists():
-            with tempfile.NamedTemporaryFile(dir=self._packages_root, delete=False) as output:
-                temporary = Path(output.name)
-                output.write(data)
-            os.replace(temporary, target)
+        # Hash the complete tar, including paths, so same-size edits,
+        # removed files and restored mtimes cannot serve a stale package.
+        raw = buffer.getvalue()
+        fingerprint = hashlib.sha256(raw).digest()
+        cached = self._last_package.get(run.game_id)
+        if (cached and cached[0] == fingerprint
+                and (self._packages_root / f"{cached[1]}.tar.gz").is_file()):
+            digest = cached[1]
+        else:
+            data = gzip.compress(raw, mtime=0)
+            digest = hashlib.sha256(data).hexdigest()
+            self._packages_root.mkdir(parents=True, exist_ok=True)
+            target = self._packages_root / f"{digest}.tar.gz"
+            if not target.exists():
+                with tempfile.NamedTemporaryFile(dir=self._packages_root, delete=False) as output:
+                    temporary = Path(output.name)
+                    output.write(data)
+                os.replace(temporary, target)
+            self._last_package[run.game_id] = (fingerprint, digest)
         run.execution_options.update(
             {
                 "package_digest": digest,

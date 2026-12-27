@@ -258,6 +258,19 @@ class ExecutionService:
     def accept_run(
         self, run_id: str, worker_id: str, lease_id: str, lease_generation: int = 0
     ) -> Run:
+        # An external worker can pull as soon as Redis sees the job, before
+        # the dispatcher clears dispatch_pending in SQL. Keep the same lease
+        # and revalidate the latest generation on every optimistic retry.
+        for _ in range(2):
+            try:
+                return self._accept_once(run_id, worker_id, lease_id, lease_generation)
+            except ConflictError:
+                continue
+        return self._accept_once(run_id, worker_id, lease_id, lease_generation)
+
+    def _accept_once(
+        self, run_id: str, worker_id: str, lease_id: str, lease_generation: int
+    ) -> Run:
         run = require_run(self._run_repository.get(run_id), run_id)
         require_worker(self._worker_repository.get(worker_id), worker_id)
         if (
@@ -307,7 +320,21 @@ class ExecutionService:
         run.dispatch_pending = False
         run.completion_pending = True
         self._run_repository.save(run)
-        self._complete_run(run)
+        # The result is durable. A background delivery may finish the
+        # same replay or match while we are settling its member runs.
+        for attempt in range(3):
+            try:
+                self._complete_run(run)
+                break
+            except ConflictError:
+                run = self.get_run(run_id)
+                run.require_active_lease(worker_id=None, lease_id=lease_id)
+                if run.status is not RunStatus.FINISHED:
+                    raise
+                if not run.completion_pending:
+                    break
+                if attempt == 2:
+                    raise
         return run
 
     def fail_run(

@@ -92,3 +92,24 @@ def test_plain_http_external_origin_is_rejected(remote_settings, monkeypatch):
     monkeypatch.setattr(settings, "arena_url", "http://external.example")
     with pytest.raises(RuntimeError, match="HTTPS"):
         remote.base_url()
+
+
+def test_result_conflict_retries_same_lease_without_reporting_bot_error(remote_settings, monkeypatch):
+    from worker_service.main import _request_with_retry
+
+    requests = []
+    monkeypatch.setattr(remote, "_token", "test-token")
+    monkeypatch.setattr(remote, "_leases", {"run1": "lease1"})
+    monkeypatch.setattr(settings, "retry_base_delay_ms", 0)
+
+    def handler(request):
+        requests.append((request.url.path, request.headers["X-Lease-Id"], request.content))
+        return httpx.Response(409 if len(requests) == 1 else 200, json={})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        _request_with_retry(
+            client, "POST", settings.backend_api_url + "/internal/runs/run1/finished",
+            {"payload": {"status": "finished"}, "lease_id": "lease1"},
+        )
+    assert len(requests) == 2 and requests[0] == requests[1]
+    assert requests[0][:2] == ("/api/v1/worker/v1/runs/run1/finished", "lease1")

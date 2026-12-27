@@ -6,6 +6,7 @@ from functools import wraps
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from threading import RLock, local
+import time
 from random import SystemRandom
 
 from execution.application.service import CreateRunInput, ExecutionService
@@ -64,12 +65,16 @@ class _DistributedLock(Protocol):
         ...
 
 
+_LOCK_POLL_SECONDS = 0.01
+
+
 class _DistributedLockClient(Protocol):
     def lock(
         self,
         name: str,
         timeout: float | None = None,
         blocking_timeout: float | None = None,
+        sleep: float = 0.1,
     ) -> _DistributedLock:
         ...
 
@@ -315,6 +320,7 @@ class TrainingLobbyService:
         self._matchmaking_locks: dict[str, RLock] = {}
         self._last_viewer_marked: dict[tuple[str, str], datetime] = {}
         self._mutation_state = local()
+        self._released_at: dict[str, float] = {}
         self._participant_stats_cache: dict[
             str,
             tuple[object, tuple[LobbyParticipantStats, ...]],
@@ -1121,9 +1127,19 @@ class TrainingLobbyService:
                 return
             distributed_lock = None
             if self._matchmaking_lock_client is not None:
+                # A burst of local waiters used to retake the lock between
+                # every Redis poll from the other API process. Give it a poll
+                # interval before this process can acquire the same lobby again.
+                remaining = self._released_at.get(lobby_id, 0.0) + 1.5 * _LOCK_POLL_SECONDS - time.monotonic()
+                if remaining > 0:
+                    if not wait:
+                        yield False
+                        return
+                    time.sleep(remaining)
                 distributed_lock = self._matchmaking_lock_client.lock(
                     f"ai-game:training-lobby:{lobby_id}:matchmaking",
                     timeout=max(settings.matchmaking_lock_ttl_seconds, 1.0),
+                    sleep=_LOCK_POLL_SECONDS,
                     blocking_timeout=max(settings.matchmaking_lock_blocking_timeout_seconds, 0.1),
                 )
                 if not distributed_lock.acquire(blocking=wait):
@@ -1140,6 +1156,7 @@ class TrainingLobbyService:
                 if distributed_lock is not None:
                     try:
                         distributed_lock.release()
+                        self._released_at[lobby_id] = time.monotonic()
                     except Exception:
                         pass
         finally:

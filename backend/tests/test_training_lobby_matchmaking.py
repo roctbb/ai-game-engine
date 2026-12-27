@@ -51,6 +51,7 @@ class _FakeDistributedLockClient:
         name: str,
         timeout: float | None = None,
         blocking_timeout: float | None = None,
+        sleep: float = 0.1,
     ) -> _FakeDistributedLock:
         self.lock_names.append(name)
         return self.lock_instance
@@ -1706,3 +1707,28 @@ def test_stopped_lobby_is_not_matchmade_by_due_tick(client, teacher_headers, con
     tick_all = client.post("/api/v1/lobbies/matchmaking/tick", headers=teacher_headers)
     assert tick_all.status_code == 200
     assert tick_all.json() == []
+
+
+def test_lobby_handoff_preserves_reentrancy_and_nonblocking_presence(container, monkeypatch):
+    from types import SimpleNamespace
+    from training_lobby.application import service
+
+    sleeps = []
+    clock = SimpleNamespace(monotonic=lambda: 100.0, sleep=sleeps.append)
+    monkeypatch.setattr(service, "time", clock)
+    api = container.training_lobby
+    lock = _FakeDistributedLock(acquired=True)
+    api._matchmaking_lock_client = _FakeDistributedLockClient(lock)
+    with api._lobby_mutation("one") as first:
+        with api._lobby_mutation("one") as nested:
+            assert first and nested
+    assert lock.acquire_calls == lock.release_calls == 1
+    with api._lobby_mutation("one", wait=False) as skipped:
+        assert not skipped
+    with api._lobby_mutation("two") as other:
+        assert other
+    assert not sleeps
+    with api._lobby_mutation("one") as next_writer:
+        assert next_writer
+    assert len(sleeps) == 1 and sleeps[0] > service._LOCK_POLL_SECONDS
+    assert lock.acquire_calls == lock.release_calls == 3

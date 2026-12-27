@@ -153,3 +153,80 @@ def test_package_is_frozen_before_mutable_game_sources_change(container, tmp_pat
     (games / "snake" / "engine.py").write_text("raise RuntimeError('new source')")
     with tarfile.open(fileobj=BytesIO(store.path(digest).read_bytes()), mode="r:gz") as archive:
         assert archive.extractfile("engine.py").read() == original
+
+
+def test_accept_reloads_after_dispatch_confirmation(container, sql_runs, monkeypatch):
+    service = container.execution
+    service._run_repository = sql_runs
+    service.register_worker(RegisterWorkerInput("mac", "mac", 24, {}))
+    run = queued_run(container)
+    run.dispatch_pending = True
+    sql_runs.save(run)
+    save = sql_runs.save
+    raced = False
+
+    def confirm_dispatch(value):
+        nonlocal raced
+        if not raced and value.worker_id == "mac":
+            raced = True
+            dispatched = sql_runs.get(value.run_id)
+            dispatched.dispatch_pending = False
+            save(dispatched)
+        save(value)
+
+    monkeypatch.setattr(sql_runs, "save", confirm_dispatch)
+    accepted = service.accept_run(run.run_id, "mac", "first", 1)
+    assert raced and accepted.active_lease_id == "first"
+    assert sql_runs.get(run.run_id).worker_id == "mac"
+    service.start_run(run.run_id, "mac", "first")
+
+
+def test_completion_racing_background_delivery_is_idempotent(container, sql_runs, monkeypatch):
+    service = container.execution
+    service._run_repository = sql_runs
+    run = queued_run(container)
+    save = sql_runs.save
+    raced = False
+
+    def deliver_in_background(value):
+        nonlocal raced
+        save(value)
+        if value.completion_pending and not raced:
+            raced = True
+            service.dispatch_pending_runs()
+
+    monkeypatch.setattr(sql_runs, "save", deliver_in_background)
+    payload = {"status": "finished", "metrics": {}, "frames": [{"tick": 0, "frame": {}}]}
+    result = service.finish_run(run.run_id, payload)
+    assert raced and result.status is RunStatus.FINISHED
+    assert not sql_runs.get(run.run_id).completion_pending
+    assert container.spectator_replay.get_by_run_id(run.run_id).frames == payload["frames"]
+
+
+def test_frozen_package_cache_rechecks_content_and_disk(container, tmp_path, monkeypatch):
+    import gzip
+    import shutil
+    from pathlib import Path
+    from unittest.mock import Mock
+
+    from execution.infrastructure.game_packages import GamePackageStore
+
+    games = tmp_path / "games"
+    shutil.copytree(Path(__file__).resolve().parents[2] / "games/snake", games / "snake")
+    store = GamePackageStore(container.game_catalog, games, tmp_path / "packages")
+    run = queued_run(container)
+    compress = Mock(wraps=gzip.compress)
+    monkeypatch.setattr(gzip, "compress", compress)
+
+    def freeze():
+        run.execution_options.clear()
+        store.freeze(run)
+        return run.execution_options["package_digest"]
+
+    original = freeze()
+    assert freeze() == original and compress.call_count == 1
+    store.path(original).unlink()
+    assert freeze() == original and compress.call_count == 2
+    engine = games / "snake/engine.py"
+    engine.write_bytes(engine.read_bytes()[:-1] + b"#")
+    assert freeze() != original and compress.call_count == 3

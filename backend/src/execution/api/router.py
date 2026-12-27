@@ -892,8 +892,11 @@ def stream_run(
 
 @router.get("/renderers/{game_slug}/{asset_path:path}")
 def get_renderer_asset(game_slug: str, asset_path: str) -> FileResponse:
+    path = _resolve_renderer_asset_path(game_slug=game_slug, asset_path=asset_path)
     return FileResponse(
-        _resolve_renderer_asset_path(game_slug=game_slug, asset_path=asset_path),
+        path,
+        # The slim API image may not include the system MIME database.
+        media_type="image/webp" if path.suffix.lower() == ".webp" else None,
         headers={"Cache-Control": "no-store, max-age=0"},
     )
 
