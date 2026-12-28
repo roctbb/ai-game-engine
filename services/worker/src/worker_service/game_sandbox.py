@@ -51,7 +51,19 @@ _ALLOWED = """
 """.split()
 
 
-def restrict_game_process() -> None:
+# Only the trusted judge can wait for and reap the children it owns.
+_JUDGE = "poll ppoll wait4 kill".split()
+# After preloading the game and permitted imports a bot needs no filesystem,
+# process control, descriptor manipulation or network operations.
+_BOT = """
+    read write close brk mmap mprotect munmap mremap madvise
+    clock_gettime clock_getres gettimeofday time times getrusage getitimer setitimer
+    rt_sigaction rt_sigprocmask rt_sigreturn sigaltstack restart_syscall
+    getpid gettid getrandom futex sched_yield exit exit_group
+""".split()
+
+
+def restrict_game_process(*, judge=False, bot=False, preload=False) -> None:
     """Install a default-deny seccomp filter. A setup failure aborts the run."""
     lib = ctypes.CDLL("libseccomp.so.2")
     ptr, integer, uint = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint
@@ -68,7 +80,10 @@ def restrict_game_process() -> None:
     if not ctx:
         raise RuntimeError("Cannot initialize game seccomp filter")
     try:
-        for name in _ALLOWED:
+        allowed = _BOT if bot else _ALLOWED + (_JUDGE if judge else [])
+        if preload:
+            allowed = allowed + ["prctl", "seccomp"]
+        for name in allowed:
             nr = lib.seccomp_syscall_resolve_name(name.encode("ascii"))
             if nr < 0:  # No native syscall with this name on this architecture.
                 continue

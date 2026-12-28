@@ -18,6 +18,7 @@ except ModuleNotFoundError:
 
 
 N = 33
+SHARED_TEAM_VIEW = True  # Only the hero coordinates differ within one team and tick.
 PERIOD_TURNS = 20
 FIRST_FAIR_TURNS = 30
 FINAL_FAIR_TURNS = 100
@@ -149,7 +150,7 @@ def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
 
 
 class Bot(TeamBot):
-    def __init__(self, source, player, events):
+    def __init__(self, source, player, events, *, load_code=exec):
         super().__init__(player, events)
         keys = (
             "abs all any bool dict enumerate float int len list max min range set str sum tuple zip sorted "
@@ -159,7 +160,7 @@ class Bot(TeamBot):
         functions = {key: getattr(builtins, key) for key in keys}
         functions.update(print=self.log, __import__=safe_import)
         env = {"__builtins__": functions}
-        self.call(lambda: exec(compile(source, "<bot>", "exec"), env), loading=True)
+        self.call(lambda: load_code(compile(source, "<bot>", "exec"), env), loading=True)
         self.move = env.get("make_move")
 
     def choose(self, tick, *args):
@@ -200,7 +201,7 @@ COMMANDS = (
 
 
 class Match:
-    def __init__(self, participants, seed):
+    def __init__(self, participants, seed, bot_factory=Bot):
         self.seed = str(seed)
         self.rng = random.Random(self.seed)
         self.wind = random.Random("wind:" + self.seed)
@@ -263,7 +264,7 @@ class Match:
                     immune=0,
                 )
                 self.players.append(player)
-                self.bots.append(Bot(part["codes_by_slot"].get(slot, ""), player, self.events))
+                self.bots.append(bot_factory(part["codes_by_slot"].get(slot, ""), player, self.events))
         # A team delivers anywhere in its own zone but can raid only beside another cabin.
         # Use the same cells for the bots' maps and the end-of-turn transactions.
         self.team_bases = {
@@ -689,7 +690,7 @@ def replay_hold_ms(effects, finish_reason):
     return volley
 
 
-def run(context=None):
+def run(context=None, *, bot_factory=Bot):
     ctx = context if context is not None else json.loads(os.getenv("AGP_RUN_CONTEXT", "{}"))
     participants = ctx.get("participants") or [
         dict(ctx, team_id=ctx.get("team_id", "A")),
@@ -697,7 +698,7 @@ def run(context=None):
     ]
     if not 2 <= len(participants) <= 4:
         raise ValueError("Нужно от двух до четырёх команд")
-    game = Match(participants, ctx.get("seed") or ctx.get("run_id") or "forest")
+    game = Match(participants, ctx.get("seed") or ctx.get("run_id") or "forest", bot_factory)
     if ctx.get("run_kind") == "training_match" and ctx.get("debug_trace") is True:
         for bot in game.bots:
             bot.record_turn = True
@@ -733,4 +734,6 @@ def run(context=None):
 
 
 if __name__ == "__main__":
+    if "AGP_OUTPUT_LIMIT_BYTES" in os.environ:
+        raise RuntimeError("Winter games require a worker with isolated player processes")
     print(json.dumps(run(), ensure_ascii=False, separators=(",", ":")))

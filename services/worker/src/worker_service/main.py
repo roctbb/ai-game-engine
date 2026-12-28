@@ -680,6 +680,9 @@ def _build_package_archive(package_dir: Path, context_bytes: bytes | None = None
         paths.append(
             (Path(__file__).with_name("game_sandbox.py"), ".agp-runtime/game_sandbox.py")
         )
+        paths.append(
+            (Path(__file__).with_name("winter_runtime.py"), ".agp-runtime/winter_runtime.py")
+        )
         for path, name in paths:
             data = path.read_bytes()
             info = tarfile.TarInfo(name)

@@ -273,7 +273,41 @@ def execute(entrypoint: str) -> None:
     print(json.dumps(payload, ensure_ascii=False))
 
 
+def start_winter_runtime(engine: Path, sandbox: bool) -> None:
+    """Replace the interpreter for winter games. Other packages use execute()."""
+    winter = {"enchanted_forest", "sleigh_chase"}
+    package = os.environ.get("AGP_CONTEXT_PATH")
+    raw = Path(package).read_bytes() if package else os.environ.get("AGP_RUN_CONTEXT", "{}").encode()
+    context = json.loads(raw)
+    # Frozen packages are unpacked into anonymous directories.
+    manifest = engine.with_name("manifest.yaml")
+    if context.get("game_package_dir") not in winter and engine.parent.name not in winter:
+        if not manifest.is_file() or not any(
+            line.strip() in {"id: enchanted_forest_v1", "id: sleigh_chase_v1"}
+            for line in manifest.read_text(encoding="utf-8").splitlines()
+        ):
+            return
+    participants = context.get("participants") or []
+    count = len(participants) or 2
+    if not 2 <= count <= 4 or len({p["team_id"] for p in participants}) != len(participants):
+        raise ValueError("Invalid winter match roster")
+    # Start clean before forking. No player inherits the context, source
+    # strings, worker environment or a live judge object.
+    with tempfile.TemporaryFile() as stream:
+        stream.write(raw)
+        stream.seek(0)
+        os.set_inheritable(stream.fileno(), True)
+        command = [
+            sys.executable, "-I", "-B", str(Path(__file__).with_name("winter_runtime.py")),
+            str(engine), str(stream.fileno()), str(count * 3), str(int(sandbox)),
+        ]
+        limit = os.getenv("AGP_OUTPUT_LIMIT_BYTES", str(64 * 1024 * 1024))
+        os.execve(sys.executable, command, {"AGP_OUTPUT_LIMIT_BYTES": limit})
+
+
 if __name__ == "__main__":
-    if sys.argv[2:] == ["--sandbox"]:
+    sandbox = sys.argv[2:] == ["--sandbox"]
+    start_winter_runtime(Path(sys.argv[1]).resolve(), sandbox)
+    if sandbox:
         restrict_game_process()
     execute(sys.argv[1])

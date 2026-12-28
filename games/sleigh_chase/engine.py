@@ -23,7 +23,7 @@ def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
 
 
 class Bot(TeamBot):
-    def __init__(self, source, player, events):
+    def __init__(self, source, player, events, *, load_code=exec):
         super().__init__(player, events)
         keys = (
             "abs all any bool dict enumerate float int len list max min range set str sum tuple zip sorted "
@@ -38,7 +38,7 @@ class Bot(TeamBot):
 
         def load():
             tree = ast.parse(source, "<bot>")
-            exec(compile(tree, "<bot>", "exec"), env)
+            load_code(compile(tree, "<bot>", "exec"), env)
             move = env.get("make_move")
             if isinstance(move, FunctionType):
                 args = move.__code__
@@ -298,7 +298,7 @@ class Match:
     packing_cost = PACK_STEPS
     snowman_cover = True
 
-    def __init__(self, participants, seed):
+    def __init__(self, participants, seed, bot_factory=Bot):
         rng = random.Random(str(seed))
         self.river, self.trees = starting_map(rng)
         self.phase = rng.randrange(4 * (WIDTH - 1))
@@ -354,7 +354,7 @@ class Match:
                 code = team.get("codes_by_slot", {}).get(
                     slot, "def make_move(*args): return 'stay'"
                 )
-                self.bots.append(Bot(code, p, self.events))
+                self.bots.append(bot_factory(code, p, self.events))
 
     def index(self, offset=0):
         distance = WIDTH - 1
@@ -977,7 +977,7 @@ class Match:
             )
 
 
-def run(context=None):
+def run(context=None, *, bot_factory=Bot):
     ctx = (
         context
         if context is not None
@@ -992,7 +992,7 @@ def run(context=None):
         or participants[0]["team_id"] == participants[1]["team_id"]
     ):
         raise ValueError("Нужны две разные команды")
-    game = Match(participants, ctx.get("seed", ctx.get("run_id", "sleigh")))
+    game = Match(participants, ctx.get("seed", ctx.get("run_id", "sleigh")), bot_factory)
     if ctx.get("run_kind") == "training_match" and ctx.get("debug_trace") is True:
         for bot in game.bots:
             bot.record_turn = True
@@ -1034,4 +1034,6 @@ def run(context=None):
 
 
 if __name__ == "__main__":
+    if "AGP_OUTPUT_LIMIT_BYTES" in os.environ:
+        raise RuntimeError("Winter games require a worker with isolated player processes")
     print(json.dumps(run(), ensure_ascii=False, separators=(",", ":")))
