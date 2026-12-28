@@ -10,7 +10,7 @@ export interface ActionMenuItem {
 </script>
 
 <template>
-  <button ref="trigger" class="btn btn-outline-secondary arena-menu-trigger" :class="{ 'arena-menu-trigger--compact': compact }" type="button" :aria-label="label" aria-haspopup="menu" :aria-expanded="open" @click="toggle" @keydown.down.prevent="show(true)" @keydown.up.prevent="show(true, true)">⋯</button>
+  <button ref="trigger" v-bind="$attrs" class="btn btn-outline-secondary arena-menu-trigger" :class="{ 'arena-menu-trigger--compact': compact }" type="button" :aria-label="label" aria-haspopup="menu" :aria-expanded="open" @click="toggle" @keydown.down.prevent="show(true)" @keydown.up.prevent="show(true, true)"><slot>⋯</slot></button>
   <Teleport to="body">
     <div v-if="open" ref="menu" class="arena-action-menu" role="menu" :aria-label="label" tabindex="-1" @keydown="navigate">
       <template v-for="item in items" :key="item.id">
@@ -25,6 +25,7 @@ export interface ActionMenuItem {
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 
+defineOptions({ inheritAttrs: false });
 const props = withDefaults(defineProps<{
   items: ActionMenuItem[];
   label?: string;
@@ -102,6 +103,8 @@ onBeforeUnmount(() => close(false));
 .arena-action-menu > :is(button,a) { display: flex; align-items: center; min-height: 36px; padding: 8px 12px; border: 0; border-radius: 4px; background: transparent; color: var(--agp-text); font: inherit; font-size: 13px; line-height: 20px; text-align: left; text-decoration: none; }
 .arena-action-menu > :is(button,a):is(:hover,:focus-visible) { color: var(--agp-primary); background: var(--agp-primary-soft); outline-offset: -2px; }
 .arena-action-menu > button:disabled { color: var(--agp-text-muted); opacity: .65; }
+.arena-action-menu > :not(.arena-menu-danger) + .arena-menu-danger { margin-top: 4px; position: relative; }
+.arena-action-menu > :not(.arena-menu-danger) + .arena-menu-danger::before { content: ''; position: absolute; inset: -5px 4px auto; border-top: 1px solid var(--agp-border); }
 .arena-action-menu > .arena-menu-danger { color: var(--agp-danger); }
 .arena-action-menu > .arena-menu-danger:is(:hover,:focus-visible) { color: var(--agp-danger); background: var(--arena-error-soft); }
 @media (max-width: 767px) { .arena-menu-trigger { width: 44px; height: 44px; min-width: 44px; } .arena-action-menu > :is(button,a) { min-height: 44px; } }

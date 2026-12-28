@@ -1,15 +1,23 @@
 <template>
   <div class="check-tools">
-    <button type="button" class="btn btn-outline-primary check-trigger" @click="run()">
-      <AppIcon name="play" /> Проверить код
-    </button>
-    <button type="button" class="btn btn-outline-primary" @click="showTools">{{ ui.editor ? 'Карта и история' : 'История' }}</button>
-    <label v-if="canAsk" class="auto">
-      <input type="checkbox" v-model="automatic" /> Разбор Нейрослава
-      <small
-        >При полной проверке в GeekClass уйдут код, итоги, карта и до 4 сообщений print. Расходуются токены.</small
-      >
-    </label>
+    <div class="check-main">
+      <button type="button" class="btn btn-outline-primary check-trigger" @click="run()">
+        <AppIcon name="play" /> <span>Проверить<span class="check-word"> код</span></span>
+      </button>
+      <ActionMenu :items="checkActions" label="Варианты проверки" @select="chooseCheck">
+        <AppIcon name="next" />
+      </ActionMenu>
+    </div>
+    <div v-if="canAsk" class="auto">
+      <label>
+        <input type="checkbox" v-model="automatic" />
+        Разбор в GeekClass · расходует токены
+      </label>
+      <details>
+        <summary>Что отправится</summary>
+        <small>При полной проверке с разбором в GeekClass уйдут весь файл, итоги, карта и до 4 сообщений print. Переписку видит преподаватель.</small>
+      </details>
+    </div>
   </div>
   <LobbyDialog v-if="open" title="Проверка кода" wide @close="close">
     <div v-if="busy" class="loading" role="status">
@@ -25,24 +33,35 @@
     </div>
     <template v-else>
       <div class="modes" role="group" aria-label="Вид проверки">
-        <button v-if="results.length" :aria-pressed="view === 'results' && !multi" @click="select(false, 0)">
-          Один ход
+        <button v-if="results.length" :aria-pressed="view === 'results' && !multi" @click="switchMode(false)">
+          <span class="wide-mode">Один ход</span><span class="short-mode">Ход</span>
         </button>
-        <button v-if="series.length" :aria-pressed="view === 'results' && multi" @click="select(true, 0)">
-          {{ custom ? 'Повтор' : 'Несколько ходов' }}
+        <button v-if="series.length" :aria-pressed="view === 'results' && multi" @click="switchMode(true)">
+          <span class="wide-mode">{{ custom ? 'Повтор' : 'Несколько ходов' }}</span><span class="short-mode">{{ custom ? 'Повтор' : 'Серия' }}</span>
         </button>
-        <button v-if="ui.editor" :aria-pressed="view === 'map'" @click="view = 'map'">Своя карта</button>
+        <button v-if="ui.editor" :aria-pressed="view === 'map'" @click="view = 'map'"><span class="wide-mode">Своя карта</span><span class="short-mode">Карта</span></button>
         <button :aria-pressed="view === 'history'" @click="view = 'history'">История</button>
-        <button v-if="view !== 'results' || limited || failure" @click="run()">Проверить всё</button>
-        <small v-if="view === 'results' && multi && !custom"
-          >Целей достигнуто {{ completed }} из {{ series.length }}</small
-        >
-        <small v-else-if="view === 'results' && results.length">Ситуаций — {{ results.length }}</small>
+        <div v-if="showReport" class="report-control">
+          <button type="button" class="report-badge" :class="{ complete: completed === names.length }"
+            :aria-label="'Итоги · ' + completed + ' из ' + names.length"
+            :aria-expanded="reportOpen" :aria-controls="reportId" :aria-describedby="reportId + '-hint'"
+            @click="reportOpen = !reportOpen">
+            <span class="report-word">Итоги</span> <strong>{{ completed }}/{{ names.length }}</strong>
+            <AppIcon name="next" />
+          </button>
+          <span :id="reportId + '-hint'" role="tooltip" class="report-tip">
+            <template v-if="series.length < names.length">
+              Проверено {{ series.length }} из {{ names.length }}. Пройдено {{ completed }}.
+            </template>
+            <template v-else>Пройдено {{ completed }} из {{ names.length }} сценариев.</template>
+            {{ reportOpen ? 'Свернуть таблицу' : 'Показать результаты и изменения с прошлой проверки' }}
+          </span>
+        </div>
       </div>
       <p v-if="failure && view === 'results'" class="alert alert-warning" role="alert">{{ failure }}</p>
       <p v-if="storageIssue" class="text-muted">История доступна только до закрытия редактора.</p>
       <p v-if="clearFailed" role="alert">Браузер не смог удалить историю. Попробуйте ещё раз.</p>
-      <div v-if="repeat && view !== 'results'" class="mb-2">
+      <div v-if="repeat && view === 'map'" class="mb-2">
         <button class="btn btn-outline-primary btn-sm" @click="run(repeat.plan)">
           Повторить «{{ repeat.name }}»
         </button>
@@ -52,6 +71,7 @@
         :forest="forest"
         :role="character"
         :layout="layout"
+        :names="ui.names"
         @edit="layout = $event"
         @play="run({ scenario: -1, layout: $event })"
       />
@@ -63,6 +83,7 @@
         :zoom="!!ui.focus"
         :initial="current?.title"
         @clear="clearHistory"
+        @repeat="run({ title: $event })"
       />
       <template v-else>
         <button
@@ -78,8 +99,7 @@
                 : 'К комментарию Нейрослава ↓'
           }}
         </button>
-        <details v-if="!custom && names.length && (series.length || failure)" class="report" :open="!!failure">
-          <summary>Итоги сценариев и изменения с прошлой проверки</summary>
+        <div v-if="showReport" v-show="reportOpen" :id="reportId" class="report" role="region" aria-label="Итоги сценариев и изменения с прошлой проверки">
           <table class="table table-sm">
             <thead>
               <tr>
@@ -91,7 +111,7 @@
             <tbody>
               <tr v-for="row in report" :key="row.title">
                 <td>
-                  <button v-if="row.i >= 0" class="link" @click="select(true, row.i)">{{ row.title }}</button
+                  <button v-if="row.i >= 0" class="link" @click="selectReportRow(row.i)">{{ row.title }}</button
                   ><span v-else>{{ row.title }}</span>
                 </td>
                 <td>{{ row.status }}</td>
@@ -102,22 +122,29 @@
               </tr>
             </tbody>
           </table>
-        </details>
+        </div>
         <template v-if="current">
-          <div v-if="cases.length > 1 || multi" class="cases" role="group" aria-label="Ситуации">
-            <button
-              v-for="(turn, i) of cases"
-              :key="turn.title"
-              :aria-pressed="index === i"
-              @click="select(multi, i)"
-            >
-              <span v-if="turn.error" aria-label="Ошибка">! </span>
-              <span v-else-if="turn.won" class="success" aria-label="Цель достигнута">✓ </span>
-              {{ turn.title }}
-            </button>
-          </div>
           <div ref="detail" :class="{ review: current.error?.kind !== 'compile' }">
-            <section :key="current.title" aria-live="polite">
+            <section aria-live="polite">
+              <div v-if="cases.length > 1" class="case-picker" role="group" aria-label="Выбор ситуации">
+                <button type="button" aria-label="Предыдущая ситуация" :disabled="!index" @click="select(multi, index - 1)">
+                  <AppIcon name="previous" />
+                </button>
+                <label class="case-choice">
+                  <strong>{{ current.title }}</strong>
+                  <span>{{ index + 1 }}/{{ cases.length }}</span>
+                  <AppIcon name="next" />
+                  <select :value="index" aria-label="Ситуация" @change="select(multi, Number(($event.target as HTMLSelectElement).value))">
+                    <option v-for="(turn, i) of cases" :key="i" :value="i">
+                      {{ turn.error ? '! ' : turn.won ? '✓ ' : '' }}{{ turn.title }} · {{ i + 1 }} из {{ cases.length }}
+                    </option>
+                  </select>
+                </label>
+                <button type="button" aria-label="Следующая ситуация" :disabled="index >= cases.length - 1" @click="select(multi, index + 1)">
+                  <AppIcon name="next" />
+                </button>
+              </div>
+              <strong v-else class="d-block mb-2">{{ current.title }}</strong>
               <template v-if="current.scenario">
                 <div class="summary" :class="{ success: last.won }">
                   <strong>{{
@@ -208,7 +235,7 @@
                 :count="frames.length"
                 @change="setStep"
               />
-              <div v-if="current.after || ui.focus" class="switch" role="group" aria-label="Карта">
+              <div class="switch" role="group" aria-label="Карта">
                 <template v-if="current.after">
                   <button
                     :aria-pressed="before"
@@ -222,7 +249,11 @@
                   <button :aria-pressed="!before" @click="before = false">После хода</button>
                 </template>
                 <button v-if="ui.focus" @click="full = !full">{{ full ? 'У героя' : 'Вся карта' }}</button>
+                <button type="button" :aria-pressed="zoomed" :aria-label="zoomed ? 'Уменьшить карту' : 'Увеличить карту'" @click="zoomed = !zoomed">
+                  <AppIcon :name="zoomed ? 'restore' : 'expand'" />
+                </button>
               </div>
+              <div class="board-scroll" :class="{ zoomed }">
               <svg :viewBox="viewBox" :class="{ forest }" role="img" aria-label="Карта хода с координатами">
                 <text v-for="y in rows" :key="'y' + y" :x="columns[0] * 24 - 13" :y="y * 24 + 16">{{ y }}</text>
                 <g v-for="x in columns" :key="x" :transform="'translate(' + 24 * x + ',0)'">
@@ -271,6 +302,7 @@
                   stroke-dasharray="4 7"
                 />
               </svg>
+              </div>
               <figcaption>
                 <span v-if="trail" class="trail">Маршрут</span>
                 <span class="origin">{{ multi ? 'До хода' : 'Старт' }}</span>
@@ -287,10 +319,10 @@
             <strong><img src="/rostislop.webp" alt="" width="24" height="24" /> Нейрослав</strong>
             <div v-for="(item, n) in messages" :key="n" class="response">
               <button class="link" @click="focusTurn(item.turn)">{{ label(item.turn) }}</button>
-              {{ item.question }}
+              <span v-if="item.question"> · {{ item.question }}</span>
               <template v-if="item.reply">
                 <div class="agp-markdown" v-html="renderMarkdown(item.reply.answer)" />
-                <small v-if="item.reply.edit">{{ editLabel(item.reply.edit) }} · проверено без запуска</small>
+                <small v-if="item.reply.edit">{{ editLabel(item.reply.edit) }} · синтаксис проверен</small>
                 <pre v-if="item.reply.example"><code>{{ item.reply.example }}</code></pre>
                 <div v-if="canFix && item.reply.edit && item.reply.example && item.trial" class="trial">
                   <div class="check-tools">
@@ -360,14 +392,19 @@
           </div>
         </template>
       </template>
-      <footer>
+    </template>
+    <template #footer>
+      <footer v-if="!busy">
         <small v-if="view === 'results'">{{
           multi
             ? 'Бот помнит предыдущие ходы только внутри сценария.'
             : 'В каждой ситуации программа запускается заново. Остальные герои ждут.'
         }}</small>
+        <button v-if="view !== 'results' || limited || failure" class="btn btn-outline-primary" @click="run()">
+          Проверить всё{{ canAsk && automatic ? ' · разбор в GeekClass' : '' }}
+        </button>
         <button v-if="view === 'results' && repeat" class="btn btn-outline-primary" @click="run(repeat.plan)">
-          Повторить задачу
+          {{ limited || failure ? 'Повторить' : 'Повторить задачу' }}
         </button>
         <button class="btn btn-outline-primary" @click="close">К коду</button>
       </footer>
@@ -376,19 +413,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, nextTick, onUnmounted, ref, watch } from 'vue';
+import { computed, reactive, nextTick, onUnmounted, ref, useId, watch } from 'vue';
 import turnCatalog from 'virtual:arena-turn-catalog';
-import type { CheckGame, Turn, Point, Plan } from '../lib/turnChecks/runChecks';
+import type { CheckGame, Turn, Point, Plan, CheckPlan } from '../lib/turnChecks/runChecks';
 import { editLabel } from '../lib/tutor';
 import { prepareTrial, testFix, type CheckReply, type Trial, type TrialResult } from '../lib/turnChecks/checkFix';
 import { findings, inspect } from '../lib/turnChecks/analysis';
 import { initial } from '../lib/turnChecks/layout';
 import { change, previous, record, saveHistory, type Attempt } from '../lib/turnChecks/history';
 import { renderMarkdown } from '../lib/markdown';
+import ActionMenu from './ActionMenu.vue';
 import CheckHistory from './CheckHistory.vue';
 import CheckMapEditor from './CheckMapEditor.vue';
 import { errorLabels, reviewContext, tutorCheck, type CheckAction, type ScenarioResult } from '../lib/turnChecks/tutorCheck';
-import { coords, diagnose, route, same } from '../lib/turnChecks/replay';
+import { casePosition, coords, diagnose, route, same } from '../lib/turnChecks/replay';
 import TurnPlayback from './TurnPlayback.vue';
 import AppIcon from './AppIcon.vue';
 import LobbyDialog from './LobbyDialog.vue';
@@ -402,11 +440,13 @@ const props = defineProps<{
   canAsk?: boolean;
   canFix?: boolean;
   waiting?: boolean;
+  practiceBusy?: boolean;
 }>();
 const ui = computed(() => turnCatalog.clients[props.game]);
 const forest = computed(() => ui.value.editor === 'forest');
 const full = ref(false);
-const emit = defineEmits<{ line: [number] }>();
+const zoomed = ref(false);
+const emit = defineEmits<{ line: [number]; practice: [] }>();
 const open = ref(false);
 const busy = ref(false);
 const failure = ref('');
@@ -443,6 +483,23 @@ function seek(value: number) {
   playback.value?.pause();
   setStep(value);
 }
+const remembered = { single: 0, multi: 0 };
+function savedPosition(mode: boolean) {
+  return mode
+    ? casePosition(endings.value, remembered.multi)
+    : casePosition(results.value, remembered.single);
+}
+function switchMode(mode: boolean) {
+  reportOpen.value = false;
+  if (mode === multi.value && view.value === 'results') return;
+  select(mode, savedPosition(mode));
+}
+async function selectReportRow(i: number) {
+  select(true, i);
+  reportOpen.value = false;
+  await nextTick();
+  detail.value?.querySelector<HTMLSelectElement>('.case-choice select')?.focus();
+}
 function select(mode: boolean, i: number) {
   view.value = 'results';
   selected.value = undefined;
@@ -450,6 +507,8 @@ function select(mode: boolean, i: number) {
   index.value = i;
   seek(Math.max(0, frames.value.length - 1));
   const t = current.value;
+  if (t?.scenario && !custom.value) remembered.multi = t.scenario.index;
+  else if (t?.single != null) remembered.single = t.single;
   if (t)
     repeat.value = {
       name: t.title,
@@ -550,6 +609,10 @@ async function persist(items: Attempt[]) {
   }
 }
 const interrupted = ref<number>();
+const reportId = useId();
+const reportOpen = ref(false);
+const showReport = computed(() => view.value === 'results' && !custom.value && names.value.length > 0 &&
+  (series.value.length > 0 || !!failure.value));
 const report = computed(() =>
   names.value.map((title, n) => {
     const i = endings.value.findIndex((t) => t.scenario?.index === n);
@@ -621,8 +684,9 @@ function focusTurn(turn: Turn) {
 function requestReview(turn: Turn, prompt: string, scenarios?: ScenarioResult[], action?: CheckAction) {
   if (!props.review || !props.canAsk || props.waiting || asking.value || turn.automatic) return;
   if (action === 'fix' && !props.canFix) return;
+  const actionLabel = action === 'fix' ? 'Показать исправление' : turn.error ? 'Объяснить ошибку' : 'Объяснить ход';
   const item = reactive<Reply>({
-    turn, question: scenarios ? 'Разбор проверок' : action ? prompt : question.value,
+    turn, question: scenarios ? 'Разбор проверок' : action ? actionLabel : question.value,
     trial: prepareTrial(turn, endings.value, custom.value ? playedLayout : undefined,
       !limited.value && !failure.value && names.value.length === endings.value.length),
   });
@@ -649,8 +713,16 @@ function ask() {
   const t = current.value;
   requestReview(t, question.value.trim() ? label(t) + '. ' + question.value.trim() : tutorCheck(t).question);
 }
-function showTools() {
-  view.value = ui.value.editor ? 'map' : 'history';
+const checkActions = computed(() => [
+  { id: 'all', label: 'Проверить все ситуации' },
+  ...(ui.value.editor ? [{ id: 'map', label: 'Своя карта' }] : []),
+  { id: 'history', label: 'История проверок' },
+  { id: 'practice', label: 'Проверить с ботами', disabled: props.practiceBusy },
+]);
+function chooseCheck(id: string) {
+  if (id === 'all') return void run();
+  if (id === 'practice') return emit('practice');
+  view.value = id === 'map' ? 'map' : 'history';
   open.value = true;
 }
 function close() {
@@ -661,6 +733,10 @@ function close() {
   controller = undefined;
   busy.value = false;
 }
+watch(() => props.scope, () => {
+  remembered.single = remembered.multi = 0;
+  multi.value = false;
+});
 watch(() => props.canAsk && props.canFix, (enabled) => {
   if (!enabled) stopTrial();
 });
@@ -691,7 +767,7 @@ function receive(turn: Turn) {
   running.value = undefined;
   if (turn.timedOut) failure.value = 'Лимит времени на ход исчерпан. Уже выполненные ходы доступны для разбора.';
 }
-async function run(plan?: Plan) {
+async function run(plan?: CheckPlan) {
   if (busy.value) return;
   stopTrial();
   controller = new AbortController();
@@ -710,6 +786,7 @@ async function run(plan?: Plan) {
   failure.value = '';
   before.value = false;
   full.value = custom.value;
+  zoomed.value = false;
   open.value = busy.value = true;
   try {
     const { runChecks } = await import('../lib/turnChecks/runChecks');
@@ -742,7 +819,8 @@ async function run(plan?: Plan) {
   if (running.value) interrupted.value = (running.value as Turn).scenario?.index;
   const mode = !!series.value.length && (!results.value.length || multi.value || !!failure.value);
   const list = mode ? endings.value : results.value;
-  select(mode, failure.value ? Math.max(0, list.length - 1) : list[index.value] ? index.value : 0);
+  select(mode, failure.value ? Math.max(0, list.length - 1) : savedPosition(mode));
+  reportOpen.value = Boolean(failure.value);
   busy.value = false;
   prior.value = attempts.value;
   if (!failure.value && !custom.value && series.value.length) {
@@ -767,17 +845,26 @@ async function run(plan?: Plan) {
 </script>
 
 <style scoped>
-.auto {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 0 0.4rem;
-  font-size: 0.84rem;
-  max-width: 18rem;
+.check-main { display: inline-flex; align-items: stretch; background: var(--agp-surface); border-radius: .5rem; }
+.check-main .check-trigger { border-radius: .5rem 0 0 .5rem; gap: .3rem; }
+.check-main :deep(.arena-menu-trigger) {
+  color: var(--agp-primary); border-radius: 0 .5rem .5rem 0; border-left: none;
+  border-color: var(--agp-border); min-width: 2rem; height: auto;
 }
-.auto small {
-  grid-column: 2;
-  color: var(--agp-text-muted);
+.check-main :deep(.arena-menu-trigger:is(:hover, :focus-visible, [aria-expanded="true"])) {
+  color: var(--agp-primary); background: var(--agp-primary-soft);
+}
+.check-main :deep(.arena-menu-trigger svg) { width: 1rem; height: 1rem; transform: rotate(90deg); }
+.check-main :deep(.arena-menu-trigger[aria-expanded="true"] svg) { transform: rotate(-90deg); }
+.auto { font-size: .79rem; display: flex; flex-wrap: wrap; column-gap: .6rem; align-items: baseline; }
+.auto label { display: flex; gap: .4rem; align-items: center; cursor: pointer; }
+.auto details { margin: 0; }
+.auto details[open] { flex-basis: 100%; }
+.auto small { color: var(--agp-text-muted); }
+@media (max-width: 700px) {
+  .check-word { display: none; }
+  .check-main .check-trigger { flex: 1 1 auto; }
+  .check-main :deep(.arena-menu-trigger) { flex: 0 0 2.4rem; }
 }
 .check-tools,
 .loading,
@@ -806,9 +893,16 @@ footer,
   overflow-wrap: anywhere;
 }
 .response {
-  max-height: 22rem;
-  overflow: auto;
   padding: 0.45rem 0;
+}
+.response + .response {
+  border-top: 1px solid var(--agp-border);
+}
+.response .agp-markdown {
+  margin: 0.35rem 0;
+}
+.response .agp-markdown :deep(p:last-child) {
+  margin-bottom: 0;
 }
 .trial, .review-actions {
   border-top: 1px solid var(--agp-border);
@@ -820,12 +914,18 @@ footer,
   font-size: 0.92rem;
 }
 .response pre {
+  max-height: 20rem;
   white-space: pre;
   overflow: auto;
   margin: 0.5rem 0;
   padding: 0.65rem;
   border: 1px solid var(--agp-border);
   border-radius: 0.5rem;
+}
+@media (max-width: 480px) {
+  .feedback form {
+    flex-wrap: wrap;
+  }
 }
 .report {
   margin-bottom: 0.7rem;
@@ -866,7 +966,6 @@ svg > polyline {
 .check-trigger,
 .loading,
 footer,
-.cases,
 .switch,
 .command,
 figcaption,
@@ -879,15 +978,9 @@ figcaption span {
   width: 1.15rem;
   height: 1.15rem;
 }
-.cases,
 .switch {
   flex-wrap: wrap;
   gap: 0.25rem;
-}
-.cases {
-  border-bottom: 1px solid var(--agp-border);
-  padding-bottom: 0.65rem;
-  margin-bottom: 1rem;
 }
 .modes {
   display: flex;
@@ -896,12 +989,49 @@ figcaption span {
   gap: 0.35rem;
   margin-bottom: 0.65rem;
 }
-.modes small {
+.report-control {
+  position: relative;
   margin-left: auto;
-  color: var(--agp-text-muted);
+}
+.modes .report-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 32px;
+  padding: .3rem .6rem;
+  font-size: .82rem;
+  font-weight: 500;
+  color: var(--agp-primary);
+  background: var(--agp-primary-soft);
+  border-radius: 2rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.modes .report-badge.complete { background: var(--arena-success-soft); color: var(--agp-success); }
+.report-badge svg { width: .9rem; height: .9rem; transform: rotate(90deg); }
+.report-badge[aria-expanded="true"] svg { transform: rotate(-90deg); }
+.report-badge:is(:focus-visible, :hover, [aria-expanded="true"]) { box-shadow: inset 0 0 0 1px currentColor; }
+.report-tip {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  top: calc(100% + .35rem);
+  width: min(16rem, 72vw);
+  background: var(--agp-text);
+  color: var(--agp-surface);
+  font-size: .8rem;
+  line-height: 1.4;
+  padding: .55rem .7rem;
+  border-radius: .55rem;
+  visibility: hidden;
+  pointer-events: none;
+}
+.report-badge[aria-expanded="false"]:focus-visible + .report-tip { visibility: visible; }
+@media (hover: hover) {
+  .report-badge[aria-expanded="false"]:hover + .report-tip { visibility: visible; transition: visibility 0s .25s; }
 }
 .modes button,
-.cases button,
 .switch button {
   background: transparent;
   color: var(--agp-text-muted);
@@ -910,10 +1040,6 @@ figcaption span {
   border: none;
   border-radius: 0.5rem;
 }
-.cases span {
-  color: var(--agp-danger);
-}
-.cases .success,
 .summary.success strong {
   color: var(--agp-success);
 }
@@ -941,7 +1067,7 @@ figcaption span {
 }
 .modes button[aria-pressed='true'] {
   background: var(--agp-primary);
-  color: white;
+  color: var(--arena-on-primary);
 }
 .review > * {
   min-width: 0;
@@ -1022,10 +1148,25 @@ figure svg {
   margin-block: 0.4rem;
   display: block;
 }
+.short-mode { display: none; }
+.switch button :deep(svg) { width: 1.1rem; height: 1.1rem; margin: 0; }
+.board-scroll { max-width: 100%; overflow: auto; }
+.board-scroll.zoomed { max-height: 60dvh; }
+.board-scroll.zoomed svg { width: max(160%, 36rem); max-height: none; }
 @media (min-width: 701px) {
-  figure svg.forest {
-    max-height: clamp(18rem, calc(100dvh - 26rem), 29rem);
+  .board-scroll:not(.zoomed) svg {
+    max-height: clamp(15rem, calc(100dvh - 29.5rem), 29rem);
   }
+}
+@media (max-width: 700px) {
+  .short-mode { display: inline; }
+  .wide-mode { display: none; }
+  .modes button { flex: 1 1 auto; min-height: 40px; }
+  .review section { display: contents; }
+  .review section > :is(dl, details) { order: 2; }
+  .review .outcome + dl { margin: 0; }
+  .board-scroll:not(.zoomed) svg { max-height: clamp(13rem, calc(100dvh - 35rem), 22rem); }
+  .switch button { min-height: 40px; }
 }
 text {
   text-anchor: middle;
@@ -1095,23 +1236,69 @@ figcaption span::before {
   border-radius: 3px;
 }
 footer {
-  justify-content: space-between;
+  justify-content: flex-end;
   border-top: 1px solid var(--agp-border);
-  padding-top: 0.85rem;
-  margin-top: 1rem;
+  padding-top: 0.65rem;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
 }
 footer small {
   color: var(--agp-text-muted);
+  flex: 1;
+  font-size: .79rem;
+  line-height: 1.35;
+}
+.case-picker {
+  display: grid;
+  grid-template-columns: 2.15rem minmax(0, 1fr) 2.15rem;
+  align-items: stretch;
+  gap: .25rem;
+  margin-bottom: .8rem;
+}
+.case-picker button, .case-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--agp-border);
+  background: var(--agp-surface);
+  color: var(--agp-text);
+  border-radius: .5rem;
+  min-height: 36px;
+  padding: .3rem;
+}
+.case-picker button:disabled { background: var(--agp-surface-soft); color: var(--agp-text-muted); opacity: .6; }
+.case-picker button:not(:disabled):hover, .case-choice:hover { background: var(--agp-primary-soft); }
+.case-choice { position: relative; gap: .4rem; padding-inline: .5rem; font-size: .86rem; line-height: 1.25; }
+.case-choice strong { flex: 1; overflow-wrap: anywhere; }
+.case-choice span { font-variant-numeric: tabular-nums; color: var(--agp-text-muted); }
+.case-choice svg { transform: rotate(90deg); width: .9rem; }
+.case-choice select { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; opacity: 0; }
+.case-choice:focus-within { outline: 2px solid var(--agp-primary); outline-offset: 1px; }
+@media (max-width: 380px) {
+  .report-word { display: none; }
+  .modes .report-badge { min-width: 3.2rem; }
+}
+@media (min-width: 701px) and (max-height: 800px) {
+  .modes, .report { margin-block: 0 .4rem; }
+  .modes button { font-size: .88rem; padding: .38rem .5rem; }
+  .review { font-size: .9rem; }
+  .review p, .review dl { margin-block: .4rem; }
+  .outcome, .issue { padding: .6rem; }
 }
 footer button {
-  flex-shrink: 0;
+  max-width: 100%;
 }
 @media (max-width: 700px) {
   .review {
     grid-template-columns: 100%;
     gap: 0.5rem;
   }
-  .cases,
+  .case-picker { margin-bottom: 0; grid-template-columns: 2.6rem minmax(0, 1fr) 2.6rem; }
+  .case-picker button, .case-choice { min-height: 42px; }
+  .review section { font-size: .86rem; }
+  .outcome, .issue { padding: .55rem; }
+  .report { font-size: .8rem; margin-block: 0 .5rem; }
+  .modes { margin-bottom: .45rem; }
   p,
   dl {
     margin-bottom: 0.5rem;
@@ -1133,17 +1320,18 @@ footer button {
   }
   footer button {
     flex-grow: 1;
+    min-height: 40px;
+    font-size: .86rem;
+    padding-inline: .5rem;
   }
-  .modes,
-  .cases {
+  .modes {
     gap: 0.15rem;
   }
-  .modes small {
-    flex-basis: 100%;
-    margin-top: 0.25rem;
-  }
+  .modes .report-badge { gap: .2rem; min-height: 38px; font-size: .78rem; padding-inline: .5rem; }
+  .modes .report-badge svg { width: .7rem; }
+  .modes > button { padding-inline: .26rem !important; }
+  .report table { font-size: .76rem; overflow-wrap: anywhere; }
   .modes button,
-  .cases button,
   .switch button {
     font-size: 0.82rem;
     padding-inline: 0.4rem;

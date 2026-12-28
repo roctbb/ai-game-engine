@@ -57,7 +57,20 @@
     const w=board.length,h=board[0].length;
     if(!w||!h)return;
     svg.style.aspectRatio=`${w}/${h}`;
-    const reserve=(document.getElementById('hud')?.offsetHeight||24)+(document.getElementById('agp-renderer-legend')?.offsetHeight||0)+40;
+    const legend = document.getElementById('agp-renderer-legend');
+    const stats = document.getElementById('stats');
+    if (svg.matches('div.grid') && stats) {
+      // Keep the text at the full pane width. Wrapping it to the board width
+      // would change the available height every time the board is resized.
+      wrap.style.width = 'auto';
+      wrap.style.padding = innerWidth < 480 || innerHeight < 420 ? '8px' : '16px';
+      const padding = parseFloat(getComputedStyle(wrap).paddingTop);
+      const reserved = 2 * padding + stats.offsetHeight + 14 + (legend ? legend.offsetHeight + 8 : 0);
+      const size = Math.min(innerWidth - 2 * padding, (innerHeight - reserved) * w / h);
+      svg.style.width = Math.max(40, Math.floor(Math.min(size, 520, .82 * Math.min(innerWidth, innerHeight)))) + 'px';
+      return;
+    }
+    const reserve=(document.getElementById('hud')?.offsetHeight||24)+(legend?.offsetHeight||0)+40;
     wrap.style.width=`${Math.max(40,Math.min(innerWidth-24,(innerHeight-reserve)*w/h))}px`;
   }
   window.addEventListener('message',e=>{if(e.source!==parent)return;if(e.data?.type==='agp.renderer.init'){gameSlug=String(e.data.payload?.gameSlug||'');addLegend();fit();return}if(e.data?.type!=='agp.renderer.state')return;frame=e.data.payload?.frame||{};updateHUD();addLegend();fit()});

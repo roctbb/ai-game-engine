@@ -300,8 +300,8 @@ def test_same_version_can_enable_closed_lineups_for_an_existing_catalog(containe
     assert current.team_play["closed_lineups"]["initiative"] == manifest.team_play.closed_lineups.initiative
 
 
-@pytest.mark.parametrize("slug, previous", [("enchanted_forest", 180), ("sleigh_chase", 220)])
-def test_existing_winter_lobby_follows_manifest_team_settings(container, slug, previous):
+@pytest.mark.parametrize("slug, previous, frame_ms", [("enchanted_forest", 180, 457), ("sleigh_chase", 220, 400)])
+def test_existing_winter_lobby_follows_manifest_team_settings(container, slug, previous, frame_ms):
     from training_lobby.application.service import CreateLobbyInput
     from training_lobby.domain.model import LobbyAccess, LobbyKind
 
@@ -320,5 +320,40 @@ def test_existing_winter_lobby_follows_manifest_team_settings(container, slug, p
     catalog.sync_metadata_from_manifest(game.game_id, manifest.to_register_input())
     version = catalog.get_version(game.game_id, lobby.game_version_id)
     assert version.team_play["captain_fills_vacancies"] is True
-    assert version.frame_ms == 400
-    assert service.get_live_view(lobby.lobby_id, "viewer").cycle_frame_ms == 400
+    assert version.frame_ms == frame_ms
+    assert service.get_live_view(lobby.lobby_id, "viewer").cycle_frame_ms == frame_ms
+
+
+def test_manifest_checks_the_documented_call_even_when_demo_has_defaults(tmp_path):
+    import shutil
+
+    package = tmp_path / "knight_duel"
+    shutil.copytree(_repo_root() / "games/knight_duel", package)
+    (package / "templates/player.py").write_text('def make_move(x, y, board):\n    return "stay"\n')
+    with pytest.raises(InvariantViolationError, match="аргументы make_move"):
+        load_game_manifest(package / "manifest.yaml")
+
+
+def test_manifest_checks_the_editor_fallback_if_a_template_is_missing(tmp_path):
+    import shutil
+
+    package = tmp_path / "gem_race"
+    shutil.copytree(_repo_root() / "games/gem_race", package)
+    load_game_manifest(package / "manifest.yaml")
+    (package / "templates/player.py").unlink()
+    with pytest.raises(InvariantViolationError, match="аргументы make_move"):
+        load_game_manifest(package / "manifest.yaml")
+
+
+@pytest.mark.parametrize("signature", [
+    "def make_move(x, y, board, *, extra)",
+    "async def make_move(x, y, board)",
+])
+def test_manifest_requires_a_synchronous_positional_call(tmp_path, signature):
+    import shutil
+
+    package = tmp_path / "gem_race"
+    shutil.copytree(_repo_root() / "games/gem_race", package)
+    (package / "templates/player.py").write_text(f'{signature}:\n    return "stay"\n')
+    with pytest.raises(InvariantViolationError, match="make_move"):
+        load_game_manifest(package / "manifest.yaml")

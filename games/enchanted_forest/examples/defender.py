@@ -7,14 +7,12 @@ built = False
 last_pos = {}
 
 
-def rival_gate(state, team):
-    # Внешние ворота постоянны. Выбираем узкий проход у следующего соперника.
-    teams = list(state["teams"])
-    rival = teams[(teams.index(team) + 1) % len(teams)]
-    home = state["teams"][rival]["home"]
-    edge = state["size"] - 1
-    gates = [(8, 5), (edge - 5, 8), (edge - 8, edge - 5), (5, edge - 8)]
-    return min(gates, key=lambda g: abs(g[0] - home[0]) + abs(g[1] - home[1]))
+def rival_gate(state):
+    # От своего угла (2, 2) идём по часовой стрелке до первого занятого угла.
+    homes = {team["home"] for team in state["teams"].values()}
+    for home, gate in [((30, 2), (27, 8)), ((30, 30), (24, 27)), ((2, 30), (5, 24))]:
+        if home in homes:
+            return gate
 
 
 def predict_targets(field, state, team):
@@ -66,7 +64,7 @@ def make_move(x, y, field, state):
             elif cell == "*":
                 gifts.add((a, b))
     directions = [(1, 0, "right"), (0, 1, "down"), (-1, 0, "left"), (0, -1, "up")]
-    gate = rival_gate(state, me["team_id"])
+    gate = rival_gate(state)
     if gate in state["drift_turns"] or state["tick"] >= 80:
         built = True
     if not me["snow"] or (not built and me["snow"] < 3):

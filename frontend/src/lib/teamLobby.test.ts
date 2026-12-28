@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import type { CompetitionDto, CompetitionMatchDto, LobbyDto, LobbyMatchGroupDto } from './api';
 import {
   activePosition,
+  programVersion,
+  publishLabel,
   fullRoles,
   templateSlot,
   draftKey,
@@ -157,6 +159,13 @@ describe('командное лобби', () => {
     expect(row.runId).toBe('second');
     expect(row.title).toBe('Дуэль');
     expect(row.teams[0].score).toBeUndefined();
+    expect(row.outcome).toBeUndefined();
+    const won = { ...group, status: 'finished', winner_team_ids: ['b'] };
+    expect(trainingMatches([won], name, 'b')[0].outcome).toBe('Победа');
+    expect(trainingMatches([won], name, 'a')[0].outcome).toBe('Поражение');
+    expect(trainingMatches([won], name, undefined, 'a')[0].outcome).toBeUndefined();
+    expect(trainingMatches([{ ...won, winner_team_ids: [], scores_by_team: { a: 3, b: 3 } }], name, 'b')[0].outcome).toBe('Ничья');
+    expect(trainingMatches([{ ...won, winner_team_ids: [], scores_by_team: {} }], name, 'b')[0].outcome).toBeUndefined();
     group.status = 'finished';
     group.finished_at = '2026-12-27T10:10:01Z';
     expect(trainingMatches([group], name)[0].playedAt).toBe(group.finished_at);
@@ -199,4 +208,13 @@ describe('командное лобби', () => {
     expect(teamTournaments([series], 'a')[0].matches[0].playedAt).toBe(match.played_at);
     expect(teamTournaments([series], 'a')[0].matches[0].teams[0].score).toBe(3);
   });
+});
+
+it('names the publishing target and distinguishes draft, reserve and playing versions', () => {
+  expect(publishLabel('Олень', 1)).toBe('Опубликовать Оленя · место 1');
+  expect(publishLabel('Неизвестный герой')).toBe('Опубликовать код');
+  expect(programVersion({ revision: 1, published: 1 }, false)).toEqual({ label: 'Играет v1', detail: 'изменений нет' });
+  expect(programVersion({ revision: 3, published: 1 }, true)).toEqual({ label: 'Черновик v3', detail: 'в запасе v1' });
+  expect(programVersion({ revision: 2 }, false)).toEqual({ label: 'Черновик v2', detail: 'не опубликовано' });
+  expect(programVersion({ revision: 0 }, true)).toEqual({ label: 'Стартовый шаблон', detail: 'не опубликовано' });
 });

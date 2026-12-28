@@ -19,21 +19,21 @@
         <select class="form-select" aria-label="Текущий матч" :value="displayedGameRunId" @change="selectReplayChoice(($event.target as HTMLSelectElement).value)"><option v-for="choice in currentReplayChoices" :key="choice.run_id" :value="choice.run_id">{{ choice.label }} · {{ participantCountLabel(choice.player_count) }}</option></select>
         <button class="btn btn-outline-secondary" aria-label="Следующий текущий матч" :disabled="currentReplayChoices.length < 2" @click="stepCurrentMatch(1)">→</button>
       </div>
-      <span v-else class="small text-muted">Ожидание следующего матча</span>
+      <span v-else class="small text-muted">{{ trainingPaused ? 'Подбор на паузе' : 'Ожидание следующего матча' }}</span>
       <button class="btn btn-outline-secondary arena-live-players" @click="liveStatsOpen = true">Участники</button>
       <CompetitionShowLink v-if="activeCompetition" :competition="activeCompetition" :staff="canManage" />
       <button v-if="activeCompetition?.broadcast && selectedCompetitionRunId" class="btn btn-primary" @click="selectedCompetitionRunId = ''; router.replace({ query: { ...route.query, match: undefined } })">К показу</button>
       <RouterLink v-if="displayedGameRunId" class="btn btn-sm btn-outline-secondary" :to="{ name: 'run-watch', params: { runId: displayedGameRunId }, query: { back: route.fullPath } }">Разобрать</RouterLink>
     </header>
-    <LobbyHero v-else :title="lobby?.title || 'Лобби'" :slug="game?.slug">
+    <LobbyHero v-else :title="lobby?.title || listedLobby?.title || 'Лобби'" :slug="game?.slug || listedLobby?.slug">
       <template v-if="lobby">{{ game?.title }} · {{ participantCountLabel(lobby.teams.length) }} · {{ lobby.teams.filter(team => team.online).length }} онлайн</template>
       <template v-if="lobby && !joinRequired" #actions>
       <div class="lobby-overview-actions">
-        <button v-if="canSeeCodeTab && !canManage" class="btn btn-outline-secondary" @click="activeTab = 'code'">Мой код</button>
-        <button v-if="canManage" class="btn btn-outline-secondary" :aria-expanded="inviteOpen" @click="inviteOpen = !inviteOpen">Пригласить</button>
+        <button v-if="canSeeCodeTab && !canManage && !(firstMatch && activeTab === 'lobby')" class="btn btn-outline-secondary" @click="activeTab = 'code'">Мой код</button>
+        <button v-if="canManage && (!firstMatch || activeTab !== 'lobby')" class="btn btn-outline-secondary" :aria-expanded="inviteOpen" @click="inviteOpen = !inviteOpen">Пригласить</button>
         <button v-if="canManage && !activeCompetition" class="btn btn-primary" :disabled="isBusy" aria-label="Начать соревнование" @click="showCompetitionDialog = true"><span class="lobby-label-wide">Создать соревнование</span><span class="lobby-label-compact">Создать турнир</span></button>
-        <button v-if="hasPlayerInLobby && showPlayAction" class="btn" :class="canManage ? 'btn-outline-secondary' : 'btn-primary'" :disabled="!canPlay || isBusy" @click="play">Готов к игре</button>
-        <button v-if="hasPlayerInLobby && showStopAction" class="btn btn-outline-secondary" :disabled="!canStop || isBusy" @click="stop">Снять готовность</button>
+        <button v-if="hasPlayerInLobby && showPlayAction" class="btn" :class="canManage ? 'btn-outline-secondary' : 'btn-primary'" :disabled="!canPlay || isBusy" @click="play">В очередь</button>
+        <button v-if="hasPlayerInLobby && showStopAction" class="btn btn-outline-secondary" :disabled="!canStop || isBusy" @click="stop">Выйти из очереди</button>
         <LobbyManagementMenu
           v-if="canManage"
           :key="lobby.lobby_id"
@@ -72,12 +72,10 @@
       <button class="btn btn-primary" :disabled="isBusy" @click="retryGuardAccess">Проверить подключение</button>
     </article>
     <article v-else-if="joinRequired" class="agp-card p-4 lobby-access-card">
-      <div>
-        <h2 class="h6 mb-1">Нужен код входа</h2>
-        <p class="small text-muted mb-0">Введите код, который дал преподаватель.</p>
-      </div>
       <form class="lobby-access-form" @submit.prevent="submitLobbyAccessCode">
+        <label for="lobby-access" class="fw-semibold w-100">Код входа от преподавателя</label>
         <input
+          id="lobby-access"
           ref="accessInput"
           v-model.trim="lobbyAccessCode"
           class="form-control"
@@ -113,11 +111,15 @@
         <AppIcon v-else name="next" class="text-muted" />
       </CardLink>
       <div v-else-if="!['code', 'game'].includes(activeTab) && hasPlayerInLobby && showStopAction" class="lobby-queue-banner" role="status">
-        <SnakeLoader :label="readyStatusLabel" /><button v-if="bannerMatchRunId" class="btn btn-sm btn-outline-secondary" @click="openCurrentMatch(bannerMatchRunId)">Смотреть</button>
+        <SnakeLoader :label="readyStatusLabel" />
+        <span v-if="ownReplayChoice" class="lobby-queue-names">{{ ownReplayChoice.meta }}</span>
+        <button v-if="ownReplayChoice" class="btn btn-sm btn-primary" @click="openCurrentMatch(ownReplayChoice.run_id)">Смотреть мой матч</button>
       </div>
-      <div v-else-if="!['code', 'game'].includes(activeTab) && canManage && canStartLobby" class="lobby-pause-banner">
-        <span>Новые матчи на паузе</span>
-        <button class="btn btn-sm btn-outline-secondary" :disabled="isBusy" @click="changeLobbyStatus('open')">Возобновить подбор</button>
+      <div v-else-if="!['code', 'game'].includes(activeTab) && (canStartLobby || trainingPaused)" class="lobby-pause-banner" role="status">
+        <span>{{ canManage ? (trainingPaused ? 'Подбор новых матчей приостановлен' : 'Тренировка остановлена') : 'Подбор на паузе. Преподаватель возобновит тренировку.' }}</span>
+        <button v-if="canStartLobby" class="btn btn-sm btn-outline-secondary" :disabled="isBusy" @click="changeLobbyStatus('open')">Возобновить подбор</button>
+        <button v-else-if="competitionArchive.length" class="btn btn-sm btn-outline-secondary" @click="activeTab = 'archive'">Открыть архив</button>
+        <button v-else-if="visibleHistory.length" class="btn btn-sm btn-outline-secondary" @click="openHistory">К прошедшим играм</button>
       </div>
 
       <nav v-if="!['code', 'game'].includes(activeTab)" class="lobby-overview-tabs" aria-label="Разделы лобби">
@@ -163,7 +165,15 @@
                   <input v-model="roster.mode" type="radio" value="queue" />
                   Все в очереди · {{ roster.queuedCount }}
                 </label>
-                <label><input v-model="roster.mode" type="radio" value="selected" />Выбрать игроков</label>
+                <label class="manual-roster" :class="{ 'manual-roster--suggested': !roster.queuedCount && roster.players.length }">
+                  <input v-model="roster.mode" type="radio" value="selected" /> Выбрать игроков
+                </label>
+                <small v-if="roster.mode === 'queue' && !roster.queuedCount" role="status">
+                  В очереди нет игроков. Выберите участников вручную или дождитесь готовности.
+                </small>
+                <small v-else-if="roster.players.length >= competitionMinMatchSize && roster.count < competitionMinMatchSize" role="status">
+                  Выбрано {{ roster.count }}, нужно хотя бы {{ competitionMinMatchSize }}.
+                </small>
                 <div v-if="roster.mode === 'selected' && roster.players.length">
                   <button class="btn btn-sm btn-outline-secondary" type="button" @click="roster.selectedIds = roster.players.map(t => t.team_id)">
                     Выбрать всех
@@ -359,17 +369,26 @@
         <MarkdownContent v-else :source="docs?.player_instruction || game?.description || ''" />
       </section>
       <section v-show="activeTab === 'lobby'" class="lobby-games">
-        <section v-if="!activeCompetition?.hosted_show || currentReplayChoices.length" class="lobby-current-games" aria-labelledby="lobby-current-title">
+        <div v-if="firstMatch" class="agp-card lobby-first-match">
+          <div>
+            <h2 class="h6 mb-1">До первого матча</h2>
+            <p class="small text-muted mb-0">{{ canManage ? 'Пригласите участников в тренировку.' : canSeeCodeTab ? 'Проверьте код и встаньте в очередь.' : 'Матчи появятся здесь после запуска тренировки.' }}</p>
+          </div>
+          <button v-if="canManage && !inviteOpen" class="btn btn-primary" @click="inviteOpen = true">Пригласить</button>
+          <button v-else-if="!canManage && canSeeCodeTab" class="btn btn-outline-secondary" @click="activeTab = 'code'">Мой код</button>
+          <button v-if="canManage && canPauseLobby" class="btn btn-outline-secondary" :disabled="isBusy" @click="changeLobbyStatus('paused')">Пауза подбора</button>
+        </div>
+        <section v-else-if="showLiveList" class="lobby-current-games" aria-labelledby="lobby-current-title">
           <header class="lobby-list-heading">
-            <h2 id="lobby-current-title">{{ activeCompetition?.hosted_show ? 'Повторы текущего раунда' : activeCompetition ? 'Матчи текущего раунда' : 'Сейчас идут' }} <span class="lobby-section-count">{{ currentReplayChoices.length }}</span></h2>
+            <h2 id="lobby-current-title">{{ activeCompetition?.hosted_show ? 'Повторы текущего раунда' : activeCompetition ? 'Матчи текущего раунда' : 'Сейчас идут' }} <span class="lobby-section-count">{{ otherReplayChoices.length }}</span></h2>
             <div class="lobby-list-filters">
               <button v-if="canManage && !activeCompetition && canPauseLobby" class="btn btn-sm btn-outline-secondary" :disabled="isBusy" @click="changeLobbyStatus('paused')">Пауза подбора</button>
-              <button v-if="currentReplayChoices.length" class="btn btn-sm btn-outline-secondary" @click="openCurrentMatch()">Смотреть</button>
+              <button v-if="otherReplayChoices.length" class="btn btn-sm btn-outline-secondary" @click="openCurrentMatch(activeCompetition?.broadcast ? undefined : otherReplayChoices[0].run_id)">Смотреть</button>
             </div>
           </header>
-          <div v-if="currentReplayChoices.length" class="agp-card lobby-live-list">
+          <div v-if="otherReplayChoices.length" class="agp-card lobby-live-list">
             <RouterLink
-              v-for="choice in currentReplayChoices"
+              v-for="choice in otherReplayChoices"
               :key="choice.run_id"
               class="agp-card-link lobby-live-row"
               :to="{ query: { ...route.query, tab: 'game', match: choice.run_id } }"
@@ -396,7 +415,8 @@
             </RouterLink>
           </div>
         </section>
-        <header class="lobby-list-heading lobby-history-heading">
+        <template v-if="visibleHistory.length">
+        <header class="lobby-list-heading lobby-history-heading" tabindex="-1">
           <h2>{{ canManage ? 'История игр' : 'Мои прошедшие игры' }} <span class="lobby-section-count">{{ filteredTrainingMatchGroups.length }}</span></h2>
         </header>
         <div class="lobby-history-toolbar">
@@ -438,33 +458,72 @@
             <button class="btn btn-sm btn-outline-secondary" :disabled="matchPage === matchPageCount" @click="matchPage += 1">Вперёд</button>
           </footer>
         </div>
+        </template>
       </section>
 
       <section v-if="activeTab === 'participants'" class="agp-card lobby-participants">
         <header class="lobby-list-heading">
-          <div><h2>Участники тренировки</h2><p>{{ lobby.teams.filter(team => team.online).length }} онлайн · {{ lobby.teams.filter(team => team.ready).length }} в очереди</p></div>
+          <div>
+            <h2>Участники тренировки</h2>
+            <div class="participant-counts">
+              <span>{{ lobby.teams.filter(team => team.online).length }} онлайн</span>
+              <label class="lobby-check">
+                <input v-model="onlyQueuedPlayers" type="checkbox" aria-label="В очереди" aria-describedby="queued-total" />
+                <span>В очереди</span>
+                <span id="queued-total">{{ lobby.queued_team_ids.length }}</span>
+              </label>
+            </div>
+          </div>
           <div class="lobby-list-filters">
-            <input v-model="playerSearch" class="form-control form-control-sm" type="search" aria-label="Найти участника" placeholder="Найти участника" />
+            <input v-model="playerSearch" class="form-control form-control-sm" type="search" aria-label="Найти участника" placeholder="Поиск" />
             <select v-model="participantSort" class="form-select form-select-sm" aria-label="Сортировка участников">
               <option value="score">По среднему счёту</option>
               <option value="name">По имени</option>
             </select>
-            <label class="lobby-check"><input v-model="onlyQueuedPlayers" type="checkbox" /> В очереди</label>
-            <ActionMenu v-if="canUseAdminBots" compact label="Действия с участниками" :items="[{ id: 'add-bot', label: 'Добавить бота', disabled: isBusy || !canAddBot }]" @select="addDemoBot" />
           </div>
+          <ActionMenu v-if="canUseAdminBots" compact label="Действия с участниками"
+            :items="[{ id: 'add-bot', label: 'Добавить бота', disabled: isBusy || !canAddBot }]" @select="addDemoBot" />
         </header>
         <table class="table align-middle mb-0 lobby-participant-table">
-          <thead><tr><th scope="col" class="lobby-participant-place">Место</th><th>Участник</th><th>Присутствие</th><th>Очередь</th><th class="text-end">Победы</th><th class="text-end">Ничьи</th><th class="text-end">Поражения</th><th class="text-end">Игры</th><th class="text-end">Средний счёт</th><th v-if="canManage || canDuel"></th></tr></thead>
+          <thead>
+            <tr>
+              <th scope="col" rowspan="2" class="lobby-participant-place">Место</th>
+              <th scope="col" rowspan="2">Участник</th>
+              <th scope="col" rowspan="2">Присутствие</th>
+              <th scope="col" rowspan="2">Очередь</th>
+              <th scope="colgroup" colspan="3" class="text-center">Исходы</th>
+              <th scope="col" rowspan="2" class="text-end">Игры</th>
+              <th scope="col" rowspan="2" class="text-end">Средний счёт</th>
+              <th scope="col" rowspan="2" v-if="canManage || canDuel"><span class="visually-hidden">Действия</span></th>
+            </tr>
+            <tr>
+              <th scope="col" class="text-end">Победы</th>
+              <th scope="col" class="text-end">Ничьи</th>
+              <th scope="col" class="text-end">Поражения</th>
+            </tr>
+          </thead>
           <tbody>
-            <tr v-for="stat in filteredLeaderboard" :key="stat.team_id" :class="{ 'lobby-table-self': stat.team_id === lobby.my_team_id, 'lobby-participant-row--duel': canDuel && stat.team_id !== lobby.my_team_id }">
+            <tr v-for="stat in filteredLeaderboard" :key="stat.team_id" :class="{ 'lobby-table-self': stat.team_id === lobby.my_team_id, 'lobby-participant-row--expanded': expandedPlayers.has(stat.team_id) }">
               <td class="lobby-participant-place" :aria-label="stat.place === null ? 'Место не определено' : 'Место ' + stat.place">{{ stat.place ?? '—' }}</td>
-              <td class="lobby-participant-identity"><button v-if="canManage" class="lobby-text-action lobby-participant-name" @click="showPlayerMatches(stat.team_id)">{{ teamLabel(stat.team_id) }}</button><span v-else>{{ teamLabel(stat.team_id) }}</span><span v-if="stat.team_id === lobby.my_team_id" class="small text-muted"> · вы</span></td>
+              <td class="lobby-participant-identity">
+                <button
+                  class="participant-expand"
+                  :aria-expanded="expandedPlayers.has(stat.team_id)"
+                  :aria-label="'Статистика участника ' + teamLabel(stat.team_id)"
+                  @click="togglePlayerStats(stat.team_id)"
+                ><AppIcon name="next" /></button>
+                <span>
+                  <button v-if="canManage" class="lobby-text-action lobby-participant-name" @click="showPlayerMatches(stat.team_id)">{{ teamLabel(stat.team_id) }}</button>
+                  <template v-else>{{ teamLabel(stat.team_id) }}</template>
+                  <span v-if="stat.team_id === lobby.my_team_id" class="small text-muted"> · вы</span>
+                </span>
+              </td>
               <td class="lobby-participant-presence">{{ participantPresence(stat.team_id) }}</td>
               <td class="lobby-participant-queue"><span class="agp-pill" :class="participantQueueTone(stat.team_id)">{{ participantQueueLabel(stat.team_id) }}</span></td>
               <td class="text-end lobby-stat-cell" data-label="Победы">{{ stat.wins }}</td>
               <td class="text-end lobby-stat-cell" data-label="Ничьи" :title="outcomeCountHint(stat)">{{ outcomeCountLabel(stat, 'draws') }}</td>
               <td class="text-end lobby-stat-cell" data-label="Поражения" :title="outcomeCountHint(stat)">{{ outcomeCountLabel(stat, 'losses') }}</td>
-              <td class="text-end lobby-stat-cell" data-label="Игры">{{ stat.matches_total }}</td><td class="text-end lobby-stat-cell" data-label="Средний счёт">{{ stat.matches_total ? averageScoreLabel(stat.average_score) : '—' }}</td>
+              <td class="text-end lobby-stat-cell stat-games" data-label="Игры">{{ stat.matches_total }}</td><td class="text-end lobby-stat-cell stat-average" data-label="Средний счёт">{{ stat.matches_total ? averageScoreLabel(stat.average_score) : '—' }}</td>
               <td v-if="canManage || canDuel" class="lobby-participant-actions" :class="{ 'lobby-participant-actions--duel': canDuel && stat.team_id !== lobby.my_team_id }"><div class="d-flex gap-2 justify-content-end"><button v-if="canDuel && stat.team_id !== lobby.my_team_id" class="btn btn-sm btn-outline-secondary" :disabled="isBusy" @click="startDuel(stat.team_id)">{{ duelOpponent === stat.team_id ? 'Запуск…' : 'Дуэль' }}</button><ActionMenu v-if="canManage" compact :label="'Действия участника ' + teamLabel(stat.team_id)" :items="participantActions(stat)" @select="handleParticipantAction($event, stat)" /></div></td>
             </tr>
           </tbody>
@@ -473,7 +532,7 @@
       </section>
 
       <section v-if="activeTab === 'game' || activeTab === 'code'" class="lobby-game-layout">
-        <article class="lobby-game-view"><GameReference v-if="editorReferenceVisible" :title="game?.title || ''" :description="game?.description" :instruction="docs?.player_instruction" :template="activeTemplate" :docs="docs" :frame="{}" :is-actual="false" @close="closeEditorReference" />
+        <article class="lobby-game-view"><GameReference v-if="editorReferenceVisible" :title="game?.title || ''" :description="game?.description" :instruction="docs?.player_instruction" :template="activeTemplate" :docs="docs" :slot-key="activeSlotKey" :frame="exampleFrame" :is-actual="false" @close="closeEditorReference" />
           <iframe
             v-if="displayedGameRunId" v-show="!editorReferenceVisible"
             :key="displayedGameWatchUrl"
@@ -488,7 +547,7 @@
             </div>
           </div>
           <div v-if="!displayedGameRunId && !editorReferenceVisible" class="lobby-empty">
-            <SnakeLoader v-if="lobby.my_status === 'queued'" label="Подбираем матч" /><h2 v-else class="h6">Ⅱ {{ activeCompetition ? 'Ожидаем раунд' : 'Матч ещё не начался' }}</h2>
+            <SnakeLoader v-if="lobby.my_status === 'queued'" label="Подбираем матч" /><h2 v-else class="h6">Ⅱ {{ activeCompetition ? 'Ожидаем раунд' : trainingPaused ? 'Подбор на паузе' : 'Матч ещё не начался' }}</h2>
           </div>
         </article>
         <aside v-if="activeTab === 'game'" class="agp-card lobby-live-stats">
@@ -510,12 +569,18 @@
             :to="`/competitions/${item.competition_id}`"
           >
             <span>
-              <strong>{{ cleanCompetitionTitle(item.title) }}</strong><small class="text-muted">{{ formatTime(item.created_at) }} · {{ item.participant_count }} игроков</small>
+              <strong>{{ cleanCompetitionTitle(item.title) }}</strong><small class="text-muted">{{ formatTime(item.created_at) }}
+                <template v-if="item.participant_count != null"> · {{ item.participant_count }} {{ countWord(item.participant_count, 'игрок', 'игрока', 'игроков') }}</template>
+                <template v-if="item.rounds_played != null"> · {{ item.rounds_played }} {{ countWord(item.rounds_played, 'раунд', 'раунда', 'раундов') }}</template>
+              </small>
               <small class="text-muted">
                 {{ item.winner_team_ids.length > 1 ? 'Победители' : 'Победитель' }}: {{ archiveCompetitionWinnerLabel(item) }}
               </small>
             </span>
-            <strong>{{ competitionStatusLabel(item.status) }}</strong>
+            <span class="archive-action">
+              <small class="text-muted">{{ competitionStatusLabel(item.status) }}</small>
+              <strong>Итоги и матчи →</strong>
+            </span>
           </RouterLink>
         </div>
       </section>
@@ -525,6 +590,7 @@
 </template>
 
 <script setup lang="ts">
+import { countWord } from '../lib/countWord';
 import LobbyHero from '../components/LobbyHero.vue';
 import DeletedLobbyNotice from '../components/DeletedLobbyNotice.vue';
 import CompetitionPresentationPicker from '../components/CompetitionPresentationPicker.vue';
@@ -543,7 +609,7 @@ import AppIcon from '../components/AppIcon.vue';
 import { statusPillClass } from '../lib/statusTone';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 import { useCompetitionRoster } from '../lib/useCompetitionRoster';
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 
 import { formatTime } from '../lib/attemptPresentation';
@@ -563,6 +629,7 @@ import {
   getGame,
   getGameDocs,
   getGameTemplates,
+  getRendererPreview,
   getLobby,
   getWorkspace,
   joinLobby,
@@ -693,6 +760,13 @@ const queueExpired = computed(() => lobby.value?.teams.find(team => team.team_id
 const rulesOpen = ref(false);
 const editorReferenceOpenedAutomatically = ref(false);
 const editorReferenceVisible = computed(() => activeTab.value === 'code' && rulesOpen.value);
+const exampleFrame = ref<Record<string, unknown>>({});
+watch(() => game.value?.slug, () => { exampleFrame.value = {}; });
+watch([editorReferenceVisible, () => game.value?.slug], async ([open, slug]) => {
+  if (!open || !slug || Object.keys(exampleFrame.value).length) return;
+  const preview = await getRendererPreview(slug).catch(() => null);
+  if (game.value?.slug === slug && preview) exampleFrame.value = preview.frame;
+});
 function toggleEditorReference(): void {
   editorReferenceOpenedAutomatically.value = false;
   const mobileCodePane = window.matchMedia('(max-width: 900px)').matches && lobbyMobilePane.value === 'code';
@@ -718,6 +792,11 @@ const errorMessage = ref('');
 const guardAccessMessage = ref('');
 const joinRequired = ref(false);
 const lobbyAccessCode = ref('');
+const listedLobby = computed(() => {
+  const state = window.history.state;
+  if (state?.listedLobby !== lobbyId() || typeof state.listedTitle !== 'string') return null;
+  return { title: state.listedTitle, slug: typeof state.listedGame === 'string' ? state.listedGame : '' };
+});
 const accessInput = ref<HTMLInputElement>();
 const competitionMatchSize = ref(2);
 const competitionAdvanceTopK = ref(1);
@@ -751,6 +830,11 @@ const inviteUrl = computed(() => new URL(router.resolve({ name: 'lobby', params:
 const onlyProblemMatches = computed({ get: () => route.query.errors === '1', set: (value: boolean) => updateHistoryQuery({ errors: value ? '1' : undefined }) });
 const playerSearch = ref('');
 const onlyQueuedPlayers = ref(false);
+const expandedPlayers = ref(new Set<string>());
+function togglePlayerStats(id: string) {
+  if (expandedPlayers.value.has(id)) expandedPlayers.value.delete(id);
+  else expandedPlayers.value.add(id);
+}
 const participantSort = computed<LobbyParticipantSort>({
   get: () => route.query.sort === 'name' ? 'name' : 'score',
   set: sort => { void router.replace({ query: { ...route.query, sort: sort === 'name' ? 'name' : undefined } }); },
@@ -875,6 +959,7 @@ const showStopAction = computed(() =>
 const canLeaveAsPlayer = computed(() =>
   Boolean(lobby.value?.my_team_id && !activeCompetition.value && lobby.value.status !== 'closed'),
 );
+const trainingPaused = computed(() => !activeCompetition.value && lobby.value?.status === 'paused');
 const canStartLobby = computed(() => Boolean(canManage.value && !activeCompetition.value && lobby.value && ['paused', 'stopped'].includes(lobby.value.status)));
 const canPauseLobby = computed(() => Boolean(canManage.value && lobby.value && ['open', 'running'].includes(lobby.value.status)));
 const canAddBot = computed(() =>
@@ -960,40 +1045,14 @@ watch(
   clampCompetitionSettingsToGame,
 );
 const readyStatusLabel = computed(() => {
-  if (lobby.value?.my_status !== 'playing' && queuedDuelGroups.value.some(group => group.runs.some(run => run.team_id === lobby.value?.my_team_id))) return 'Дуэль в очереди';
-  if (isWaitingForReplay.value) return lobby.value?.cycle_phase_label || 'Показ реплея';
-  if (lobby.value?.my_status === 'playing') return 'Вы играете';
-  if (lobby.value?.my_status === 'queued') return 'Вы в очереди';
-  if (codeLockedByCompetition.value) return 'Код заблокирован';
-  if (isDirty.value) return 'Есть изменения';
-  if (requiredSlotCount.value === 0) return 'Нет ролей';
-  if (filledRequiredSlots.value < requiredSlotCount.value) return 'Код не готов';
-  return 'Можно играть';
-});
-const readyStatusHint = computed(() => {
-  if (!canUseTrainingQueue.value && activeCompetition.value) return 'Во время соревнования обычная очередь отключена.';
-  if (!canUseTrainingQueue.value) return 'Очередь сейчас недоступна.';
-  if (isWaitingForReplay.value) return 'Система дожидается окончания реплея перед следующей игрой.';
-  if (lobby.value?.my_status === 'playing') return 'Кнопка “Не готов” остановит участие после текущего состояния.';
-  if (lobby.value?.my_status === 'queued') return 'Матч начнется автоматически, когда найдутся соперники.';
-  if (codeLockedByCompetition.value) return 'Политика соревнования запрещает менять код.';
-  if (isDirty.value) return 'Сохраните код, чтобы встать в очередь.';
-  if (requiredSlotCount.value === 0) return 'Игра не описала обязательные роли.';
-  if (filledRequiredSlots.value < requiredSlotCount.value) {
-    return `Заполнено ${filledRequiredSlots.value} из ${requiredSlotCount.value} обязательных ролей.`;
+  if (lobby.value?.my_status !== 'playing' && queuedDuelGroups.value.some(group => group.runs.some(run => run.team_id === lobby.value?.my_team_id))) {
+    return 'Дуэль в очереди';
   }
-  return 'Нажмите “Готов”, чтобы встать в очередь.';
-});
-const managerCycleStatusLabel = computed(() => lobby.value?.cycle_phase_label || gameSignalLabel.value);
-const managerCycleStatusHint = computed(() => {
-  const phase = lobby.value?.cycle_phase;
-  if (phase === 'replay') return 'Игроки сейчас смотрят реплей своего матча.';
-  if (phase === 'result') return 'Показан победитель, затем лобби вернется к ожиданию.';
-  if (phase === 'simulation') return 'Матчи выполняются в фоне.';
-  if (phase === 'waiting_viewer') return 'Система ждет зрителя перед стартом матча.';
-  if (lobby.value?.status === 'paused') return 'Лобби на паузе. Возобновите запуск, когда участники будут готовы.';
-  if (lobby.value?.status === 'stopped') return 'Запуск лобби остановлен.';
-  return 'Матч начнётся автоматически после набора готовых игроков.';
+  if (ownReplayChoice.value) {
+    if (lobby.value?.cycle_phase === 'replay') return 'Идёт показ матча';
+    if (lobby.value?.cycle_phase === 'result') return 'Матч завершён';
+  }
+  return lobby.value?.my_status === 'playing' ? 'Вы играете' : 'Вы в очереди';
 });
 const currentCompetitionRound = computed(() => {
   const competition = activeCompetition.value;
@@ -1194,13 +1253,27 @@ const trainingReplayChoices = computed(() =>
 const currentReplayChoices = computed(() =>
   activeCompetition.value ? competitionReplayChoices.value : trainingReplayChoices.value,
 );
+const ownReplayChoice = computed(() => showStopAction.value && !activeCompetition.value
+  ? currentReplayChoices.value.find(choice => choice.run_id === bannerMatchRunId.value) : undefined);
+const otherReplayChoices = computed(() => currentReplayChoices.value.filter(choice => choice !== ownReplayChoice.value));
 const allTrainingMatchGroups = computed(() => [
   ...currentTrainingMatchGroups.value,
   ...archivedTrainingMatchGroups.value,
 ]);
 const trainingMatchSections = computed(() => splitTrainingMatches(allTrainingMatchGroups.value));
-const filteredTrainingMatchGroups = computed(() => trainingMatchSections.value.history.filter(group =>
-  (canManage.value || matchGroupTeamIds(group).includes(lobby.value?.my_team_id ?? '')) &&
+const visibleHistory = computed(() => trainingMatchSections.value.history.filter(group =>
+  canManage.value || matchGroupTeamIds(group).includes(lobby.value?.my_team_id ?? '')));
+const firstMatch = computed(() => !activeCompetition.value && !currentReplayChoices.value.length &&
+  !queuedDuelGroups.value.length && !visibleHistory.value.length && canUseTrainingQueue.value && !showStopAction.value);
+const showLiveList = computed(() => otherReplayChoices.value.length > 0 ||
+  (activeCompetition.value ? !activeCompetition.value.hosted_show :
+    !trainingPaused.value && !canStartLobby.value && !showStopAction.value));
+async function openHistory() {
+  activeTab.value = 'lobby';
+  await nextTick();
+  document.querySelector<HTMLElement>('.lobby-history-heading')?.focus();
+}
+const filteredTrainingMatchGroups = computed(() => visibleHistory.value.filter(group =>
   (!matchPlayerFilter.value || matchGroupTeamIds(group).includes(matchPlayerFilter.value)) &&
   (!onlyProblemMatches.value || trainingMatchHasError(group)) &&
   matchesHistoryQuery(matchGroupTeamIds(group).map(teamLabel).join(' ') + ' ' + formatMatchDate(group),
@@ -1349,17 +1422,6 @@ const gameSignalTone = computed<'idle' | 'yellow' | 'green'>(() => {
   if (phase === 'replay' || phase === 'result') return 'green';
   if (phase === 'simulation' || phase === 'waiting_viewer' || displayedGameRunId.value) return 'yellow';
   return 'idle';
-});
-const gameSignalLabel = computed(() => {
-  const phase = lobby.value?.cycle_phase;
-  if (phase === 'replay') return 'Идет реплей';
-  if (phase === 'result') return 'Показан результат матча';
-  if (phase === 'simulation') return 'Матч симулируется';
-  if (phase === 'waiting_viewer') return 'Ожидание зрителя перед матчем';
-  return 'Ожидание игроков';
-});
-const isWaitingForReplay = computed(() => {
-  return lobby.value?.cycle_phase === 'replay' || lobby.value?.cycle_phase === 'result';
 });
 const replayFinishedInViewer = computed(() => {
   if (!displayedGameRunId.value) return false;
@@ -2647,6 +2709,7 @@ async function loadLobby(accessCode?: string): Promise<void> {
       guardAccessMessage.value = error.details; joinRequired.value = false; lobby.value = null; return;
     }
     if (!accessCode && !canManage.value && error instanceof ApiError && (error.details.includes('код') || error.status === 403)) {
+      activeTab.value = 'lobby';
       joinRequired.value = true; lobby.value = null; return;
     }
     throw error;
@@ -2701,11 +2764,13 @@ async function submitLobbyAccessCode(): Promise<void> {
       startCompetitionPolling();
     }
   } catch (error) {
-    errorMessage.value = error instanceof ApiError ? error.details : 'Не удалось войти в лобби. Попробуйте ещё раз.';
-    accessInput.value?.focus();
-    accessInput.value?.select();
+    errorMessage.value = error instanceof ApiError && /неверный код/i.test(error.details)
+      ? 'Код не подошёл. Сверьте его с преподавателем.'
+      : error instanceof ApiError ? error.details : 'Не удалось войти в лобби. Попробуйте ещё раз.';
   } finally {
     isBusy.value = false;
+    await nextTick();
+    accessInput.value?.focus();
   }
 }
 
@@ -3042,6 +3107,8 @@ onMounted(async () => {
     errorMessage.value = error instanceof Error ? error.message : 'Не удалось открыть лобби';
   } finally {
     isLoading.value = false;
+    await nextTick();
+    accessInput.value?.focus();
   }
 });
 
@@ -3106,18 +3173,18 @@ function handlePlayerAction(action: string): void {
 }
 
 .lobby-access-card {
-  justify-content: space-between;
-  background: var(--agp-surface-soft);
+  justify-self: start;
+  width: min(100%, 27rem);
 }
 
 .lobby-access-form {
-  min-width: min(100%, 24rem);
+  width: 100%;
 }
 
 .lobby-access-form input {
   flex: 1 1 8rem;
   min-width: 0;
-  max-width: 14rem;
+  max-width: 100%;
 }
 
 .lobby-competition-banner {
@@ -3440,6 +3507,13 @@ function handlePlayerAction(action: string): void {
   min-width: 0;
 }
 
+.lobby-archive .lobby-match-row { gap: .6rem; overflow-wrap: anywhere; }
+.lobby-archive .lobby-match-row:is(:hover, :focus-visible) { border-color: var(--agp-primary); background: var(--agp-primary-soft); }
+.archive-action { text-align: right; color: var(--agp-primary); }
+@media (max-width: 550px) {
+  .lobby-archive .lobby-match-row { grid-template-columns: minmax(0, 1fr); }
+  .lobby-archive .archive-action { display: flex; justify-content: space-between; flex-wrap: wrap; }
+}
 .lobby-match-row.muted {
   background: var(--agp-surface-soft);
 }
@@ -3765,7 +3839,10 @@ function handlePlayerAction(action: string): void {
 .lobby-queue-banner, .lobby-pause-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border: 1px solid var(--agp-border); border-radius: 8px; background: var(--arena-success-soft); color: var(--agp-success); font-size: 13px; }
 .lobby-queue-banner :deep(.arena-loading) { color: inherit; }
 .lobby-queue-banner > .btn { flex-shrink: 0; }
-.lobby-pause-banner { background: var(--arena-warning-soft); color: var(--agp-warning); }
+.lobby-first-match { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding: 1.25rem; }
+.lobby-first-match > div { margin-right: auto; }
+.lobby-queue-names { flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: .9rem; }
+.lobby-pause-banner { flex-wrap: wrap; background: var(--arena-warning-soft); color: var(--agp-warning); }
 .lobby-list-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 12px; }
 .lobby-list-heading h2 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0; }
 .lobby-list-heading p { margin: 4px 0 0; font-size: 12px; line-height: 20px; color: var(--agp-text-muted); }
@@ -3775,6 +3852,25 @@ function handlePlayerAction(action: string): void {
 .lobby-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--agp-text-muted); white-space: nowrap; }
 .lobby-check input { width: 14px; height: 14px; accent-color: var(--agp-primary); }
 .lobby-game-list, .lobby-participants { padding: 16px; }
+.participant-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  color: var(--agp-text-muted);
+  font-size: 12px;
+}
+.participant-counts .lobby-check { cursor: pointer; min-height: 28px; gap: 6px; }
+#queued-total {
+  min-width: 1.35rem;
+  padding-inline: .3rem;
+  border-radius: .5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--agp-surface-soft);
+}
+.participant-counts .lobby-check:has(:checked) { color: var(--agp-primary); }
+.lobby-participants .lobby-list-filters { margin-left: auto; }
 .lobby-game-entry { min-width: 0; border-bottom: 1px solid var(--agp-border); }
 .lobby-game-entry:last-of-type { border-bottom: 0; }
 .lobby-game-row { display: grid; grid-template-columns: 200px minmax(0,1fr) 80px; gap: 16px; align-items: center; padding: 12px 0; font-size: 13px; line-height: 20px; }
@@ -3795,6 +3891,20 @@ function handlePlayerAction(action: string): void {
 .lobby-game-expanded .table > :not(caption) > * > * { padding: 6px 8px; }
 .lobby-game-list .lobby-match-pagination { border-top: 1px solid var(--agp-border); padding-top: 12px; margin-top: 16px; }
 .lobby-table-self > td { background: var(--agp-primary-soft); }
+.manual-roster { width: fit-content; padding: 6px 10px 6px 0; cursor: pointer; }
+.manual-roster--suggested, .manual-roster:has(:checked) {
+  padding-left: 10px;
+  background: var(--agp-primary-soft);
+  color: var(--agp-primary);
+  font-weight: 600;
+  border-radius: 6px;
+}
+.lobby-participant-table th { vertical-align: middle; }
+.lobby-participant-table th[scope="colgroup"] { padding-block: 4px; background: var(--agp-surface-soft); }
+.lobby-participant-queue .agp-pill--primary { color: var(--arena-on-primary); background: var(--agp-action); }
+.lobby-participant-queue .agp-pill--success { color: var(--arena-on-primary); background: var(--agp-success); }
+.lobby-check:has(:checked) { color: var(--agp-primary); font-weight: 600; }
+.participant-expand { display: none; }
 .lobby-participant-identity { overflow-wrap: anywhere; }
 .lobby-participant-place { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
 .lobby-participant-actions { width: 1%; text-align: right; white-space: nowrap; }
@@ -3815,6 +3925,17 @@ function handlePlayerAction(action: string): void {
   .lobby-list-filters > :is(select,input) { flex: 1; width: auto; min-width: 140px; }
   .lobby-list-filters .btn { padding-inline: 10px; }
   .lobby-game-list, .lobby-participants { padding: 12px; }
+  .lobby-participants .lobby-list-heading { margin-bottom: 6px; align-items: flex-start; }
+  .lobby-participants .lobby-list-heading > div:first-child { flex: 1; min-width: 0; }
+  .lobby-participants .lobby-list-filters {
+    order: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(154px, 1.15fr);
+  }
+  .lobby-participants .lobby-list-filters > :is(select,input) { width: 100%; min-width: 0; }
+  .lobby-participants .lobby-list-filters select { padding-right: 26px; background-position: right 6px center; }
+  .participant-counts .lobby-check { min-height: 32px; }
+  .participant-counts .lobby-check input { width: 16px; height: 16px; }
   .lobby-game-row, .lobby-game-row--own { grid-template-columns: minmax(0,1fr) auto; gap: 8px 12px; }
   .lobby-game-identity { grid-column: 1; grid-row: 1; }
   .lobby-game-watch { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; min-height: 44px; }
@@ -3829,23 +3950,54 @@ function handlePlayerAction(action: string): void {
 
 }
 
+@media (max-width: 374px) {
+  .lobby-overview-actions { gap: 5px; }
+  .lobby-overview-actions > .btn { font-size: .75rem; padding-inline: 5px; }
+  .participant-counts { gap: 0 10px; }
+}
 @media (max-width: 1000px) {
   .lobby-participant-table thead { display: none; }
-  .lobby-participant-table tr { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 12px 0; border-bottom: 1px solid var(--agp-border); gap: 8px 12px; position: relative; }
+  .lobby-participant-table, .lobby-participant-table tbody { display: block; }
+  .lobby-participant-table tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px 8px;
+    align-items: center;
+    padding: 8px 0 12px;
+    border-bottom: 1px solid var(--agp-border);
+  }
   .lobby-participant-table tr:last-child { border-bottom: 0; padding-bottom: 0; }
   .lobby-participant-table td { padding: 0; border: 0; }
-  .lobby-participant-table .lobby-participant-place { position: absolute; left: 0; top: 12px; width: 24px; text-align: left; color: var(--agp-text-muted); }
-  .lobby-participant-table .lobby-participant-identity { grid-column: 1/-1; padding-left: 32px; padding-right: 48px; }
-  .lobby-participant-table .lobby-participant-presence { grid-column: 1; color: var(--agp-text-muted); font-size: 12px; }
-  .lobby-participant-table .lobby-participant-queue { grid-column: 2/-1; }
-  .lobby-participant-table .lobby-stat-cell { text-align: left !important; display: grid; font-size: 13px; gap: 2px; }
-  .lobby-stat-cell::before { content: attr(data-label); font-family: "Golos Text", sans-serif; font-size: 11px; color: var(--agp-text-muted); }
-  .lobby-participant-table .lobby-participant-actions { position: absolute; right: 0; top: 12px; }
-  .lobby-participant-table .lobby-participant-actions--duel { position: static; grid-column: 3; grid-row: 2; width: auto; align-self: center; }
-  .lobby-participant-row--duel .lobby-participant-queue { grid-column: 2; align-self: center; }
-  .lobby-participant-row--duel .lobby-participant-presence { align-self: center; }
-  .lobby-participant-row--duel .lobby-participant-queue .agp-pill { white-space: normal; }
-  .lobby-participant-actions--duel :deep(.arena-menu-trigger) { position: absolute; right: 0; top: 12px; }
+  .lobby-participant-table .lobby-table-self { background: var(--agp-primary-soft); border-radius: 6px; }
+  .lobby-participant-table .lobby-table-self > td { background: transparent; }
+  .lobby-participant-table .lobby-participant-identity { display: flex; align-items: center; grid-column: 1 / 6; }
+  .participant-expand {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: -6px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    color: var(--agp-primary);
+    background: transparent;
+  }
+  .participant-expand[aria-expanded="true"] .agp-icon { transform: rotate(90deg); }
+  .lobby-participant-table .lobby-participant-actions { grid-column: 6; grid-row: 1; width: auto; }
+  .lobby-participant-table tr:has(.lobby-participant-actions--duel) .lobby-participant-identity { grid-column: 1 / 5; }
+  .lobby-participant-table .lobby-participant-actions--duel { grid-column: 5 / -1; }
+  .lobby-participant-table .lobby-participant-queue { grid-column: 1 / 3; grid-row: 2; }
+  .lobby-participant-queue .agp-pill { white-space: normal; text-align: center; }
+  .lobby-participant-table .lobby-stat-cell { grid-column: span 2; text-align: center !important; display: grid; font-size: 13px; gap: 2px; grid-row: 3; }
+  .lobby-participant-table .lobby-stat-cell.stat-games { grid-row: 2; grid-column: 3 / 5; }
+  .lobby-participant-table .lobby-stat-cell.stat-average { grid-row: 2; grid-column: 5 / -1; }
+  .lobby-stat-cell::before, .lobby-participant-place::before { content: attr(data-label); font: 11px/1.3 "Golos Text", sans-serif; color: var(--agp-text-muted); }
+  .lobby-participant-table .lobby-participant-place { grid-row: 4; grid-column: 1 / 4; width: auto; text-align: left; }
+  .lobby-participant-place::before { content: "Место · "; }
+  .lobby-participant-table .lobby-participant-presence { grid-row: 4; grid-column: 4 / -1; color: var(--agp-text-muted); text-align: right; font-size: 12px; }
+  .lobby-participant-table tr:not(.lobby-participant-row--expanded) :is(.lobby-participant-place, .lobby-participant-presence, .lobby-stat-cell:not(.stat-games, .stat-average)) { display: none; }
 }
 
 .lobby-page--workspace > .agp-skeleton-region { grid-column: 1 / -1; grid-row: 2; }

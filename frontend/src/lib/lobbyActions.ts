@@ -25,13 +25,12 @@ export function lobbyCardActions(state: LobbyDeletionState, busy: boolean): Acti
 }
 
 export function lobbyManagementActions(
-  lobby: Pick<LobbyDto, 'kind' | 'status' | 'team_play'>,
+  lobby: Pick<LobbyDto, 'kind' | 'status'>,
   tournamentActive: boolean,
   busy: boolean,
   playerActions: ActionMenuItem[] = [],
 ): ActionMenuItem[] {
   const items = [settingsAction(busy), ...playerActions];
-  if (lobby.team_play) items.push({ id: 'copy', label: 'Скопировать ссылку' });
   if (tournamentActive) return items;
   if (lobby.kind === 'training') {
     if (['paused', 'stopped'].includes(lobby.status)) {

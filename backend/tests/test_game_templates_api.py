@@ -159,3 +159,28 @@ def test_get_game_templates_use_active_version_slots(client, teacher_headers) ->
     assert response.status_code == 200
     slots = [item["slot_key"] for item in response.json()["templates"]]
     assert slots == ["captain", "support"]
+
+
+def test_every_bundled_slot_matches_the_player_instruction(client) -> None:
+    import ast
+    import re
+    from pathlib import Path
+
+    from game_catalog.infrastructure.manifest_loader import load_game_manifest
+
+    game_ids = {game["slug"]: game["game_id"] for game in client.get("/api/v1/games").json()}
+    for path in sorted((Path(__file__).resolve().parents[2] / "games").glob("*/manifest.yaml")):
+        manifest = load_game_manifest(path)
+        response = client.get(f"/api/v1/games/{game_ids[manifest.id]}/templates")
+        assert response.status_code == 200
+        payload = response.json()
+        instruction = re.sub(r"\s+", "", payload["player_instruction"])
+        slots = {slot["slot_key"]: slot for slot in payload["templates"]}
+        for slot in manifest.slots:
+            template = slots[slot.key]
+            assert template["title"] == slot.title
+            calls = {
+                f"{node.name}({','.join(arg.arg for arg in node.args.args)})"
+                for node in ast.parse(template["code"]).body if isinstance(node, ast.FunctionDef)
+            }
+            assert any(call in instruction for call in calls), (manifest.id, slot.key, calls)

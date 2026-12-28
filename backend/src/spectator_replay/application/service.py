@@ -112,6 +112,8 @@ def _build_replay_payload(run: Run) -> tuple[list[dict[str, object]], list[dict[
         "status": run.status.value,
         "run_kind": run.run_kind.value,
         "team_id": run.team_id,
+        "frame_count": len(frames),
+        "event_count": len(events),
         "worker_id": run.worker_id,
         "metrics": payload.get("metrics", {}),
         "scores": payload.get("scores", {}),

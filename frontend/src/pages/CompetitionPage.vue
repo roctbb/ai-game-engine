@@ -14,7 +14,7 @@
         </p>
         <p v-else-if="competition" class="text-muted mb-0">
           {{ competition.entrants.length }} {{ countWord(competition.entrants.length, 'участник', 'участника', 'участников') }}
-          · {{ competitionMatchBoundsLabel }} в матче · {{ competition.tie_break_policy === 'replay_then_shared' ? 'до 3 партий' : `проходят ${competition.advancement_top_k}` }}
+          · {{ competitionMatchBoundsLabel }} в матче · {{ competition.tie_break_policy === 'replay_then_shared' ? 'до 3 партий' : competition.advancement_top_k === 1 ? 'проходит один' : `проходят ${competition.advancement_top_k}` }}
         </p>
       </div>
     </header>
@@ -37,14 +37,17 @@
 
             <span v-if="canModerate" class="agp-pill agp-pill--neutral">код: {{ competitionCodePolicyLabel(competition.code_policy) }}</span>
           </div>
-          <div v-if="competition.pending_reason" class="competition-warning mt-2">
+          <div v-if="unresolvedTies" class="competition-warning" role="status">
+            {{ tieHint(unresolvedTies, competition.advancement_top_k, canModerate) }}
+          </div>
+          <div v-if="competition.pending_reason && (!unresolvedTies || competition.pending_reason.startsWith('Сбой'))" class="competition-warning mt-2">
             <span class="fw-semibold">Ожидает решения:</span> {{ competition.pending_reason }}
           </div>
-          <p class="competition-progress mb-0">{{ competitionProgressLabel }}<span v-if="competition.status === 'draft'"> · готовы {{ readyEntrantsCount }}<template v-if="bannedEntrantsCount"> · ограничены {{ bannedEntrantsCount }}</template></span></p>
+          <p v-if="!beforeSeriesResults" class="competition-progress mb-0">{{ competitionProgressLabel }}<span v-if="competition.status === 'draft'"> · готовы {{ readyEntrantsCount }}<template v-if="bannedEntrantsCount"> · ограничены {{ bannedEntrantsCount }}</template></span></p>
         </div>
         <CompetitionShowLink :competition="competition" :staff="canModerate" />
         <div v-if="!competition.hosted_show && competition.status === 'running' && competition.rounds.find(r => r.round_index === competition?.current_round_index)?.status === 'finished'" class="arena-next-round"><button v-if="canModerate" class="btn btn-primary" :disabled="!canAdvance" @click="advanceCurrentCompetition">Запустить следующий раунд</button><span v-else class="text-muted">Ⅱ Ожидаем преподавателя</span></div>
-        <button v-if="canModerate && competition.status === 'completed'" class="btn btn-primary" :disabled="!canFinish" @click="finishCurrentCompetition">Завершить турнир</button>
+        <button v-if="canModerate && competition.status === 'completed'" class="btn btn-primary" :disabled="!canFinish" @click="finishCurrentCompetition">{{ competition.lobby_id ? 'Завершить и переместить в архив' : 'Завершить турнир' }}</button>
         <button v-if="canModerate && ['draft','paused'].includes(competition.status) && !competition.pending_reason" class="btn btn-primary" :disabled="!canStart || isStarting" @click="startCurrentCompetition">{{ competition.status === 'paused' ? 'Продолжить турнир' : 'Начать турнир' }}</button>
         <ActionMenu v-if="canModerate && competitionMenuItems.length" label="Действия турнира" :items="competitionMenuItems" @select="handleCompetitionMenu" />
       </article>
@@ -52,7 +55,14 @@
       <CompetitionBroadcast v-if="competition.broadcast" :competition="competition" />
 
       <LineupDesk v-if="competition.lineup_rules" :competition="competition" />
-      <SeriesTable v-if="competition.format === 'balanced_series'" :competition="competition" />
+      <details v-if="beforeSeriesResults" class="series-preview agp-card">
+        <summary>
+          {{ competition.entrants.length }} {{ countWord(competition.entrants.length, 'команда', 'команды', 'команд') }} ·
+          0 из {{ seriesMatches.length }} {{ countWord(seriesMatches.length, 'матча', 'матчей', 'матчей') }}
+        </summary>
+        <SeriesTable :competition="competition" />
+      </details>
+      <SeriesTable v-else-if="isSeries" :competition="competition" />
       <nav v-if="competition.format !== 'balanced_series'" class="competition-tabs" aria-label="Соревнование">
         <button :class="{ active: view === 'rounds' && detailPane === 'matches' }" @click="view = 'rounds'; detailPane = 'matches'">Матчи</button>
         <button :class="{ active: view === 'bracket' && detailPane === 'matches' }" @click="view = 'bracket'; detailPane = 'matches'">Сетка</button>
@@ -171,28 +181,22 @@
                   v-for="match in round.matches"
                   :key="match.match_id"
                   class="competition-match-card"
+                  :class="{ 'upcoming-match': match.match_id === upcomingMatchId }"
                   :match="match"
                   :number="matchNumber(match)"
-                  :status="matchStatusLabel(match)"
+                  :can-moderate="canModerate"
+                  :is-advancing="isAdvancing"
+                  @resolve="openTieDialog"
+                  @retry="retryMatch"
+                  :status="match.match_id === upcomingMatchId ? 'Ближайший матч' : matchStatusLabel(match)"
                 >
-                  <template v-if="canModerate && (match.tie_break_reason?.startsWith('Сбой') || match.status === 'awaiting_tiebreak')" #actions>
-                    <button v-if="match.tie_break_reason?.startsWith('Сбой')" class="btn btn-sm btn-primary" :disabled="isAdvancing" @click="retryMatch(match.match_id)">Повторить матч</button>
-                    <button
-                      v-else
-                      class="btn btn-sm btn-outline-dark"
-                      :disabled="isAdvancing"
-                      @click="resolveTieByFirstTeam(round.round_index, match.match_id, match.team_ids)"
-                    >
-                      Решить ничью
-                    </button>
-                  </template>
-                  <div v-if="competition.format !== 'balanced_series'" class="small text-muted mb-1">
+                  <div v-if="!isSeries && match.status !== 'awaiting_tiebreak'" class="small text-muted mb-1">
                     {{ match.replay_match_id ? 'Ничья · назначена переигровка' : `${competitionMatchIsDraw(match) ? 'Ничья · ' : ''}Проходят дальше: ${match.advanced_team_ids.length || competition.advancement_top_k} из ${match.team_ids.length}` }}
                   </div>
                   <MatchRoster :crests="competition.participant_crests" :team-ids="match.team_ids" :name-for="teamName" :scores="competitionMatchScores(match, competitionRuns)" :advanced="match.advanced_team_ids" :my-team-id="sharedTeamId ?? teamsByGame.find(team => team.captain_user_id === sessionStore.nickname)?.team_id" />
                   <div v-if="Object.keys(match.series_scores_by_team ?? {}).length && (match.attempt_number ?? 1) > 1" class="small text-muted mt-2">Счёт серии: {{ Object.entries(match.series_scores_by_team ?? {}).map(([team, score]) => `${teamName(team)} — ${score.toLocaleString('ru-RU')}`).join(' · ') }}</div>
-                  <div class="small text-muted mt-2" v-if="match.tie_break_reason && match.status === 'awaiting_tiebreak'">
-                    <span>{{ match.status === 'awaiting_tiebreak' ? 'Требуется решение: ' : '' }}{{ match.tie_break_reason }}</span>
+                  <div class="small text-muted mt-2" v-if="match.tie_break_reason?.startsWith('Сбой')">
+                    {{ match.tie_break_reason }}
                   </div>
                 </CompetitionMatchCard>
               </div>
@@ -220,20 +224,29 @@
               :key="`bracket-${round.round_index}`"
               class="competition-bracket-round p-3"
             >
-              <div class="fw-semibold mb-2">Раунд {{ round.round_index }}</div>
+              <div class="fw-semibold mb-2">
+                {{ competition.winner_team_ids.length && round.round_index === competition.rounds.at(-1)?.round_index ? 'Финал' : 'Раунд ' + round.round_index }}
+              </div>
               <div class="d-flex flex-column gap-2">
                 <CompetitionMatchCard
                   v-for="match in round.matches"
                   :key="match.match_id"
                   class="competition-bracket-node"
+                  :status="matchStatusLabel(match)"
+                  :class="{ 'winner-path': match.advanced_team_ids.some(id => competition?.winner_team_ids.includes(id)) }"
                   :match="match"
                   :number="matchNumber(match)"
+                  :can-moderate="canModerate"
+                  :is-advancing="isAdvancing"
+                  @resolve="openTieDialog"
+                  @retry="retryMatch"
                 >
-                  <div class="small" v-for="teamId in match.team_ids" :key="`bnode-team-${match.match_id}-${teamId}`">
-                    {{ teamName(teamId) }}
-                  </div>
-                  <div class="small text-muted mt-1">
-                    <span v-if="competitionMatchIsDraw(match)">Ничья · </span>Прошли дальше: {{ match.advanced_team_ids.map((teamId) => teamName(teamId)).join(', ') || '—' }}
+                  <MatchRoster :crests="competition.participant_crests" :team-ids="match.team_ids" :name-for="teamName"
+                    :scores="competitionMatchScores(match, competitionRuns)" :advanced="match.advanced_team_ids" />
+                  <div v-if="match.advanced_team_ids.length" class="small mt-1 text-success">
+                    <template v-if="competitionMatchIsDraw(match)">Ничья · </template>
+                    {{ match.advanced_team_ids.some(id => competition?.winner_team_ids.includes(id)) && round.round_index === competition.rounds.at(-1)?.round_index ? 'Победа' : 'Дальше →' }}
+                    {{ match.advanced_team_ids.map(teamName).join(', ') }}
                   </div>
                 </CompetitionMatchCard>
               </div>
@@ -255,8 +268,13 @@
                   v-for="match in round.matches"
                   :key="match.match_id"
                   class="competition-bracket-node-inner"
+                  :status="matchStatusLabel(match)"
                   :match="match"
                   :number="matchNumber(match)"
+                  :can-moderate="canModerate"
+                  :is-advancing="isAdvancing"
+                  @resolve="openTieDialog"
+                  @retry="retryMatch"
                 >
                   <div class="small text-muted">Проходят дальше: {{ competition.advancement_top_k }}</div>
                   <MatchRoster :crests="competition.participant_crests" :team-ids="match.team_ids" :name-for="teamName" :scores="competitionMatchScores(match, competitionRuns)" :advanced="match.advanced_team_ids" :my-team-id="sharedTeamId ?? teamsByGame.find(team => team.captain_user_id === sessionStore.nickname)?.team_id" />
@@ -275,7 +293,8 @@
           <span>Администрирование и проверки</span>
           <small>
             {{ competitionRuns.length }} {{ countWord(competitionRuns.length, 'запуск', 'запуска', 'запусков') }} ·
-            {{ antiplagWarnings.length }} {{ countWord(antiplagWarnings.length, 'предупреждение', 'предупреждения', 'предупреждений') }}
+            {{ comparisons.students.length }} {{ countWord(comparisons.students.length, 'совпадение', 'совпадения', 'совпадений') }} у участников
+            <template v-if="comparisons.bots.length"> · с ботами {{ comparisons.bots.length }}</template>
           </small>
         </summary>
 
@@ -309,7 +328,7 @@
                 </details>
               </td>
               <td class="text-end">
-                <button class="btn btn-sm btn-outline-dark" @click="inspectRunReplay(run.run_id)">
+                <button class="btn btn-sm btn-outline-dark" :aria-expanded="inspectedRunId === run.run_id" @click="inspectRunReplay(run.run_id, $event)">
                   Инспектор
                 </button>
               </td>
@@ -321,38 +340,25 @@
         </table>
         </section>
 
-        <section class="competition-admin-subsection" v-if="inspectedRunId">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-          <h2 class="h6 mb-0">Инспектор повтора</h2>
-          <details class="small">
-            <summary class="text-muted">Технические детали</summary>
-            <span class="mono small">{{ inspectedRunId }}</span>
-          </details>
-        </div>
-        <div v-if="isInspectReplayLoading" class="agp-loading-state agp-loading-state--compact">Загрузка повтора...</div>
-        <div v-else-if="inspectReplayError" class="text-danger small">{{ inspectReplayError }}</div>
-        <div v-else-if="inspectedReplay">
-          <div class="small text-muted mb-2">
-            кадры: <span class="mono">{{ inspectedReplay.frames.length }}</span>
-            · события: <span class="mono">{{ inspectedReplay.events.length }}</span>
-            · обновлено: <span class="mono">{{ inspectedReplay.updated_at }}</span>
-          </div>
-          <section class="competition-replay-summary">
-            <div class="fw-semibold mb-2">Сводка повтора</div>
-            <pre class="mono small mb-0">{{ inspectedReplaySummary }}</pre>
-          </section>
-        </div>
-        <div v-else class="text-muted small">Повтор для выбранного запуска пока недоступен.</div>
-        </section>
+        <CompetitionReplayInspector
+          v-if="inspectedRun" :key="inspectedRun.run_id"
+          class="competition-admin-subsection" id="competition-inspector" tabindex="-1"
+          :run="inspectedRun" :name="teamName(inspectedRun.team_id)"
+          :status="runStatusLabel(inspectedRun.status)" :score="inspectedScore"
+          @close="closeInspector"
+        />
 
         <section class="competition-admin-subsection">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
           <div>
             <h2 class="h6 mb-0">Проверка схожести решений</h2>
-            <div class="small text-muted">Проверка обновляется при появлении новых запусков соревнования.</div>
+            <div class="small text-muted">Сходство кода само по себе не доказывает списывание. Новые запуски проверяются автоматически.</div>
+            <label v-if="comparisons.bots.length" class="bot-filter">
+              <input v-model="includeBots" type="checkbox" /> Включая ботов · {{ comparisons.bots.length }}
+            </label>
           </div>
           <div class="d-flex align-items-center gap-2">
-            <label class="small text-muted" for="antiplag-threshold">порог</label>
+            <label class="small text-muted" for="antiplag-threshold">Порог (0–1)</label>
             <input
               id="antiplag-threshold"
               v-model.number="antiplagThreshold"
@@ -380,15 +386,15 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="warning in antiplagWarnings" :key="warning.warning_id">
-              <td>{{ teamName(warning.team_a_id) }}</td>
-              <td>{{ teamName(warning.team_b_id) }}</td>
+            <tr v-for="warning in visibleComparisons" :key="warning.warning_id">
+              <td>{{ teamName(warning.team_a_id) }} <small v-if="botIds.has(warning.team_a_id) && !teamName(warning.team_a_id).startsWith('Бот ')" class="agp-pill agp-pill--neutral">Бот</small></td>
+              <td>{{ teamName(warning.team_b_id) }} <small v-if="botIds.has(warning.team_b_id) && !teamName(warning.team_b_id).startsWith('Бот ')" class="agp-pill agp-pill--neutral">Бот</small></td>
               <td class="mono small">{{ warning.slot_key }}</td>
-              <td class="mono small">{{ warning.similarity.toFixed(4) }}</td>
+              <td class="mono small">{{ percent.format(warning.similarity) }}</td>
               <td>
                 <div class="d-flex gap-2 flex-wrap align-items-center">
-                  <RouterLink class="btn btn-sm btn-outline-secondary" :to="`/runs/${warning.run_a_id}/watch`">A</RouterLink>
-                  <RouterLink class="btn btn-sm btn-outline-secondary" :to="`/runs/${warning.run_b_id}/watch`">B</RouterLink>
+                  <RouterLink class="btn btn-sm btn-outline-secondary" :aria-label="'Повтор A · ' + teamName(warning.team_a_id)" :to="`/runs/${warning.run_a_id}/watch`">A</RouterLink>
+                  <RouterLink class="btn btn-sm btn-outline-secondary" :aria-label="'Повтор B · ' + teamName(warning.team_b_id)" :to="`/runs/${warning.run_b_id}/watch`">B</RouterLink>
                   <details class="small">
                     <summary class="text-muted">Технические ID</summary>
                     <div class="mono small">{{ warning.run_a_id }}</div>
@@ -397,15 +403,40 @@
                 </div>
               </td>
             </tr>
-            <tr v-if="antiplagWarnings.length === 0">
-              <td colspan="5" class="text-muted small">Предупреждений нет.</td>
+            <tr v-if="!visibleComparisons.length">
+              <td colspan="5" class="text-muted small">{{ comparisons.bots.length ? 'Совпадения только с демонстрационными ботами. Они используют готовый пример кода.' : 'Совпадений выше порога нет.' }}</td>
             </tr>
           </tbody>
         </table>
         </section>
       </details>
     </template>
-    <Teleport to="body"><div v-if="tieDialog" class="arena-modal-backdrop" @click.self="tieDialog = null"><form class="agp-card arena-tie-dialog" role="dialog" aria-modal="true" aria-labelledby="arena-tie-title" v-dialog-focus="() => tieDialog = null" @submit.prevent="applyTieDecision"><h2 id="arena-tie-title">Кто проходит дальше?</h2><label v-for="id in tieDialog.teamIds" :key="id"><input v-model="tieSelected" type="checkbox" :value="id" />{{ teamName(id) }}</label><footer><button class="btn btn-outline-secondary" type="button" @click="tieDialog = null">Отмена</button><button class="btn btn-primary" :disabled="!tieSelected.length || isAdvancing">Подтвердить</button></footer></form></div></Teleport>
+    <Teleport to="body">
+      <div v-if="tieDialog" class="arena-modal-backdrop" @click.self="tieDialog = null">
+        <form class="agp-card arena-tie-dialog" role="dialog" aria-modal="true" aria-labelledby="arena-tie-title"
+          aria-describedby="tie-context" v-dialog-focus="() => tieDialog = null" @submit.prevent="applyTieDecision">
+          <h2 class="h5 mb-0" id="arena-tie-title">Кто проходит дальше?</h2>
+          <p id="tie-context" class="small mb-0">
+            Матч {{ matchNumber(tieDialog) }} ·
+            <template v-if="tieDialog.team_ids.length === 2">{{ tieDialog.team_ids.map(id => matchScoreLabel(tieScores[id] ?? null)).join(' против ') }} · </template>
+            {{ tieLimit === 1 ? 'проходит один' : 'мест — ' + tieLimit }}
+          </p>
+          <span v-if="tieLimit > 1" role="status">Выбрано {{ tieSelected.length }} из {{ tieLimit }}</span>
+          <label v-for="id in tieDialog.team_ids" :key="id">
+            <input v-if="tieLimit === 1" v-model="tieSingle" type="radio" name="winner" :value="id" />
+            <input v-else v-model="tieSelected" type="checkbox" :value="id"
+              :disabled="tieSelected.length >= tieLimit && !tieSelected.includes(id)" />
+            {{ teamName(id) }}
+            <strong v-if="tieDialog.team_ids.length > 2" class="ms-auto">{{ matchScoreLabel(tieScores[id] ?? null) }}</strong>
+          </label>
+          <p v-if="tieError" role="alert" class="text-danger mb-0">{{ tieError }}</p>
+          <footer>
+            <button class="btn btn-outline-secondary" type="button" @click="tieDialog = null">Отмена</button>
+            <button class="btn btn-primary" :disabled="tieSelected.length !== tieLimit || isAdvancing">Подтвердить</button>
+          </footer>
+        </form>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -415,8 +446,9 @@ import { showStatus } from '../lib/competitionShow';
 import LineupDesk from '../components/LineupDesk.vue';
 import CompetitionShowLink from '../components/CompetitionShowLink.vue';
 import ActionMenu, { type ActionMenuItem } from "../components/ActionMenu.vue";
-import { isMatchDraw } from '../lib/matchOutcome';
-import { competitionMatchScores } from '../lib/competitionPresentation';
+import { isMatchDraw, matchScoreLabel } from '../lib/matchOutcome';
+import { competitionMatchScores, leadingTeams, requiresTieDecision, splitComparisons, tieHint } from '../lib/competitionPresentation';
+import CompetitionReplayInspector from '../components/CompetitionReplayInspector.vue';
 import CompetitionMatchCard from '../components/CompetitionMatchCard.vue';
 import MatchRoster from '../components/MatchRoster.vue';
 import CompetitionBroadcast from '../components/CompetitionBroadcast.vue';
@@ -438,7 +470,6 @@ import {
   setCompetitionEntrantNotReady,
   getCompetition,
   getGame,
-  getRunReplay,
   listCompetitionRuns,
   listTeamsByGame,
   getLobby,
@@ -456,7 +487,6 @@ import {
   type CompetitionMatchDto,
   type CompetitionRoundStatus,
   type CompetitionRunItemDto,
-  type ReplayDto,
   type TeamDto,
   type TieBreakPolicy,
 } from '../lib/api';
@@ -485,6 +515,12 @@ const teamsByGame = ref<TeamDto[]>([]);
 const detailPane = ref<'matches' | 'table'>('matches');
 const sharedTeamId = ref<string | null>(null);
 const isSeries = computed(() => competition.value?.format === 'balanced_series');
+const seriesMatches = computed(() => competition.value?.rounds.flatMap(round => round.matches) ?? []);
+const unresolvedTies = computed(() => seriesMatches.value.filter(requiresTieDecision).length);
+const beforeSeriesResults = computed(() => isSeries.value && !!competition.value?.hosted_show &&
+  seriesMatches.value.length > 0 && !seriesMatches.value.some(isResolvedCompetitionMatch));
+const upcomingMatchId = computed(() => beforeSeriesResults.value && competition.value?.hosted_show?.phase === 'intro'
+  ? competition.value.hosted_show.match_id : undefined);
 const router = useRouter();
 const filters = matchFilters(route.query);
 const matchScope = ref(filters.scope);
@@ -500,10 +536,21 @@ watch([matchScope, matchParticipant], ([scope, participant]) => {
 const selectedTeamId = ref('');
 const competitionRuns = ref<CompetitionRunItemDto[]>([]);
 const inspectedRunId = ref('');
-const inspectedReplay = ref<ReplayDto | null>(null);
-const inspectReplayError = ref('');
-const isInspectReplayLoading = ref(false);
+const inspectedRun = computed(() => competitionRuns.value.find(run => run.run_id === inspectedRunId.value));
+const inspectedScore = computed(() => {
+  const run = inspectedRun.value;
+  if (!run) return null;
+  const match = seriesMatches.value.find(item => item.run_ids_by_team[run.team_id] === run.run_id);
+  return match ? competitionMatchScores(match, competitionRuns.value)[run.team_id] ?? null : null;
+});
 const antiplagWarnings = ref<AntiplagiarismWarningDto[]>([]);
+const includeBots = ref(false);
+const botIds = ref(new Set<string>());
+const comparisons = computed(() => splitComparisons(antiplagWarnings.value, botIds.value));
+const visibleComparisons = computed(() => includeBots.value
+  ? [...comparisons.value.students, ...comparisons.value.bots]
+  : comparisons.value.students);
+const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 });
 const antiplagThreshold = ref(0.85);
 const isLoading = ref(false);
 const isCreatingTeam = ref(false);
@@ -582,7 +629,6 @@ const canSaveDraftSettings = computed(() => {
     draftAdvancementTopK.value <= draftMatchSize.value;
   return titleOk && matchSizeOk && topKOk;
 });
-const inspectedReplaySummary = computed(() => JSON.stringify(inspectedReplay.value?.summary ?? {}, null, 2));
 const competitionProgressLabel = computed(() => {
   const c = competition.value;
   if (!c || !c.rounds.length) return 'Ожидание первого раунда';
@@ -803,10 +849,13 @@ async function refreshCompetitionRelatedData(options: { reloadCompetition?: bool
       competition.value = nextCompetition;
       syncDraftSettingsFromCompetition();
       if (nextCompetition.format === 'balanced_series' && nextCompetition.lobby_id) {
-        sharedTeamId.value = (await getLobby(nextCompetition.lobby_id)).my_team_id;
+        const lobby = await getLobby(nextCompetition.lobby_id);
+        sharedTeamId.value = lobby.my_team_id;
+        botIds.value = new Set(lobby.teams.filter(team => team.is_bot).map(team => team.team_id));
       } else {
         sharedTeamId.value = null;
         teamsByGame.value = await listTeamsByGame(nextCompetition.game_id);
+        botIds.value = new Set(teamsByGame.value.filter(team => team.captain_user_id.startsWith('bot:')).map(team => team.team_id));
       }
       if (competition.value?.competition_id !== competitionId) return;
       competitionRuns.value = await listCompetitionRuns(nextCompetition.competition_id);
@@ -819,18 +868,19 @@ async function refreshCompetitionRelatedData(options: { reloadCompetition?: bool
   }
 }
 
-async function inspectRunReplay(runId: string): Promise<void> {
+let inspectorTrigger: HTMLElement | null = null;
+async function inspectRunReplay(runId: string, event: Event) {
+  inspectorTrigger = event.currentTarget as HTMLElement;
   inspectedRunId.value = runId;
-  inspectedReplay.value = null;
-  inspectReplayError.value = '';
-  isInspectReplayLoading.value = true;
-  try {
-    inspectedReplay.value = await getRunReplay(runId);
-  } catch (error) {
-    inspectReplayError.value = error instanceof Error ? error.message : 'Повтор недоступен';
-  } finally {
-    isInspectReplayLoading.value = false;
-  }
+  await nextTick();
+  const panel = document.getElementById('competition-inspector');
+  panel?.focus({ preventScroll: true });
+  panel?.scrollIntoView({ block: 'nearest' });
+}
+function closeInspector() {
+  inspectedRunId.value = '';
+  inspectorTrigger?.focus();
+  inspectorTrigger = null;
 }
 
 function startCompetitionLiveUpdates(competitionId: string): void {
@@ -1072,20 +1122,43 @@ async function advanceCurrentCompetition(): Promise<void> {
   }
 }
 
-const tieDialog = ref<{ roundIndex: number; matchId: string; teamIds: string[] } | null>(null);
+const tieDialog = ref<CompetitionMatchDto | null>(null);
 const tieSelected = ref<string[]>([]);
-function resolveTieByFirstTeam(roundIndex: number, matchId: string, teamIds: string[]): void {
-  tieSelected.value = []; tieDialog.value = { roundIndex, matchId, teamIds };
+const tieError = ref('');
+const tieSingle = computed({
+  get: () => tieSelected.value[0],
+  set: (id: string) => { tieSelected.value = [id]; },
+});
+const tieLimit = computed(() => Math.min(competition.value?.advancement_top_k ?? 1, tieDialog.value?.team_ids.length ?? 0));
+const tieScores = computed(() => tieDialog.value ? competitionMatchScores(tieDialog.value, competitionRuns.value) : {});
+function openTieDialog(match: CompetitionMatchDto) {
+  tieError.value = '';
+  tieDialog.value = match;
+  tieSelected.value = leadingTeams(match, tieLimit.value);
 }
+watch(seriesMatches, matches => {
+  if (tieDialog.value && !matches.some(match => match.match_id === tieDialog.value?.match_id && requiresTieDecision(match))) {
+    tieDialog.value = null;
+  }
+});
 async function applyTieDecision(): Promise<void> {
-  if (!competition.value || !tieDialog.value || !tieSelected.value.length) return;
+  const match = tieDialog.value;
+  if (!competition.value || !match || tieSelected.value.length !== tieLimit.value || isAdvancing.value) return;
   isAdvancing.value = true;
   try {
-    competition.value = await resolveCompetitionMatchTie({ competition_id: competition.value.competition_id, round_index: tieDialog.value.roundIndex, match_id: tieDialog.value.matchId, advanced_team_ids: tieSelected.value });
+    competition.value = await resolveCompetitionMatchTie({
+      competition_id: competition.value.competition_id,
+      round_index: match.round_index,
+      match_id: match.match_id,
+      advanced_team_ids: tieSelected.value,
+    });
     tieDialog.value = null;
     await refreshCompetitionRelatedData();
-  } catch (e) { errorMessage.value = e instanceof Error ? e.message : 'Не удалось применить решение'; }
-  finally { isAdvancing.value = false; }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'Не удалось применить решение';
+    if (tieDialog.value) tieError.value = message;
+    else errorMessage.value = message;
+  } finally { isAdvancing.value = false; }
 }
 async function retryMatch(matchId: string): Promise<void> {
   if (!competition.value || isAdvancing.value) return;
@@ -1537,19 +1610,6 @@ function handleEntrantMenu(entrant: CompetitionDto['entrants'][number], action: 
   font-size: 0.78rem;
 }
 
-.competition-replay-summary {
-  border: 1px solid var(--agp-border);
-  border-radius: 8px;
-  background: var(--agp-surface);
-  padding: 0.85rem;
-}
-
-.competition-replay-summary pre {
-  max-height: 18rem;
-  overflow: auto;
-  white-space: pre-wrap;
-}
-
 .competition-table {
   --bs-table-bg: transparent;
   --bs-table-striped-bg: rgba(248, 250, 252, 0.82);
@@ -1602,7 +1662,10 @@ function handleEntrantMenu(entrant: CompetitionDto['entrants'][number], action: 
   margin-bottom: 0.9rem;
 }
 
+.bot-filter { display: inline-flex; gap: .45rem; align-items: center; min-height: 40px; cursor: pointer; }
+.bot-filter input { accent-color: var(--agp-primary); }
 .competition-admin-subsection {
+  overflow-x: auto;
   border-top: 1px solid rgba(148, 163, 184, 0.22);
   padding-top: 0.85rem;
   margin-top: 0.85rem;
@@ -1714,6 +1777,15 @@ function handleEntrantMenu(entrant: CompetitionDto['entrants'][number], action: 
 .cup-winners > span { font-size: .9rem; color: var(--agp-text-muted); }
 .cup-winners strong { display: inline-flex; gap: .45rem; align-items: center; font-size: 1.15rem; overflow-wrap: anywhere; }
 .cup-winners .team-crest { width: 1.8rem; }
+.series-preview { padding: .8rem 1rem; }
+.series-preview[open] summary { margin-bottom: .8rem; }
+.series-preview summary { font-weight: 600; cursor: pointer; }
+.series-grid .upcoming-match { border-color: var(--agp-primary); background: var(--agp-primary-soft); }
+.competition-bracket-node.winner-path { border-color: var(--agp-success); border-left-width: 4px; }
+.arena-tie-dialog label { min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.arena-tie-dialog label:has(input:checked) { background: var(--agp-primary-soft); }
+.arena-tie-dialog label:has(input:disabled) { color: var(--agp-text-muted); cursor: default; }
+.arena-tie-dialog input { accent-color: var(--agp-primary); margin-left: .4rem; }
 .series-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
 .series-page .competition-rounds-card .series-round { background: transparent; }
 .series-grid .competition-match-card { margin: 0; }

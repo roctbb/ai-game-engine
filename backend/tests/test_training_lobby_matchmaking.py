@@ -382,6 +382,11 @@ def test_multiplayer_matchmaking_continues_after_finished_match(
     )
     assert replays.status_code == 200
     assert [item["run_id"] for item in replays.json()] == [primary_run["run_id"]]
+    summary = replays.json()[0]["summary"]
+    assert summary["lobby_title"] == lobby["title"]
+    assert len(summary["participant_names"]) == 2
+    assert summary["frame_count"] == 2
+    assert summary["event_count"] == 1
     shadow_replay = client.get(
         f"/api/v1/replays/runs/{shadow_run['run_id']}", headers=teacher_headers
     )

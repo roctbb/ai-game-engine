@@ -11,6 +11,24 @@ export interface Position {
   reserves?: Record<string, Position>;
 }
 
+export function publishLabel(hero: string, seat?: number): string {
+  const name = new Map([
+    ['Олень', 'Оленя'], ['Эльф', 'Эльфа'], ['Гринч', 'Гринча'], ['Снеговик', 'Снеговика'],
+  ]).get(hero);
+  const title = name ? 'Опубликовать ' + name : 'Опубликовать код';
+  return seat ? title + ' · место ' + seat : title;
+}
+
+export function programVersion(position: Position, reserve: boolean) {
+  const { revision, published } = position;
+  const live = published ? (reserve ? 'В запасе v' : 'Играет v') + published : 'Не опубликовано';
+  if (revision && published === revision) return { label: live, detail: 'изменений нет' };
+  return {
+    label: revision ? 'Черновик v' + revision : 'Стартовый шаблон',
+    detail: live.toLocaleLowerCase('ru'),
+  };
+}
+
 export interface Member extends Position {
   name: string;
   team_id?: string;
@@ -114,7 +132,7 @@ export function statusText(t: Team, lobby: LobbyDto, count: number, size: number
   if (lobby.playing_team_ids.includes(t.id)) return 'В матче';
   if (t.queued) return 'В очереди';
   if (t.ready) return t.bot ? 'Демо' : 'Готовы';
-  return count < size ? count + ' из ' + size : 'Готовятся';
+  return count < size ? 'Не готова · ' + count + '/' + size : 'Не готова';
 }
 
 export function tournamentTeams(teams: Team[]) {
@@ -129,6 +147,8 @@ export interface MatchRow {
   showId?: string;
   teams: { id: string; name: string; score?: number }[];
   finished: boolean;
+  outcome?: 'Победа' | 'Ничья' | 'Поражение';
+  ownTeamId?: string;
   status: string;
 }
 
@@ -154,6 +174,17 @@ const localTime = new Intl.DateTimeFormat('ru-RU', {
   minute: '2-digit',
 });
 
+function ownOutcome(group: LobbyMatchGroupDto, own: string | undefined, finished: boolean): MatchRow['outcome'] {
+  if (!finished || !own || !group.team_ids.includes(own)) return;
+  const winners = group.winner_team_ids;
+  if (winners.length) {
+    if (!winners.includes(own)) return 'Поражение';
+    return winners.length === 1 ? 'Победа' : 'Ничья';
+  }
+  const scores = group.team_ids.map(id => group.scores_by_team[id]);
+  if (scores.length > 1 && scores.every(Number.isFinite) && new Set(scores).size === 1) return 'Ничья';
+}
+
 export function trainingMatches(
   groups: LobbyMatchGroupDto[],
   teamName: (id: string) => string,
@@ -172,6 +203,8 @@ export function trainingMatches(
         id: g.run_ids[0] || g.group_id,
         title: kind,
         playedAt: g.started_at || g.finished_at,
+        ownTeamId: own,
+        outcome: ownOutcome(g, own, finished),
         runId: g.run_ids[index] || g.run_ids[0],
         teams: g.team_ids.map((id) => ({
           id,
@@ -233,6 +266,7 @@ function tournamentMatches(s: CompetitionDto, teamId: string, own?: string): Mat
       return [
         {
           id: m.match_id,
+          ownTeamId: own,
           title: label + (i + 1),
           playedAt: canWatch ? m.played_at : null,
           showId: currentShow && !finished ? s.competition_id : undefined,

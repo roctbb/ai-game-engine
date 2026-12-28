@@ -5,7 +5,7 @@
         >←</RouterLink
       >
       <h1>{{ routeSection }}</h1>
-      <span class="text-muted">{{ filteredTasks.length }} задач</span>
+      <span class="text-muted">{{ taskCount(filteredTasks.length) }}</span>
     </header>
     <div class="agp-card p-3 arena-material-filters">
       <label
@@ -49,30 +49,18 @@
     <p v-else-if="!filteredTasks.length" class="text-muted">
       Задачи не найдены
     </p>
-    <RouterLink
-      v-for="task in filteredTasks"
-      :to="{ name: 'task', params: { gameId: task.game_id } }"
-      :key="task.game_id"
-      class="agp-card agp-card-link p-3 arena-material-task"
-    >
-      <div>
-        <h2>{{ task.title }}</h2>
-        <p>{{ task.description }}</p>
-        <LearningRouteHint :slug="task.slug" class="mb-2" />
-        <div class="d-flex gap-2 flex-wrap">
-          <span v-if="task.difficulty" class="agp-pill agp-pill--neutral">{{
-            difficultyLabel(task.difficulty)
-          }}</span
-          ><span
-            v-for="topic in task.topics"
-            :key="topic"
-            class="agp-pill agp-pill--neutral"
-            >{{ topic }}</span
-          >
+    <article v-for="task in filteredTasks" :key="task.game_id" class="agp-card p-3 arena-material-task">
+      <div class="d-grid gap-2">
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+          <h2><RouterLink :to="{ name: 'task', params: { gameId: task.game_id } }">{{ task.title }}</RouterLink></h2>
+          <span v-if="task.difficulty" class="agp-pill agp-pill--primary">{{ difficultyLabel(task.difficulty) }}</span>
+          <span v-for="topic in task.topics" :key="topic" class="agp-topic-chip">{{ topic }}</span>
         </div>
+        <ExpandableText v-if="task.description" :text="task.description" />
+        <LearningRouteHint :slug="task.slug" />
       </div>
       <AppIcon name="next" class="text-muted" />
-    </RouterLink>
+    </article>
   </section>
 </template>
 <script setup lang="ts">
@@ -86,7 +74,8 @@ import {
   listSingleTaskCatalog,
   type SingleTaskCatalogItemDto,
 } from "../lib/api";
-import { difficultyLabel, difficultyOrder } from "../lib/taskCatalog";
+import ExpandableText from "../components/ExpandableText.vue";
+import { taskCount, difficultyLabel, difficultyOrder } from "../lib/taskCatalog";
 const route = useRoute();
 const router = useRouter();
 const tasks = ref<SingleTaskCatalogItemDto[]>([]);
@@ -152,6 +141,7 @@ onMounted(async () => {
 </script>
 <style scoped>
 .arena-materials-head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -180,13 +170,13 @@ onMounted(async () => {
   align-items: center;
   gap: 16px;
 }
-.arena-material-task h2 {
-  margin: 0 0 8px;
-}
-.arena-material-task p {
-  color: var(--agp-text-muted);
-  margin: 0 0 12px;
-}
+.arena-material-task { position: relative; }
+.arena-material-task h2 { margin: 0; }
+.arena-material-task h2 a { color: inherit; text-decoration: none; }
+.arena-material-task h2 a::after { content: ''; position: absolute; inset: 0; }
+.arena-material-task:has(a:is(:hover, :focus-visible)) { border-color: var(--agp-primary); }
+.arena-material-task > div { min-width: 0; }
+.arena-material-task > svg { flex: none; }
 @media (max-width: 600px) {
   .arena-material-filters {
     flex-wrap: wrap;

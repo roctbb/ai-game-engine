@@ -76,6 +76,9 @@ class TeamWorkspaceService:
             raise NotFoundError(f"Команда {team_id} не найдена")
         return team
 
+    def team_names(self, ids: set[str]) -> dict[str, str]:
+        return self._team_repository.team_names(ids) if ids else {}
+
     def lobby_teams(self, lobby) -> dict[str, Team]:
         return self._team_repository.by_ids(list(lobby.teams))
 

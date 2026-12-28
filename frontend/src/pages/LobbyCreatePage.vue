@@ -22,17 +22,18 @@
       <article class="agp-card p-4 lc-form-card">
         <div class="lc-fields">
           <div class="lc-field">
-            <label class="form-label small">Игра</label>
-            <select v-model="form.game_id" class="form-select" :disabled="!canManage || isCreating">
+            <label class="form-label small" for="lc-game">Игра</label>
+            <select id="lc-game" v-model="form.game_id" class="form-select" :disabled="!canManage || isCreating">
               <option value="">Выберите игру</option>
               <option v-for="game in lobbyGames" :key="game.game_id" :value="game.game_id">{{ game.title }}</option>
             </select>
+            <span v-if="selectedGame" class="small lc-quick-info">В матче · {{ matchSize(selectedGame) }} · {{ programCount(selectedRequiredSlots.length) }}</span>
           </div>
 
           <div class="lc-field">
-            <label class="form-label small">Название лобби</label>
+            <label class="form-label small" for="lc-name">Название лобби</label>
             <input
-              v-model.trim="form.title"
+              id="lc-name" maxlength="120" v-model.trim="form.title"
               class="form-control"
               placeholder="Название лобби"
               :disabled="!canManage || isCreating"
@@ -66,26 +67,25 @@
             </div>
 
             <div class="lc-field">
-              <label class="form-label small">{{ teamPlay ? 'Лимит команд' : 'Лимит игроков' }}</label>
+              <label class="form-label small" for="lc-places">{{ teamPlay ? 'Команд в лобби' : 'Мест в лобби' }}</label>
               <input
-                v-model.number="form.max_teams"
+                id="lc-places" v-model.number="form.max_teams"
                 type="number"
                 min="2"
                 max="512"
                 class="form-control mono"
                 :disabled="!canManage || isCreating"
               />
-              <div class="form-text">{{ playerLimitHint }}</div>
+
             </div>
 
           </div>
 
-          <GuardRoomFields v-model:enabled="form.fair_mode" v-model:room-id="form.guard_room_id" :disabled="!canManage || isCreating" />
           <div v-if="form.access === 'code'" class="lc-field">
-            <label class="form-label small">Код входа</label>
+            <label class="form-label small" for="lc-access-code">Код входа</label>
             <div class="input-group">
               <input
-                v-model.trim="form.access_code"
+                id="lc-access-code" maxlength="120" autocomplete="off" v-model.trim="form.access_code"
                 class="form-control mono"
                 placeholder="Например, ARENA-2026"
                 :disabled="!canManage || isCreating"
@@ -100,6 +100,9 @@
               </button>
             </div>
           </div>
+          <p v-if="teamPlay" class="form-text mb-0">{{ teamSize(selectedRequiredSlots.length, !!teamPlay.captain_fills_vacancies) }}</p>
+          <GuardRoomFields v-model:enabled="form.fair_mode" v-model:room-id="form.guard_room_id"
+            :save-draft="saveDraft" :disabled="!canManage || isCreating" />
         </div>
 
         <div class="lc-actions">
@@ -110,16 +113,19 @@
         </div>
       </article>
 
-      <aside v-if="selectedGame" class="agp-card p-4 lc-preview">
+      <aside v-if="selectedGame" class="agp-card lc-preview-wrap">
+        <button class="lc-toggle" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
+          Об игре · {{ selectedGame.title }} <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
+        </button>
+        <div class="p-4 lc-preview" :class="{ 'is-expanded': expanded }">
         <GameArtwork :slug="selectedGame.slug" class="lc-art" />
-        <p class="lc-kicker mb-2">Выбранная игра</p>
+        <p class="lc-kicker mb-2">В одном матче · {{ matchSize(selectedGame) }}</p>
         <h2 class="h5 mb-1">{{ selectedGame.title }}</h2>
         <p class="small text-muted mb-3">{{ selectedGame.description || 'Описание игры пока не заполнено.' }}</p>
         <LearningRouteHint :slug="selectedGame.slug" class="mb-3" />
         <div class="lc-preview-pills">
           <span class="agp-pill agp-pill--neutral">{{ modeLabel(selectedGame.mode) }}</span>
-          <span class="agp-pill agp-pill--neutral">{{ matchFlowLabel(selectedGame) }}</span>
-          <span class="agp-pill agp-pill--neutral">ролей: {{ selectedRequiredSlots.length || 'нет данных' }}</span>
+          <span v-if="selectedRequiredSlots.length" class="agp-pill agp-pill--neutral">{{ programCount(selectedRequiredSlots.length) }}</span>
           <span v-if="selectedGame.difficulty" class="agp-pill agp-pill--neutral">{{ difficultyLabel(selectedGame.difficulty) }}</span>
           <span v-if="selectedGame.learning_section" class="agp-pill agp-pill--primary">{{ selectedGame.learning_section }}</span>
         </div>
@@ -129,12 +135,15 @@
             <strong v-for="slot in teamPlay?.character_types.map(t=>t.title) || selectedRequiredSlots" :key="slot">{{ slot }}</strong>
           </div>
         </div>
+        <p v-if="teamPlay" class="small text-muted">Оставьте свободное место для добавления команды ботов в лобби.</p>
+        </div>
       </aside>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import { matchSize, programCount, teamSize, saveLobbyDraft, takeLobbyDraft } from '../lib/lobbySetup';
 import LearningRouteHint from '../components/LearningRouteHint.vue';
 import GameArtwork from '../components/GameArtwork.vue';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
@@ -159,6 +168,7 @@ const isCreating = ref(false);
 const errorMessage = ref('');
 const games = ref<GameDto[]>([]);
 const titleTouched = ref(false);
+const expanded = ref(false);
 
 const form = reactive({
   fair_mode: false,
@@ -184,11 +194,15 @@ const selectedRequiredSlots = computed(
       ?.required_slot_keys ?? [],
 );
 const defaultLobbyTitle = computed(() => (selectedGame.value ? `Лобби / ${selectedGame.value.title}` : ''));
-const playerLimitHint = computed(() => {
-  if (!selectedGame.value) return 'Сколько учеников сможет участвовать в этом лобби.';
-  if (teamPlay.value) return `В команде ${selectedRequiredSlots.value.length} чел. Для пробных запусков оставьте ещё одно место под команду ботов.`;
-  return `Матчи стартуют от ${selectedGame.value.min_players_per_match ?? 2} игроков, максимум ${selectedGame.value.max_players_per_match ?? 2}.`;
-});
+function saveDraft() {
+  try {
+    saveLobbyDraft(sessionStorage, form);
+    return true;
+  } catch {
+    errorMessage.value = 'Браузер запретил сохранение черновика. Разрешите хранение данных этой вкладки перед входом.';
+    return false;
+  }
+}
 
 function isLobbyCatalogGame(game: GameDto): boolean {
   return game.mode !== 'single_task';
@@ -196,8 +210,8 @@ function isLobbyCatalogGame(game: GameDto): boolean {
 
 const canCreate = computed(() => {
   if (!canManage.value || isCreating.value) return false;
-  if (!form.game_id || !form.title.trim()) return false;
-  if (!Number.isFinite(form.max_teams) || form.max_teams < 2 || form.max_teams > 512) return false;
+  if (!selectedGame.value || form.title.trim().length < 2) return false;
+  if (!Number.isInteger(form.max_teams) || form.max_teams < 2 || form.max_teams > 512) return false;
   if (form.access === 'code' && !form.access_code.trim()) return false;
   if (form.fair_mode && !form.guard_room_id) return false;
   return true;
@@ -213,10 +227,6 @@ function applyDefaultTitle(): void {
 function modeLabel(mode: GameDto['mode']): string {
   if (mode === 'multiplayer' || mode === 'small_match' || mode === 'massive_lobby') return 'мультиплеер';
   return 'лобби';
-}
-
-function matchFlowLabel(game: GameDto): string {
-  return `матч ${game.min_players_per_match ?? 2}-${game.max_players_per_match ?? 2}`;
 }
 
 function difficultyLabel(difficulty: GameDto['difficulty']): string {
@@ -257,20 +267,21 @@ watch(
   },
 );
 
-watch(
-  () => form.access,
-  (access) => {
-    if (access === 'code' && !form.access_code.trim()) {
-      generateAccessCode();
-    }
-  },
-);
-
 async function loadData(): Promise<void> {
   isLoading.value = true;
   errorMessage.value = '';
   try {
     games.value = await listGames();
+    if (route.query.resume === 'guard') {
+      const draft = takeLobbyDraft(sessionStorage);
+      if (draft && lobbyGames.value.some(game => game.game_id === draft.game_id)) {
+        titleTouched.value = true;
+        Object.assign(form, draft, { fair_mode: sessionStore.provider === 'geekclass' });
+      } else {
+        errorMessage.value = 'Не удалось восстановить черновик. Проверьте поля лобби.';
+      }
+      await router.replace({ query: { ...route.query, resume: undefined } });
+    }
     applyDefaultGameSelection();
     applyDefaultTitle();
   } catch (error) {
@@ -326,14 +337,22 @@ onMounted(async () => {
 .lc-access-toggle strong { font-weight: 500; }
 .lc-access-toggle button.active { border-color: var(--agp-primary); color: var(--agp-primary); background: var(--agp-primary-soft); }
 .lc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 20px; margin-top: 20px; border-top: 1px solid var(--agp-border); }
+.lc-preview-wrap { overflow: hidden; min-width: 0; }
+.lc-toggle, .lc-quick-info { display: none; }
 .lc-preview { display: grid; gap: 12px; overflow: hidden; }
 .lc-art { margin: -1.5rem -1.5rem 0; }
 .lc-preview p, .lc-preview h2 { margin: 0 !important; }
-.lc-kicker { color: var(--agp-text-muted); font-size: 12px; }
+.lc-kicker { color: var(--agp-primary); font-size: 14px; font-weight: 600; }
 .lc-preview-pills { display: flex; flex-wrap: wrap; gap: 8px; }
 .lc-role-preview { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--agp-border); font-size: 12px; color: var(--agp-text-muted); }
 .lc-role-preview > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .lc-role-preview strong { font-family: "JetBrains Mono", monospace; color: var(--agp-text); font-weight: 500; }
-@media (max-width: 767px) { .lc-head { align-items: flex-start; } .lc-body { grid-template-columns: 1fr; } .lc-access-toggle button { min-height: 44px; } }
+@media (max-width: 767px) {
+  .lc-form-card { padding: 1rem !important; }
+  .lc-fields { gap: .9rem; }
+  .lc-quick-info { display: block; color: var(--agp-primary); }
+  .lc-toggle { display: flex; justify-content: space-between; align-items: center; padding: 1rem; text-align: left; width: 100%; background: none; color: inherit; border: 0; }
+  .lc-preview:not(.is-expanded) { display: none; }
+  .lc-head { align-items: flex-start; } .lc-body { grid-template-columns: 1fr; } .lc-access-toggle button { min-height: 44px; } }
 @media (max-width: 480px) { .lc-field-row { grid-template-columns: 1fr; } }
 </style>

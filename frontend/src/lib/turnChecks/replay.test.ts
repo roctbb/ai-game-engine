@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diagnose, route } from './replay';
+import { casePosition, diagnose, route } from './replay';
 import type { Point, Turn } from './runChecks';
 
 function walk(sequence: number[][]): Turn[] {
@@ -11,6 +11,17 @@ function walk(sequence: number[][]): Turn[] {
 
 describe('Маршрут и повтор ходов', () => {
   const turns = walk([[1, 1], [2, 1], [1, 1], [2, 1], [1, 1], [2, 1], [1, 1]]);
+  it('сохраняет номера отдельных ситуаций и серий при проверке одной и всех', () => {
+    const single = turns.map((turn, i) => ({ ...turn, single: i }));
+    const multi = turns.map((turn, index) => ({ ...turn, scenario: { index, step: 1, limit: 5 } }));
+    expect(casePosition([multi[3]], 3)).toBe(0);
+    expect(casePosition(multi, 3)).toBe(3);
+    expect(casePosition([single[4]], 4)).toBe(0);
+    expect(casePosition(single, 4)).toBe(4);
+    expect(casePosition(multi.slice(0, 3), 5)).toBe(0);
+    expect(casePosition([], 1)).toBe(0);
+  });
+
   it('показывает полный цикл после двух кругов и находит его начало', () => {
     expect(diagnose(turns.slice(0, 3)).loop).toBeUndefined();
     expect(diagnose(turns).loop).toEqual({ first: 0, last: 5, period: 2, laps: 3 });

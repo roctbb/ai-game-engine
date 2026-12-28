@@ -42,6 +42,11 @@ class SqlAlchemyCompetitionRepository:
             rows = session.scalars(select(CompetitionOrm).order_by(desc(CompetitionOrm.created_at))).all()
             return [_map_competition_from_orm(row) for row in rows]
 
+    def competition_labels(self, ids: set[str]) -> dict[str, tuple[str, str | None]]:
+        query = select(CompetitionOrm.competition_id, CompetitionOrm.title, CompetitionOrm.lobby_id).where(CompetitionOrm.competition_id.in_(ids))
+        with self._session_factory() as session:
+            return {key: (title, lobby_id) for key, title, lobby_id in session.execute(query)}
+
     def list_hosted(self, competition_ids: set[str]) -> list[Competition]:
         with self._session_factory() as session:
             rows = session.scalars(select(CompetitionOrm).where(

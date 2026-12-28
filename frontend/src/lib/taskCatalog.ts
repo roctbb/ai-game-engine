@@ -1,3 +1,6 @@
+import { countWord } from './countWord';
+import type { GameDto, SingleTaskCatalogItemDto } from './api';
+
 export const LEARNING_SECTION_ORDER = [
   'Условия и выбор',
   'Циклы и повторения',
@@ -59,4 +62,26 @@ export function difficultyLabel(difficulty: string | null): string {
     hard: 'сложная',
   };
   return labels[difficulty ?? ''] ?? difficulty ?? '';
+}
+
+export function taskCount(total: number) {
+  return total + ' ' + countWord(total, 'задача', 'задачи', 'задач');
+}
+
+type CatalogItem = Pick<SingleTaskCatalogItemDto, 'slug' | 'title' | 'learning_section' | 'topics' | 'description'>;
+const normalized = (text: string) => text.toLowerCase().replaceAll('ё', 'е');
+
+export function matchesCatalog(item: CatalogItem, query: string) {
+  if (!query.trim()) return true;
+  const text = normalized([item.title, item.slug, item.learning_section, item.description, ...item.topics].join(' '));
+  return normalized(query.trim()).split(/\s+/).every(word => text.includes(word));
+}
+
+export function acceptsPlayers(game: Pick<GameDto, 'min_players_per_match' | 'max_players_per_match'>, players: number) {
+  const minimum = game.min_players_per_match ?? 2;
+  return !players || (players >= minimum && players <= (game.max_players_per_match ?? minimum));
+}
+
+export function parseTopics(text: string): string[] {
+  return Array.from(new Set(text.split(/[,\n]/).map(topic => topic.trim()).filter(Boolean)));
 }

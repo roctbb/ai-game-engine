@@ -102,6 +102,59 @@
 .lobby-actions-simple .btn { width: 100%; }
 .lobbies-empty-card { grid-column: 1 / -1; }
 
+.lobbies-card-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+.is-list .lobby-card-simple {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) 11rem 12rem 9rem 11rem;
+  grid-template-areas: "art name status presence places action" "art game status presence places action";
+  align-items: center;
+  gap: .15rem 1rem;
+  padding: .7rem 1rem;
+}
+.is-list.is-staff .lobby-card-simple { grid-template-columns: 6rem minmax(0, 1fr) 11rem 12rem 9rem 2.75rem; }
+.is-list .lobby-card-simple .game-art { grid-area: art; border-radius: .4rem; width: 100%; aspect-ratio: 1.65; }
+.is-list .lobby-card-content, .is-list .lobby-main, .is-list .lobby-card-tools { display: contents !important; }
+.is-list .lobby-main h2 { grid-area: name; margin: 0 !important; align-self: end; font-size: 1rem; }
+.is-list .lobby-game { grid-area: game; align-self: start; overflow-wrap: anywhere; }
+.is-list .lobby-card-tools > div { grid-area: status; }
+.is-list .lobby-actions-simple, .is-list .lobby-card-tools .arena-menu-trigger { grid-area: action; align-self: center; }
+.is-list .lobby-presence { grid-area: presence; margin: 0 !important; }
+.is-list .lobby-card-meter { grid-area: places; margin: 0 !important; padding-top: 0 !important; }
+.is-list .lobby-main [role="alert"] { grid-column: 1 / -1; }
+
+@media (max-width: 1120px) {
+  .is-list .lobby-card-simple, .is-list.is-staff .lobby-card-simple {
+    grid-template-columns: 5rem minmax(0, 1fr) minmax(10rem, 1fr) 10rem;
+    grid-template-areas: "art name status action" "art game presence action" "art game places action";
+    gap: .25rem .75rem;
+  }
+  .is-list.is-staff .lobby-card-simple { grid-template-columns: 5rem minmax(0, 1fr) minmax(10rem, 1fr) 2.75rem; }
+  .is-list .lobby-card-meter { width: min(100%, 12rem); }
+}
+@media (max-width: 760px) {
+  .lobbies-controls .btn-group button { padding-inline: .55rem; }
+  .lobbies-controls .lobbies-filter-wrap { min-width: 7rem; }
+  .is-list .lobby-card-simple, .is-list.is-staff .lobby-card-simple {
+    grid-template-areas: "art name name" "art game game" "art status status" "presence presence places" "action action action";
+    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+    gap: .25rem .65rem;
+    padding: .75rem;
+  }
+  .is-list.is-staff .lobby-card-simple {
+    grid-template-areas: "art name action" "art game action" "art status action" "presence presence places";
+  }
+  .is-list .lobby-card-simple .game-art { aspect-ratio: 1; }
+  .is-list .lobby-presence { font-size: .78rem; }
+  .is-list .lobby-card-meter { padding: 0; width: auto; }
+  .is-list .lobby-card-meter > div { gap: .4rem; }
+  .is-list .lobby-card-meter::after, .is-list .lobby-card-meter i { display: none; }
+  .is-list .lobby-actions-simple { margin-top: .2rem; }
+}
+@media (max-width: 370px) {
+  .lobbies-controls .btn-group button { font-size: .78rem; padding-inline: .4rem; }
+  .is-list .lobby-card-meter span { position: absolute; clip-path: inset(100%); }
+}
+
 @media (max-width: 1000px) {
   .tasks-layout { grid-template-columns: minmax(0, 1fr); }
   .tasks-sidebar { position: static; }

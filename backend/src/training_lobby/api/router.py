@@ -12,7 +12,7 @@ from app.auth import get_current_session, require_roles
 from app.dependencies import ServiceContainer, get_container, get_games_root
 from competition.application.service import CreateCompetitionInput
 from competition.domain.lineups import LineupRules
-from competition.domain.model import Competition, CompetitionCodePolicy, CompetitionFormat, CompetitionPresentationMode, CompetitionStatus, TieBreakPolicy
+from competition.domain.model import Competition, CompetitionCodePolicy, CompetitionFormat, CompetitionPresentationMode, CompetitionRoundStatus, CompetitionStatus, TieBreakPolicy
 from game_catalog.infrastructure.manifest_loader import GameManifest, find_game_manifest_path, load_game_manifest
 from identity.domain.model import AppSession, UserRole
 from shared.api.sse import sse_envelope, sse_event, sse_payload_hash
@@ -814,6 +814,7 @@ def _competition_response(competition: Competition) -> LobbyCompetitionResponse:
         competition_id=competition.competition_id,
         created_at=competition.created_at,
         participant_count=len(competition.entrants),
+        rounds_played=sum(item.status is CompetitionRoundStatus.FINISHED for item in competition.rounds),
         title=competition.title,
         status=competition.status.value,
         winner_team_ids=list(competition.winner_team_ids),

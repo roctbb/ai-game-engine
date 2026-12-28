@@ -385,6 +385,9 @@ class TrainingLobbyService:
         from training_lobby.application.roster import Roster
         return Roster(self.get_lobby(lobby_id), session, self._game_catalog, self._team_workspace, self._repository)
 
+    def lobby_titles(self, ids: set[str]) -> dict[str, str]:
+        return self._repository.lobby_titles(ids) if ids else {}
+
     def list_lobbies(self) -> list[Lobby]:
         return self._repository.list()
 

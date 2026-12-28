@@ -53,6 +53,8 @@
               Подсказки <AppIcon name="next" />
             </button>
             <span>{{ index + 1 }} из {{ pages.length }}</span>
+            <CopyLinkButton v-if="!panel" label="Скопировать ссылку на главу"
+              :to="{ name: 'public-game-docs', params: { gameSlug }, query: { section: current.id } }" />
             <slot name="actions" :section="current.id" />
           </header>
           <MarkdownContent :source="current.body" :game-slug="gameSlug" />
@@ -85,6 +87,7 @@
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import AppIcon from './AppIcon.vue';
+import CopyLinkButton from './CopyLinkButton.vue';
 import MarkdownContent from './MarkdownContent.vue';
 import type { GuidePage } from '../lib/guidePages';
 
@@ -474,7 +477,14 @@ details .agp-markdown {
   }
   .chooser {
     display: flex;
+    position: sticky;
+    top: var(--docs-sticky-offset, 0px);
+    z-index: 3;
+    background: var(--agp-surface);
+    padding-block: .4rem;
+    border-bottom: 1px solid var(--agp-border);
   }
+  .guide-book:not(.compact) .hints h3 { scroll-margin-top: calc(var(--docs-sticky-offset, 0px) + 4rem); }
   .page-head h2 {
     font-size: 1.2rem;
   }

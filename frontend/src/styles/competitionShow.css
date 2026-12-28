@@ -1141,3 +1141,43 @@
 }
 #arena-show .revealed-squad > span { display: flex; justify-content: space-between; gap: .7em; }
 #arena-show .revealed-squad b { color: var(--ink); }
+
+#arena-show .show-remaining {
+  color: var(--ink);
+  font-size: clamp(14px, 1.4cqw, 18px);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#arena-show .show-line.show-label { text-transform: none; }
+@container (min-width: 930px) {
+  #arena-show .show-pairs.show-trio {
+    max-width: 1220px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #arena-show .show-trio .show-flag:last-child:nth-child(odd) {
+    grid-column: auto;
+    justify-self: stretch;
+    width: auto;
+  }
+  #arena-show .show-trio .show-flag {
+    flex-direction: column;
+    text-align: center;
+    justify-content: center;
+    gap: clamp(8px, 1.7dvh, 18px);
+    padding-block: clamp(14px, 3dvh, 30px);
+    overflow-wrap: anywhere;
+  }
+  #arena-show .show-trio .show-flag strong { font-size: clamp(20px, 2.25cqw, 31px); text-wrap: balance; }
+  #arena-show .show-trio .show-seat { justify-content: center; }
+  #arena-show .show-by-match .show-line { grid-template-columns: 44px minmax(0, 1fr) 150px 150px; }
+  #arena-show .show-ledger:not(.show-knockout, .show-by-match) .show-line { grid-template-columns: 44px minmax(0, 1fr) 105px 162px 100px; }
+}
+@container (max-width: 670px) {
+  #arena-show .show-remaining span { position: absolute; clip-path: inset(50%); }
+  #arena-show .show-tools .show-wait { text-align: center; }
+  #arena-show .show-line.show-label { overflow-wrap: normal; }
+}
+@container (max-width: 530px) {
+  #arena-show .show-line { grid-template-columns: 18px minmax(0, 1fr) 42px 54px 40px; }
+}

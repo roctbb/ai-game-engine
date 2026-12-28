@@ -4,7 +4,7 @@
     <ArenaTutor ref="tutor" v-if="data && !data.locked && me?.slot" :game-id="lobby.game_id" :lobby-id="id"
       :policy="lobby.tutor_mode" :slot="me.slot" :character="me.character" :code="code" :rules-only="tab !== 'code' || !me.character"
       :selection="tutorEditor?.selectedLines" @line="tutorEditor?.focusLine($event)" />
-    <LobbyHero :title="lobby.title" :slug="gameSlug" :compact="tab === 'code'">
+    <LobbyHero ref="hero" :title="lobby.title" :slug="gameSlug" :compact="tab === 'code' || tab === 'rules' || viewingCode">
       {{ gameTitle }} · {{ occupied }} {{ countWord(occupied, 'команда', 'команды', 'команд') }} из
       {{ lobby.max_teams }} · {{ data?.captain_fills_vacancies ? 'от 1 до ' + data.size + ' игроков в команде' : data?.size + ' чел. в команде' }}
       <template v-if="data" #actions>
@@ -18,31 +18,25 @@
             <AppIcon name="next" />
           </RouterLink>
           <span v-if="data.locked">Составы зафиксированы</span>
-          <button v-else-if="data.staff && !member" type="button" class="btn room-action" :disabled="busy" @click="join">
-            <AppIcon name="games" /> Участвовать как игрок
-          </button>
-          <button
-            v-else-if="data.staff && !own"
-            type="button"
-            class="btn room-action"
-            :disabled="busy"
-            @click="act('observe')"
-          >
-            Выйти из списка игроков
-          </button>
           <button
             v-else-if="captain && own"
             type="button"
             class="btn room-action"
             :disabled="busy || !own.ready"
+            :aria-describedby="!own.ready && showSeatProgress ? 'seat-count' : undefined"
             @click="act(own.queued ? 'stop' : 'queue')"
           >
             {{ own.queued ? 'Покинуть очередь' : 'В очередь' }}
           </button>
+          <small v-if="captain && own && !own.ready && !data.locked && !showSeatProgress" class="queue-requirement">
+            Для очереди нужны все программы · {{ publishedCount }}/{{ data.size }}
+          </small>
           <LobbyManagementMenu
             v-if="data.staff"
             :lobby="lobby"
             :tournament-active="Boolean(active)"
+            :player-actions="roleActions"
+            @player="$event === 'join' ? join() : act('observe')"
             :busy="busy"
             @saved="settingsSaved"
             @copied="note = 'Ссылка на лобби скопирована.'"
@@ -56,14 +50,15 @@
     <p v-else-if="lobby.fair_mode">Честный режим · {{ lobby.guard_room_name }}. Оставайтесь в сети exam.</p>
     <BotDuelDialog
       v-if="botMode && own && data && !data.locked"
-      :game="gameSlug" :practice="botMode === 'practice'" :training="own.training_only" :busy="busy" :error="error"
+      :game="gameSlug" :hero="me?.character ? roleName(me.character) : undefined" :practice="botMode === 'practice'" :training="own.training_only" :busy="busy" :error="error"
       @close="botMode = undefined" @start="duel({ bot_difficulty: $event }, botMode === 'practice')"
     />
     <p v-else-if="error" class="alert alert-danger mb-0" role="alert">{{ error }}</p>
     <p v-else-if="refreshError" class="alert alert-warning mb-0" role="status">{{ refreshError }}</p>
     <p v-else-if="note" class="alert alert-success mb-0" role="status">{{ note }}</p>
     <template v-if="data">
-      <div class="room-navigation">
+      <div class="room-navigation" :class="{ 'sticky-teams': tab === 'teams' }">
+        <strong v-if="pastHero && tab === 'teams'" class="sticky-title">{{ lobby.title }}</strong>
         <nav class="room-tabs" aria-label="Разделы лобби">
           <RouterLink
             v-for="(label, key) in tabs"
@@ -77,29 +72,24 @@
             <template v-else>{{ label }}</template>
           </RouterLink>
         </nav>
-        <section v-if="tab === 'code' && own && (member?.positions || hasCovers)"
-          class="seat-bar" aria-label="Мои места в команде">
-          <small class="seat-count">Опубликовано {{ publishedCount }} из {{ data.size }}</small>
-          <div class="seat-options" role="group" aria-label="Выбор места">
-            <button
-              v-for="p in myPlayers"
-              :key="p.slot"
-              :disabled="busy"
-              :aria-pressed="p.slot === me?.slot"
-              @click="editPosition(p.slot)"
-            >
-              {{ slots.indexOf(p.slot) + 1 }} · {{ p.character ? roleName(p.character) : p.covered ? 'Свободное место' : 'Моё место' }} {{ p.published ? '✓' : '' }}
-            </button>
-          </div>
+        <div v-if="showSeatProgress" class="seat-progress">
+          <small id="seat-count" role="status">
+            <template v-if="captain && !own?.ready && !data.locked">
+              <span class="seat-count-extra">Для очереди готово </span><span class="seat-count-compact">Готово </span>{{ publishedCount }} из {{ data.size }}<span class="seat-count-extra"> программ</span>
+            </template>
+            <template v-else>Опубликовано {{ publishedCount }} из {{ data.size }}</template>
+          </small>
+          <button v-if="nextPosition && !data.locked" class="btn btn-sm btn-outline-primary" :disabled="busy"
+            @click="editPosition(nextPosition.slot)">К месту {{ slots.indexOf(nextPosition.slot) + 1 }} →</button>
           <button type="button" class="seat-help" :aria-expanded="showSeatHelp" aria-controls="seat-instructions"
             aria-label="Как заполнять места" title="Как заполнять места" @click="showSeatHelp = !showSeatHelp">
             <AppIcon name="info" />
           </button>
-        </section>
+        </div>
       </div>
-      <p v-if="tab === 'code' && own && (member?.positions || hasCovers)" v-show="showSeatHelp"
+      <p v-if="showSeatProgress" v-show="showSeatHelp"
         id="seat-instructions" class="mb-0 small text-muted">
-        Опубликовано {{ publishedCount }} из {{ data.size }}. Выберите место, героя и опубликуйте программу.
+        Выберите место, героя и опубликуйте программу.
         <template v-if="hasCovers">Когда место займёт игрок, ему нужно будет опубликовать свой код. Ваш черновик сохранится.</template>
         <template v-else>Черновики сохраняются автоматически. Для командных матчей опубликуйте каждую программу.</template>
       </p>
@@ -128,7 +118,7 @@
         <div v-if="active.hosted_show" class="actions">
           <CompetitionShowLink :competition="active" :staff="data.staff" />
           <RouterLink class="btn btn-outline-secondary" :to="'/competitions/' + active.competition_id">{{
-            active.status === 'completed' ? 'Открыть итоги' : 'Открыть турнир'
+            active.format === 'balanced_series' ? 'Таблица и матчи' : 'Сетка и результаты'
           }}</RouterLink>
         </div>
         <AppIcon v-else name="next" class="text-muted" />
@@ -160,7 +150,9 @@
           :history="history"
           :tournaments="teamTournaments(series, detail.id, own?.id)"
           @action="act"
-          @disband="selectTeamAction('disband', detail)"
+          :duel-available="canChallenge(detail)"
+          @manage="selectTeamAction($event, detail)"
+          @preview="viewingCode = $event"
           @duel="duel({ opponent_team_id: detail.id }, false)"
           @edit="editPosition"
         />
@@ -174,7 +166,7 @@
         />
         <div v-if="own && !data.locked" class="rowline small text-muted">
           <span v-if="own.ready">
-            В очереди {{ queueSize }}. {{ captain ? 'Для дуэли откройте карточку готового соперника.' : 'Команда готова. Вызвать соперника на дуэль может капитан.' }}
+            В очереди {{ queueSize }}. <template v-if="!captain">На дуэль вызывает капитан.</template>
           </span>
           <span v-else>
             Опубликовано программ — {{ publishedCount }} из {{ data.size }}.
@@ -197,12 +189,13 @@
         <article v-if="!own && member && !data.locked && (data.staff || occupied < lobby.max_teams || !incoming.length)" class="agp-card p-3 stack">
           <template v-if="data.staff || occupied < lobby.max_teams">
             <h2>
-              {{ data.staff ? 'Ваша тренировочная команда' : incoming.length ? 'Или создайте свою команду' : 'Создайте команду или примите приглашение' }}
+              {{ data.staff ? 'Ваша тренировочная команда' : incoming.length ? 'Или создайте свою команду' : 'Вступление в команду' }}
             </h2>
             <span v-if="data.staff" class="text-muted"
               >Вы пишете программы для всех персонажей. Команда не занимает место в лобби и играет только на
               тренировках. Можно также принять приглашение в обычную команду.</span
             >
+            <span v-else-if="!incoming.length" class="text-muted small">Попросите капитана пригласить вас по имени или создайте команду.</span>
             <form
               class="team-form"
               @submit.prevent="!crestOwner && name && act(data.staff ? 'create_training' : 'create', { name, crest })"
@@ -227,6 +220,16 @@
             >Все команды созданы. Попросите капитана пригласить вас.</span
           >
         </article>
+        <div v-if="data.staff && !data.locked && occupied < lobby.max_teams" class="rowline add-bot">
+          <h2>Команды · {{ data.teams.length }}</h2>
+          <div class="actions">
+            <details class="small text-muted">
+              <summary>Займёт одно место</summary>
+              Бот участвует в очереди. Для пробы или дуэли с ботами добавлять его в лобби не нужно.
+            </details>
+            <button type="button" class="btn btn-outline-secondary" :disabled="busy" @click="act('demo')">Добавить бота</button>
+          </div>
+        </div>
         <div v-if="!data.teams.length" class="agp-card p-4">
           <h2>Участники собираются</h2>
           Капитан создаёт команду и приглашает ребят из лобби. Каждый выбирает персонажа и пишет свою
@@ -248,12 +251,16 @@
               <div class="team-summary">
                 <div class="team-headline">
                   <h2 :title="team.name">{{ team.name }}</h2>
-                  <span class="mark-status" :class="{ ok: team.ready }">{{ status(team) }}</span>
+                  <span v-if="!canChallenge(team)" class="mark-status" :class="{ ok: team.ready }">{{ status(team) }}</span>
+                  <span v-else class="small text-muted">Дуэль</span>
                 </div>
                 <span class="team-members" :title="teamMembers(team)">{{ teamMembers(team) }}</span>
               </div>
-              <AppIcon v-if="!data.staff || data.locked" name="next" />
+              <AppIcon v-if="(!data.staff || data.locked) && !canChallenge(team)" name="next" />
             </RouterLink>
+            <button v-if="canChallenge(team)" type="button" class="btn btn-sm btn-outline-primary challenge"
+              :aria-label="'Вызвать на дуэль · ' + team.name" :disabled="busy"
+              @click="duel({ opponent_team_id: team.id }, false)">Вызвать</button>
             <ActionMenu
               v-if="data.staff && !data.locked"
               compact
@@ -278,27 +285,38 @@
             </li>
           </ul>
         </section>
-        <div v-if="data.staff && !data.locked && occupied < lobby.max_teams" class="rowline">
-          <span class="text-muted small">
-            Для очереди можно добавить демонстрационную команду. Она займёт одно место. Для проб и дуэлей с ботами это не требуется.
-          </span>
-          <button
-            class="btn btn-outline-secondary"
-            :disabled="busy || occupied >= lobby.max_teams"
-            @click="act('demo')"
-          >
-            Добавить бота
-          </button>
-        </div>
       </template>
       <!-- Keep the draft's selection, scroll and undo stack while reading the rules. -->
       <div v-if="own && (tab === 'code' || (tab === 'rules' && openedEditor))" v-show="tab === 'code'" class="stack editor-space">
         <p v-if="!me?.character && !data.locked" class="mb-0 small text-muted">
-          {{ canPrepare ? 'Выберите основного героя.' : 'Выберите свободного персонажа.' }}
-          Для первой пробы подойдёт стартовый шаблон.
+          <template v-if="hasCovers && !publishedCount">
+            Выберите героя → опубликуйте код → заполните ещё {{ data.size - 1 }}
+            {{ countWord(data.size - 1, 'место', 'места', 'мест') }} или пригласите игроков.
+          </template>
+          <template v-else>Выберите {{ canPrepare ? 'основного героя' : 'свободного персонажа' }}. Для первой пробы подойдёт стартовый шаблон.</template>
         </p>
         <div class="rowline editor-toolbar">
-          <div class="roles" role="group" aria-label="Персонаж">
+          <div class="program-picker">
+            <label v-if="member?.positions || hasCovers" class="position-choice">
+              <strong>Место {{ seatNumber }}</strong>
+              <select aria-label="Место в команде" :value="me?.slot" :disabled="busy"
+                @change="pickPosition">
+                <option v-for="position in myPlayers" :key="position.slot" :value="position.slot">
+                  Место {{ slots.indexOf(position.slot) + 1 }} · {{ position.character ? roleName(position.character) : position.covered ? 'Свободно' : 'Моё место' }}{{ position.published ? ' ✓' : '' }}
+                </option>
+              </select>
+              <AppIcon name="next" />
+            </label>
+            <label v-if="choosingReserve" class="position-choice">
+              <strong>{{ roleName(me?.character) }} {{ editingReserve ? 'в запасе' : '· основной' }}</strong>
+              <select aria-label="Герой" :value="me?.character" :disabled="data.locked || busy" @change="pickProgram">
+                <option v-for="role in data.types" :key="role.key" :value="role.key">
+                  {{ role.title }} · {{ role.key === primary?.character ? 'основной' : 'в запасе' }}{{ publication(role.key) ? ' · v' + publication(role.key) : '' }}
+                </option>
+              </select>
+              <AppIcon name="next" />
+            </label>
+            <div v-else class="roles" role="group" aria-label="Персонаж">
             <button
               v-for="role in data.types"
               :key="role.key"
@@ -323,19 +341,20 @@
                   </span>
                 </span>
               </template>
-              <small v-else-if="choosingReserve">
-                {{ role.key === primary?.character ? 'Основной' : 'Запасной' }}
-                <template v-if="publication(role.key)"> · v{{ publication(role.key) }}</template>
-              </small>
             </button>
+            </div>
           </div>
           <template v-if="me?.character">
             <div class="save-state" role="status">
               <strong v-if="saveFailed || (dirty && data.locked)" class="text-danger">Не сохранено</strong>
               <span v-else-if="saving || dirty">Сохраняем…</span>
-              <span v-else-if="me.revision"><AppIcon name="check" /> Сохранено · v{{ me.revision }}</span>
-              <span v-else>Стартовый шаблон</span>
-              <small>{{ me.published ? (editingReserve ? 'В запасе v' : 'Играет v') + me.published : 'Не опубликовано' }}</small>
+              <span v-else-if="version" class="version-label">
+                <span><AppIcon v-if="me.revision" name="check" /> {{ version.label }}</span>
+                <span>{{ version.detail }}</span>
+              </span>
+              <small v-if="(saveFailed || saving || dirty) && me.published">
+                {{ editingReserve ? 'В запасе' : 'Играет' }} v{{ me.published }}
+              </small>
             </div>
             <div v-if="!data.locked" class="actions editor-actions">
               <button v-if="saveFailed" class="btn btn-outline-danger" :disabled="busy" @click="saveNow">
@@ -343,17 +362,20 @@
               </button>
               <TurnCheck v-if="tab === 'code' && Object.hasOwn(turnCatalog.clients, gameSlug)"
                 :game="gameSlug"
+                :practice-busy="busy" @practice="openBots('practice')"
                 :can-ask="tutor?.canAskCheck" :can-fix="tutor?.canFixCheck" :waiting="tutor?.waiting" :review="tutor?.reviewCheck"
                 :scope="[id, data.me, me.slot, me.character].join(':')"
                 :key="me.slot + ':' + me.character" :character="me.character" :code="code" @line="showCheckLine" />
-              <button class="btn btn-outline-primary" :disabled="busy" @click="openBots('practice')">
+              <button v-else class="btn btn-outline-primary" :disabled="busy" @click="openBots('practice')">
                 Проверить с ботами
               </button>
-              <button v-if="editingReserve" class="btn btn-outline-primary" :disabled="busy || !me.published || occupiedRoles.has(me.character)" @click="makePrimary">
+              <button v-if="editingReserve && me.published" class="btn btn-outline-primary" :disabled="busy || occupiedRoles.has(me.character)" @click="makePrimary">
                 {{ occupiedRoles.has(me.character) ? 'Лимит в команде' : 'Сделать основным' }}
               </button>
-              <button class="btn btn-primary publish" :disabled="busy" @click="publish">
-                {{ editingReserve ? 'Опубликовать в запас' : 'Готов · опубликовать' }}
+              <button class="btn btn-primary publish" :aria-label="publishTitle" :disabled="busy" @click="publish">
+                <span :class="editingReserve ? 'reserve-label' : 'publish-label'">{{ publishTitle }}</span>
+                <span v-if="editingReserve" class="reserve-short">В запас</span>
+                <span v-else class="publish-short">Опубликовать</span>
               </button>
             </div>
           </template>
@@ -372,18 +394,19 @@
             <pre class="mt-2">{{ starter(me) }}</pre>
           </details>
           <small v-if="data.locked">Редактор откроется для изменений после возобновления тренировки.</small>
-          <small v-else-if="own.training_only"
-            >Проба запускает все три черновика против ботов. Если программа ещё не сохранена, для неё
-            возьмём стартовый шаблон. В дуэли и очереди играют опубликованные версии.</small
-          >
-          <small v-else-if="canPrepare">
-            В пробе с ботами играет открытый черновик.
-            В дуэлях играет основной герой. Для турнира с закрытым выбором можно опубликовать по одной программе на каждого героя.
-          </small>
-          <small v-else-if="!own.training_only">
-            В пробном матче ваш черновик играет с союзниками-ботами.
-            В дуэлях и турнире играет опубликованная версия. При смене персонажа опубликуйте программу заново.
-          </small>
+          <div v-else class="version-info small">
+            <details>
+              <summary>
+                <template v-if="editingReserve">В дуэли играет {{ roleName(primary?.character) }}{{ primary?.published ? ' · v' + primary.published : ' после публикации' }}</template>
+                <template v-else>Какая версия играет</template>
+              </summary>
+              <template v-if="own.training_only">Проба запускает все черновики против ботов. Для пустых мест берём стартовые шаблоны.</template>
+              <template v-else>В пробе с ботами играет открытый черновик.</template>
+              В дуэлях и очереди играет опубликованный код основного героя.
+              <template v-if="canPrepare">Запасного героя можно сделать основным после публикации.</template>
+              <template v-else>При смене героя опубликуйте программу заново.</template>
+            </details>
+          </div>
         </article>
         <p v-else-if="data.locked" class="mb-0 text-muted">Выбрать персонажа можно после возобновления тренировки.</p>
       </div>
@@ -419,11 +442,13 @@
         />
       </template>
       <template v-if="tab === 'series'">
-        <article v-if="data.staff && !active && !data.locked" class="agp-card p-4 stack">
+        <article v-if="data.staff && !active && !data.locked" class="agp-card p-4 stack series-setup">
           <h2>Зачётная серия</h2>
-          <p>
-            Выберите команды с опубликованными программами. Участники и версии программ фиксируются на весь турнир.
-          </p>
+          <p class="mb-0 text-muted">Можно выбрать готовые команды. Составы и опубликованные версии программ фиксируются на весь турнир.</p>
+          <div class="series-count">
+            <strong role="status">Выбрано {{ selected.length }}<template v-if="selected.length < data.bounds[0]">, нужно хотя бы {{ data.bounds[0] }}</template></strong>
+            <button type="button" class="series-jump" v-if="selected.length" @click="goToPresentation">К настройкам показа ↓</button>
+          </div>
           <div class="cup-entrants">
             <label v-for="team in entrants" :key="team.id" :class="{ unavailable: !team.ready }">
               <input v-model="chosen" type="checkbox" :value="team.id" :disabled="!team.ready" />
@@ -433,28 +458,24 @@
           </div>
           <button
             class="btn btn-outline-secondary align-self-start"
+            :disabled="!eligible.length"
             @click="chosen = eligible.map((t) => t.id)"
           >
             Выбрать все готовые
           </button>
-          <p v-if="selected.length >= data.bounds[0]">
+          <p v-if="selected.length >= data.bounds[0]" class="mb-0">
             {{ selected.length }} {{ countWord(selected.length, 'матч', 'матча', 'матчей') }} по {{ width }}
             {{ countWord(width, 'команде', 'команды', 'команд') }}. Каждая команда сыграет {{ width }}
             {{ countWord(width, 'раз', 'раза', 'раз') }} со сменой позиций.
           </p>
-          <p v-else>
-            Для старта выберите хотя бы {{ data.bounds[0] }}
-            {{ countWord(data.bounds[0], 'команду', 'команды', 'команд') }} с опубликованным кодом.
-          </p>
-          <CompetitionPresentationPicker v-model="presentation" :closed-lineups="withSelection" />
-          <small v-if="data.closed_lineups && presentation !== 'hosted'" class="text-muted">
-            Чтобы игроки могли выбирать героев перед каждым матчем, выберите показ «С ведущим».
-          </small>
+          <div ref="presentationSettings">
+            <CompetitionPresentationPicker v-model="presentation" :closed-lineups="withSelection" />
+          </div>
           <label v-if="data.closed_lineups && presentation === 'hosted'" class="lineup-option">
             <input type="checkbox" v-model="closedLineups" />
             <span><strong>Закрытый выбор героев перед каждым матчем</strong>
-              <small>У команды 20 секунд, чтобы выбрать программы для всех героев. Соперники увидят составы одновременно.
-                Первая готовая команда получает инициативу. {{ data.closed_lineups.initiative }}</small>
+              <small>У команд 20 секунд на выбор программ. Составы откроются одновременно.</small>
+              <small v-if="closedLineups">Первая готовая команда получает инициативу. {{ data.closed_lineups.initiative }}</small>
             </span>
           </label>
           <button
@@ -568,6 +589,8 @@ import {
   rosterPlayers,
   teamTournaments,
   statusText,
+  programVersion,
+  publishLabel,
   tournamentTeams,
   tournamentDate,
   tournamentStatus,
@@ -610,17 +633,35 @@ const mode = computed(() => {
   if (lobby.value.status === 'paused') return 'Тренировка на паузе';
   if (lobby.value.status === 'stopped') return 'Тренировка остановлена';
   if (data.value?.locked) return 'Лобби закрыто';
-  return tab.value === 'code' ? 'Тренировка' : 'Тренировка · турнир не идёт';
+  return 'Тренировка';
 });
 const selectedSlot = ref(typeof route.query.slot === 'string' ? route.query.slot : ''),
   slots = ref<string[]>([]),
   demoLineup = ref<string[]>([]);
 const member = computed(() => data.value?.members[data.value.me]);
+const roleActions = computed(() => {
+  if (!data.value?.staff || data.value.locked || own.value) return [];
+  return [member.value
+    ? { id: 'observe', label: 'Выйти из списка игроков', disabled: busy.value }
+    : { id: 'join', label: 'Участвовать как игрок', disabled: busy.value }];
+});
+const hero = ref<InstanceType<typeof LobbyHero>>();
+const pastHero = ref(false);
+const viewingCode = ref(false);
+watch(hero, (header, _, onCleanup) => {
+  if (!header) return;
+  const observer = new IntersectionObserver(([entry]) => {
+    pastHero.value = entry.boundingClientRect.bottom <= 72;
+  }, { rootMargin: '-72px 0px 0px' });
+  observer.observe(header.$el);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
 const reserve = ref(typeof route.query.program === 'string' ? route.query.program : '');
 const canPrepare = computed(() => !!data.value?.closed_lineups && !member.value?.positions);
 const primary = computed(() => activePosition(data.value, selectedSlot.value));
 const me = computed(() => activePosition(data.value, selectedSlot.value, reserve.value));
 const editingReserve = computed(() => !!reserve.value && me.value?.character !== primary.value?.character);
+const version = computed(() => me.value && programVersion(me.value, editingReserve.value));
 const publication = (key: string) => key === primary.value?.character
   ? primary.value?.published : primary.value?.reserves?.[key]?.published;
 const own = computed(() => data.value?.teams.find((t) => t.id === member.value?.team_id));
@@ -642,7 +683,15 @@ const lineups = computed(() => {
 const players = (t: Team) => lineups.value.get(t.id) || [];
 const myPlayers = computed(() => own.value ? players(own.value).filter(p => p.uid === data.value?.me) : []);
 const showSeatHelp = ref(false);
+const seatNumber = computed(() => slots.value.indexOf(me.value?.slot ?? '') + 1);
+const nextPosition = computed(() => primary.value?.published && !editingReserve.value
+  ? myPlayers.value.find(player => !player.published) : undefined);
 const hasCovers = computed(() => myPlayers.value.some(p => p.covered));
+const showSeatProgress = computed(() => tab.value === 'code' && !!own.value && !!(member.value?.positions || hasCovers.value));
+const publishTitle = computed(() => {
+  if (editingReserve.value) return 'Опубликовать в запас';
+  return showSeatProgress.value ? publishLabel(roleName(me.value?.character), seatNumber.value) : 'Опубликовать';
+});
 const needsPublication = computed(() => myPlayers.value.some(p => !p.published));
 const participants = (team: Team) => players(team).filter(p => !p.covered);
 const publishedCount = computed(() => own.value ? players(own.value).filter(p => p.published).length : 0);
@@ -654,17 +703,31 @@ function teamMembers(team: Team) {
   if (team.bot) return 'Демонстрационная команда';
   const members = participants(team);
   if (team.training_only) return [members[0]?.name, 'Вне зачёта'].filter(Boolean).join(' · ');
-  return members.map((p) => p.uid === data.value?.me ? p.name + ' (вы)' : p.name).join(' · ');
+  const free = (data.value?.size ?? 0) - members.length;
+  const names = members.map((p) => p.uid === data.value?.me ? p.name + ' (вы)' : p.name);
+  if (!own.value && !data.value?.locked && free > 0) names.unshift('Свободно мест · ' + free);
+  return names.join(' · ');
 }
 const queueSize = computed(
   () => data.value?.teams.filter((t) => t.queued && !lobby.value.playing_team_ids.includes(t.id)).length || 0,
 );
 const status = (t: Team) => statusText(t, lobby.value, participants(t).length, slots.value.length);
+function canChallenge(team: Team) {
+  return !!own.value && captain.value && !data.value?.locked && own.value.id !== team.id &&
+    lobby.value.kind === 'training' && ['open', 'running'].includes(lobby.value.status) &&
+    own.value.ready && team.ready && !lobby.value.playing_team_ids.includes(team.id) &&
+    !lobby.value.playing_team_ids.includes(own.value.id);
+}
 const entrants = computed(() => tournamentTeams(data.value?.teams || []));
 const eligible = computed(() => entrants.value.filter((t) => t.ready));
 const chosen = ref<string[]>([]);
 const selected = computed(() => eligible.value.filter((t) => chosen.value.includes(t.id)).map((t) => t.id));
 const width = computed(() => Math.min(selected.value.length, data.value?.bounds[1] || 0));
+const presentationSettings = ref<HTMLElement>();
+function goToPresentation() {
+  presentationSettings.value?.querySelector('select')?.focus({ preventScroll: true });
+  presentationSettings.value?.scrollIntoView({ block: 'center' });
+}
 const presentation = ref<CompetitionPresentationMode>('sequential');
 const closedLineups = ref(false);
 const withSelection = computed(() => !!data.value?.closed_lineups && presentation.value === 'hosted' && closedLineups.value);
@@ -687,6 +750,7 @@ function tabTarget(key: string) {
 const detail = computed(() =>
   tab.value === 'teams' ? data.value?.teams.find((t) => t.id === route.query.team) : undefined,
 );
+watch(() => detail.value?.id, () => { viewingCode.value = false; });
 const teamDialog = ref<{ id: string; action: 'rename' | 'crest' | 'disband' } | null>(null);
 const targetTeam = computed(() => data.value?.teams.find((team) => team.id === teamDialog.value?.id));
 watch(() => data.value?.locked, (locked) => { if (locked) teamDialog.value = null; });
@@ -846,6 +910,16 @@ function join() {
     display(await request<Roster>(path));
     await router.push(tabTarget('teams'));
   });
+}
+async function pickPosition(event: Event) {
+  const menu = event.target as HTMLSelectElement;
+  await editPosition(menu.value);
+  menu.value = me.value?.slot ?? '';
+}
+async function pickProgram(event: Event) {
+  const menu = event.target as HTMLSelectElement;
+  await choose(menu.value);
+  menu.value = me.value?.character ?? '';
 }
 function editPosition(slot: string) {
   return perform(async () => {
@@ -1145,6 +1219,10 @@ h2 {
   display: grid;
   gap: 14px;
 }
+.sticky-title { display: none; }
+.add-bot details[open] { max-width: 24rem; }
+.add-bot summary { cursor: pointer; }
+.challenge { margin: 0 .6rem; }
 .team-list {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   gap: 12px;
@@ -1216,7 +1294,7 @@ h2 {
   max-width: 100%;
 }
 .room-mode,
-.room-actions .room-action,
+.room-actions :deep(.room-action),
 .room-actions :deep(.arena-menu-trigger) {
   display: inline-flex;
   align-items: center;
@@ -1251,7 +1329,7 @@ h2 {
 .own-team .team-crest { width: 1.65rem; }
 .own-team .agp-icon { width: 1rem; height: 1rem; flex-shrink: 0; }
 .own-team:is(:hover, :focus-visible) { color: #fff; background: #285581; outline: 1px solid #fff; }
-.room-actions .room-action {
+.room-actions :deep(.room-action) {
   background-color: #285581e6;
   border-color: #cce9ffaa;
 }
@@ -1276,6 +1354,21 @@ h2 {
 }
 @media (max-width: 767px) {
   .room-actions { --room-height: 44px; }
+}
+@media (max-width: 700px) {
+  .sticky-teams {
+    position: sticky;
+    top: var(--docs-sticky-offset, 0px);
+    z-index: 5;
+    background: var(--agp-bg);
+  }
+  .sticky-title { display: block; padding-top: .3rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .team-room :deep(.lobby-hero-actions) { width: 100%; }
+  .room-actions:has(.own-team) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
+  .room-actions:has(.own-team) .room-status { grid-column: 1 / -1; }
+  .own-team { min-width: 0; min-height: 44px; }
+  .own-team span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .own-team .team-crest, .own-team svg { flex-shrink: 0; }
 }
 @media (max-width: 560px) {
   .room-actions :deep(.arena-menu-trigger) { position: absolute; top: .75rem; right: .75rem; }
@@ -1400,7 +1493,6 @@ h2 {
   background: var(--agp-primary-soft);
   box-shadow: inset 0 0 0 1px currentColor;
 }
-.roles small { display: block; font-size: .75rem; font-weight: 500; }
 .save-state {
   margin-left: auto;
   font-size: .8rem;
@@ -1409,6 +1501,8 @@ h2 {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.version-label span + span::before { content: ' · '; }
+.publish-short, .reserve-short { display: none; }
 .save-state small { display: block; font-size: .75rem; }
 .save-state .agp-icon { color: var(--agp-success); width: .95rem; height: .95rem; }
 @container team-room (max-width: 900px) {
@@ -1424,7 +1518,6 @@ h2 {
 @container team-room (max-width: 510px) {
   .editor-toolbar .roles { flex-basis: 100%; }
   .roles button { flex: 1 1 0; }
-  .roles small { font-size: .7rem; }
   .save-state { display: flex; gap: .5rem; margin: 0; }
 }
 /* Keep the editor controls together above the code, even when the seats wrap. */
@@ -1451,40 +1544,56 @@ h2 {
 }
 .coding .room-tabs { border: 0; }
 .coding .room-tabs a { padding-block: 10px; }
-.seat-bar, .seat-options {
+.seat-progress, .program-picker, .position-choice, .version-info {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: .45rem;
   min-width: 0;
 }
-.seat-bar { max-width: 100%; }
-.seat-count { color: var(--agp-text-muted); margin-right: 8px; }
-.seat-bar button {
+.seat-progress { color: var(--agp-text-muted); }
+.seat-help {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
   min-height: 34px;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 4px 10px;
-  font-size: .85rem;
-  font-weight: 600;
-  color: var(--agp-text-muted);
-  line-height: 1.25;
-}
-.seat-options button {
-  background: var(--agp-surface);
-  border-color: var(--agp-border);
-}
-.seat-bar button:hover, .seat-help[aria-expanded=true] {
+  background: transparent;
+  border: none;
+  border-radius: 6px;
   color: var(--agp-primary);
-  border-color: var(--agp-primary);
 }
-.seat-options button[aria-pressed=true] {
-  color: white;
-  background: var(--agp-action);
-  border-color: var(--agp-action);
-}
-.seat-bar .seat-help { padding: 5px; flex-shrink: 0; }
+.seat-help:is(:hover, [aria-expanded=true]) { background: var(--agp-primary-soft); }
 .seat-help .agp-icon { width: 18px; height: 18px; }
+.position-choice {
+  position: relative;
+  min-height: 36px;
+  padding: .3rem .6rem;
+  flex-wrap: nowrap;
+  font-size: .86rem;
+  border: 1px solid var(--agp-border);
+  border-radius: .45rem;
+  background: var(--agp-surface);
+}
+.position-choice:not(:has(:disabled)):hover { background: var(--agp-primary-soft); }
+.position-choice:focus-within { outline: 2px solid var(--agp-primary); }
+.position-choice svg { transform: rotate(90deg); width: .9rem; }
+.position-choice:has(:disabled) svg { visibility: hidden; }
+.position-choice select { position: absolute; inset: 0; cursor: pointer; opacity: 0; width: 100%; height: 100%; }
+.version-info { gap: .5rem 1rem; color: var(--agp-text-muted); }
+.version-info summary { color: var(--agp-primary); }
+.queue-requirement { font-size: .8rem; grid-column: 1 / -1; }
+.team-room :deep(.compact .room-actions) { max-width: none; }
+.team-room :deep(.compact .room-actions:has(.own-team) .room-status) { flex-basis: auto; }
+.team-room :deep(.compact .room-status) { flex-basis: auto; }
+@media (max-width: 700px) {
+  .seat-progress { width: 100%; gap: .25rem; }
+  .seat-progress .seat-help { order: 1; }
+  .seat-progress .btn { order: 2; margin-left: auto; min-height: 36px; }
+  .seat-progress small { font-size: .79rem; }
+  .position-choice { min-height: 42px; }
+  .version-info, .position-choice { font-size: .8rem; }
+  .save-state { text-align: left; margin-left: 0; }
+}
 .editor-space, .work {
   flex: 1;
   gap: 8px;
@@ -1498,18 +1607,13 @@ h2 {
 }
 @container team-room (max-width: 1020px) {
   .coding .room-tabs { gap: 12px; font-size: .85rem; }
-  .seat-count { display: none; }
-  .seat-bar button { padding-inline: 7px; }
 }
 @container team-room (max-width: 790px) {
   .coding .room-tabs { width: 100%; border-bottom: 1px solid var(--agp-border); }
   .coding .room-navigation { border: none; }
   .coding .room-tabs a { padding-block: 6px; }
-  .seat-bar { width: 100%; }
-  .seat-options { flex: 1; }
-  .seat-options button { flex: auto; min-height: 38px; }
   .editor-actions :deep(.check-tools) { display: contents; }
-  .editor-actions :deep(.btn) { flex: auto; justify-content: center; }
+  .editor-actions > .btn { flex: auto; justify-content: center; }
 }
 @media (max-width: 1150px) {
   .coding :deep(.lobby-hero-actions) { width: auto; }
@@ -1524,20 +1628,71 @@ h2 {
   .coding .own-team { gap: .25rem; padding: 4px 6px; min-width: 0; }
   .coding .own-team span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .coding .own-team .team-crest { flex-shrink: 0; width: 1.35rem; }
-  .coding .room-actions:has(.own-team) { flex-wrap: nowrap; }
+  .coding .room-actions:has(.own-team) { display: flex; flex-wrap: wrap; }
   .coding .room-actions:has(.own-team) .room-status { flex: none; max-width: 35%; }
+  .coding .own-team { flex: 1; }
   .coding .room-actions .room-action { flex-shrink: 0; }
   .coding .own-team .agp-icon { display: none; }
-  .seat-bar button { padding-inline: 5px; font-size: .8rem; }
   .editor-toolbar .roles button { padding-inline: 4px; }
   .editor-actions :deep(.btn) { min-height: 40px; padding: 4px 7px; font-size: .82rem; }
   .editor-space, .work { gap: 6px; }
 }
 @container team-room (max-width: 510px) {
-  .coding .room-tabs { justify-content: space-between; gap: 4px; }
-  .editor-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .coding .room-tabs { justify-content: space-between; gap: 4px; padding-inline: 5px; font-size: .8rem; }
+  .editor-toolbar .program-picker { gap: 6px; }
+  .editor-toolbar .save-state {
+    flex: 1 1 7rem;
+    display: block;
+    text-align: right;
+    text-wrap: balance;
+  }
+  .editor-toolbar .position-choice { padding-inline: 8px; gap: 5px; }
+  .editor-toolbar:has(.position-choice + .position-choice) .version-label span { display: block; }
+  .editor-toolbar:has(.position-choice + .position-choice) .version-label span + span::before { content: none; }
+  .publish-short { display: inline; }
+  .publish-label { display: none; }
+  .work :deep(.cm-line) {
+    /* Make soft wraps distinct from the beginning of a Python line. */
+    padding-inline: calc(.75rem + 4ch) .75rem;
+    text-indent: -4ch;
+  }
+  .editor-toolbar .position-choice strong { font-weight: 600; }
+  .editor-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
   .editor-actions :deep(.auto), .editor-actions > :only-child { grid-column: 1 / -1; }
   .editor-actions .publish { grid-column-end: -1; }
+}
+.seat-count-compact { display: none; }
+@container team-room (max-width: 390px) {
+  .seat-progress:has(.btn) .seat-count-extra { display: none; }
+  .seat-progress:has(.btn) .seat-count-compact { display: inline; }
+}
+@container team-room (max-width: 334px) {
+  .reserve-short { display: inline; }
+  .reserve-label { display: none; }
+  .editor-toolbar .position-choice { padding-inline: 6px; gap: 3px; }
+  .editor-toolbar .position-choice strong { font-size: .75rem; }
+  .editor-toolbar:has(.position-choice + .position-choice) .save-state {
+    flex-basis: 100%;
+    text-align: left;
+  }
+  .editor-toolbar:has(.position-choice + .position-choice) .version-label span { display: inline; }
+  .editor-toolbar:has(.position-choice + .position-choice) .version-label span + span::before { content: ' · '; }
+  .coding .room-tabs { font-size: .75rem; padding-inline: 2px; }
+}
+.series-count { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .25rem; }
+.series-jump { display: none; }
+@container team-room (max-width: 700px) {
+  .series-setup { padding: .8rem !important; }
+  .series-count {
+    position: sticky;
+    top: var(--docs-sticky-offset, 0px);
+    z-index: 3;
+    background: var(--agp-surface);
+    border-bottom: 1px solid var(--agp-border);
+    font-size: .86rem;
+    min-height: 44px;
+  }
+  .series-jump { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--agp-primary); }
 }
 .lineup-option {
   display: flex;

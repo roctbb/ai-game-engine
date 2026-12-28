@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CompetitionDto, CompetitionMatchDto, HostedShow } from './api';
 import { teamTournaments } from './teamLobby';
-import { acceptsUpdate, elapsedMs, matchCount, pointsLabel, showView } from './competitionShow';
+import { acceptsUpdate, elapsedMs, matchCount, pointsLabel, remainingTime, scoreGap, sharedVictory, showView } from './competitionShow';
 
 function makeMatch(id: string, ids: string[]): CompetitionMatchDto {
   return {
@@ -169,5 +169,21 @@ describe('Показ турнира', () => {
     expect(acceptsUpdate(paused, { round_index: 1, revision: 3 })).toBe(true);
     expect(acceptsUpdate(paused, { round_index: 2, revision: 1 })).toBe(true);
     expect(acceptsUpdate({ ...show, round_index: 2 }, { round_index: 1, revision: 100 })).toBe(false);
+  });
+});
+
+describe('show captions', () => {
+  it('uses the server duration and rounds the remaining time up to a second', () => {
+    expect(remainingTime(61500, 501)).toBe('1:01');
+    expect(remainingTime(61000, 1000)).toBe('1:00');
+    expect(remainingTime(35000, 34500)).toBe('0:01');
+    expect(remainingTime(35000, 36000)).toBe('0:00');
+  });
+  it('labels score differences separately from standings points and names joint winners', () => {
+    expect(scoreGap(21)).toBe('21 балл');
+    expect(scoreGap(11)).toBe('11 баллов');
+    expect(scoreGap(1.5)).toBe('1,5 балла');
+    expect(sharedVictory(3, true)).toBe('Три команды разделили первое место');
+    expect(sharedVictory(4, false)).toContain('4 участника');
   });
 });

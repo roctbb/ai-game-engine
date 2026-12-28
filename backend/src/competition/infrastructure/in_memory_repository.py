@@ -16,6 +16,9 @@ class InMemoryCompetitionRepository:
     def list(self) -> list[Competition]:
         return sorted(self._items.values(), key=lambda item: item.created_at, reverse=True)
 
+    def competition_labels(self, ids: set[str]) -> dict[str, tuple[str, str | None]]:
+        return {key: (item.title, item.lobby_id) for key in ids if (item := self._items.get(key))}
+
     def list_hosted(self, competition_ids: set[str]) -> list[Competition]:
         return [
             item for cid in competition_ids

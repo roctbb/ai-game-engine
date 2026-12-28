@@ -70,10 +70,13 @@
       </div>
       <form @submit.prevent="send()">
         <textarea v-model="question" ref="input" class="form-control" rows="1" maxlength="1200"
-          aria-label="Вопрос помощнику" placeholder="Напиши свой вопрос…"
+          aria-describedby="tutor-send-context" aria-label="Вопрос помощнику" placeholder="Напиши свой вопрос…"
           @keydown.enter="handleEnter"></textarea>
         <button type="submit" class="btn btn-primary" aria-label="Спросить" title="Спросить (Enter). Новая строка — Shift + Enter"
           :disabled="!!pending || !question.trim()"><AppIcon name="plane" /></button>
+        <small class="send-context" id="tutor-send-context">
+          {{ standalone ? 'Без кода' : runId ? 'Код запуска' : 'Весь файл' }}{{ lobbyId ? ' · чат виден преподавателю' : '' }}
+        </small>
         <p v-if="error" role="alert" class="text-danger mb-0">{{ error }}</p>
         <small v-else-if="limits?.reason && !pending">{{ limits.reason }}</small>
       </form>
@@ -528,6 +531,7 @@ async function send(checked?: ReturnType<typeof tutorCheck>) {
   padding: 6px 12px;
   border-radius: 12px;
 }
+.tutor form > .send-context { background: transparent; padding: 0 .4rem; font-size: .79rem; }
 .tutor textarea {
   field-sizing: content; min-height: 44px; max-height: min(132px, 30dvh); resize: none; padding: 10px 16px;
   background: var(--incoming); color: var(--agp-text); border: 1px solid transparent;

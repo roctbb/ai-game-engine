@@ -1,8 +1,8 @@
 <template>
   <div class="agp-shell" :class="{ 'agp-shell--workspace': isChromeHiddenRoute }">
     <nav v-if="route.matched.length && !isChromeHiddenRoute" class="agp-navbar">
-      <div class="agp-topbar">
-        <RouterLink class="agp-brand" :to="homePath">
+      <div class="agp-topbar" :class="{ staff: managementItems.length }">
+        <RouterLink class="agp-brand" aria-label="Арена" :to="homePath">
           <ArenaBot />
           <span class="agp-brand-copy">
             <strong>Арена</strong>
@@ -11,6 +11,11 @@
 
         <div class="agp-primary-nav" aria-label="Главная навигация">
           <RouterLink v-for="item in navigation" :key="item.path" class="agp-nav-link" :to="item.path"><AppIcon :name="item.icon" /> {{ item.label }}</RouterLink>
+          <ActionMenu v-if="managementItems.length" class="agp-nav-link management"
+            :class="{ 'router-link-active': managementItems.some(item => item.to === route.path) }"
+            :items="managementItems" label="Управление">
+            <AppIcon name="settings" /> Управление <span aria-hidden="true">▾</span>
+          </ActionMenu>
         </div>
 
         <div
@@ -36,15 +41,9 @@
           <Transition name="agp-popover">
             <div v-if="isUserMenuOpen" id="agp-user-popover" class="agp-user-popover">
             <div class="agp-user-card" v-if="sessionStore.isAuthenticated">
-              <div>
-                <div class="small text-muted">Пользователь</div>
-                <strong>{{ sessionStore.nickname }}</strong>
-              </div>
-              <span class="agp-pill agp-pill--neutral">{{ roleLabel }}</span>
+              <strong class="d-md-none">{{ sessionStore.nickname }} · {{ roleLabel }}</strong>
               <div class="small text-muted">{{ providerLabel }}</div>
             </div>
-
-            <RouterLink v-for="item in profileActions" :key="item.path" class="agp-profile-link" :to="item.path" @click="closeUserMenu"><AppIcon :name="item.icon" /> {{ item.label }}</RouterLink>
 
             <RouterLink
               v-if="!sessionStore.isAuthenticated"
@@ -84,8 +83,9 @@
 import ArenaBot from '../components/ArenaBot.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
+import ActionMenu from '../components/ActionMenu.vue';
 import AppIcon from '../components/AppIcon.vue';
-import { primaryNavigation, profileNavigation, roleLandingPath } from '../lib/roleNavigation';
+import { primaryNavigation, managementNavigation, roleLandingPath } from '../lib/roleNavigation';
 
 import { useSessionStore } from '../stores/session';
 
@@ -95,7 +95,9 @@ const sessionStore = useSessionStore();
 const userMenuRef = ref<HTMLDivElement | null>(null);
 const isUserMenuOpen = ref(false);
 const navigation = computed(() => primaryNavigation(sessionStore.role));
-const profileActions = computed(() => profileNavigation(sessionStore.role));
+const managementItems = computed(() => managementNavigation(sessionStore.role).map(item => ({
+  id: item.path, label: item.label, to: item.path,
+})));
 const homePath = computed(() => roleLandingPath(sessionStore.role));
 const roleLabel = computed(() => {
   if (sessionStore.role === 'admin') return 'администратор';
@@ -161,3 +163,29 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleDocumentKeydown);
 });
 </script>
+
+<style scoped>
+.agp-primary-nav :deep(button.management) {
+  width: auto;
+  height: auto;
+  padding: .55rem .75rem;
+  font-size: .85rem;
+  line-height: inherit;
+  color: var(--agp-text-muted);
+  border: none;
+  background: transparent;
+}
+.agp-primary-nav :deep(button.management:is(:hover, :focus-visible, [aria-expanded="true"], .router-link-active)) {
+  color: var(--agp-primary);
+  background: var(--agp-primary-soft);
+}
+@media (max-width: 767px) {
+  .agp-primary-nav :deep(button.management) { font-size: 12px; padding: 6px; gap: .25rem; }
+  .staff .agp-brand-copy { display: none; }
+  .agp-topbar.staff { gap: .45rem; padding-inline: .65rem; }
+}
+@media (max-width: 369px) {
+  .staff .agp-brand { display: none; }
+  .agp-topbar.staff { grid-template-columns: 1fr auto; }
+}
+</style>

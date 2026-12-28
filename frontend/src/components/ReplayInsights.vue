@@ -4,9 +4,13 @@
       <button v-for="tab in tabs" :key="tab.id" type="button" role="tab" :aria-selected="active === tab.id" :class="{ active: active === tab.id }" @click="active = tab.id; $emit('pause')">{{ tab.label }}</button>
       <span class="agp-insight-tick">Ход {{ currentTick }}</span>
     </div>
-    <div v-if="active === 'events'" class="agp-insight-body">
+    <div v-if="active === 'events' && !moments.length" class="empty-events">
+      Событий нет ·
+      <button type="button" @click="active = 'state'; $emit('pause')">К состоянию</button>
+    </div>
+    <div v-else-if="active === 'events'" class="agp-insight-body">
       <div class="agp-insight-filter"><label><input v-model="errorsOnly" type="checkbox" /> Только проблемы</label><span>{{ eventCountLabel }}</span></div>
-      <p v-if="!filtered.length" class="agp-insight-empty">{{ errorsOnly ? 'Проблем не отмечено.' : 'В этой записи нет событий. Состояние поля доступно во вкладке «Состояние».' }}</p>
+      <p v-if="!filtered.length" class="agp-insight-empty">{{ errorsOnly ? 'Проблем не отмечено.' : 'Событий пока нет.' }}</p>
       <div class="agp-moment-list">
         <div v-for="moment in visible" :key="moment.id" class="agp-moment" :class="{ 'agp-moment--current': moment.frame === frameIndex, 'agp-moment--error': moment.tone === 'error' }">
           <button type="button" :disabled="locked" @click="$emit('seek', moment.frame)"><span class="mono">{{ moment.tick }}</span><span><strong>{{ moment.label }}</strong><small v-if="moment.role && actorNames[moment.role]">{{ actorNames[moment.role] }}</small><small v-if="moment.detail">{{ moment.detail }}</small></span></button>
@@ -53,3 +57,9 @@ const visible = computed(() => filtered.value.slice(0, limit.value));
 const hasDebug = computed(() => props.events.some(e => e.type === 'debug_snapshot'));
 const snapshot = computed(() => props.events.filter(e => e.type === 'debug_snapshot' && Number(e.tick) <= currentTick.value).sort((a, b) => Number(b.tick) - Number(a.tick))[0] ?? null);
 </script>
+
+<style scoped>
+.empty-events { display: flex; align-items: center; gap: .35rem; padding-inline: .8rem; color: var(--agp-text-muted); font-size: .82rem; }
+.empty-events button { border: 0; background: none; color: var(--agp-primary); padding: 0; min-height: 40px; }
+.agp-insight-tabs { flex-wrap: wrap; }
+</style>

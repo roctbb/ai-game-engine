@@ -115,6 +115,11 @@ class SqlAlchemyLobbyRepository:
             row = session.get(LobbyOrm, lobby_id)
             return None if row is None else _map_lobby_from_orm(row)
 
+    def lobby_titles(self, ids: set[str]) -> dict[str, str]:
+        query = select(LobbyOrm.lobby_id, LobbyOrm.title).where(LobbyOrm.lobby_id.in_(ids))
+        with self._session_factory() as session:
+            return {key: title for key, title in session.execute(query)}
+
     def list(self) -> list[Lobby]:
         with self._session_factory() as session:
             rows = session.scalars(select(LobbyOrm).order_by(desc(LobbyOrm.created_at))).all()

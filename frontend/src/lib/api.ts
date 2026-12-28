@@ -8,7 +8,7 @@ export type UserRole = 'student' | 'teacher' | 'admin';
 export type AuthProvider = 'dev' | 'geekclass';
 
 export interface GameVersionDto {
-  team_play?: { character_types: { key: string; title: string }[]; demo_lineup: string[] } | null;
+  team_play?: { captain_fills_vacancies?: boolean; character_types: { key: string; title: string }[]; demo_lineup: string[] } | null;
   version_id: string;
   semver: string;
   required_slot_keys: string[];
@@ -37,6 +37,7 @@ export interface GameTopicsDto {
 
 export interface GameSlotTemplateDto {
   slot_key: string;
+  title?: string;
   language: string;
   code: string;
 }
@@ -52,6 +53,7 @@ export interface GameDemoStrategyDto {
 
 export interface GameTemplatesDto {
   game_id: string;
+  game_title?: string;
   game_slug: string;
   code_api_mode: string;
   player_instruction: string | null;
@@ -300,6 +302,7 @@ export interface LobbyCurrentRunDto {
 export interface LobbyCompetitionDto {
   created_at?: string | null;
   participant_count?: number;
+  rounds_played?: number;
   competition_id: string;
   title: string;
   status: string;

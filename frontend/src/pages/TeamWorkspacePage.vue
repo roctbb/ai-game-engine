@@ -6,11 +6,13 @@
       <RouterLink class="agp-back-link" :to="backTarget" aria-label="Назад"
         >←</RouterLink
       >
-      <h1 :title="workspace?.team_name || workspace?.captain_user_id">{{ workspace?.team_name || workspace?.captain_user_id || "Код игрока" }}</h1>
-      <span class="small text-muted">{{
-        isEditorDirty ? "Черновик" : formatTime(selectedSlot?.updated_at)
-      }}</span
-      ><RouterLink
+      <div class="workspace-identity">
+        <h1>{{ workspace?.team_name || workspace?.captain_user_id || "Код игрока" }}</h1>
+        <span v-if="gameTitle">{{ gameTitle }}</span>
+        <span v-if="workspace && !canEditWorkspace" class="agp-pill agp-pill--neutral">Только просмотр</span>
+        <span v-if="workspace">{{ isEditorDirty ? "Черновик" : formatTime(selectedSlot?.updated_at) }}</span>
+      </div>
+      <RouterLink
         v-if="workspace"
         class="btn btn-outline-secondary"
         :to="{ name: 'game-docs', params: { gameId: workspace.game_id }, query: { lobby_id: tutorLobby } }"
@@ -48,12 +50,10 @@
             :key="slot.slot_key"
             :value="slot.slot_key"
           >
-            {{ slot.slot_key }}
-          </option></select
-        ><span v-if="!canEditWorkspace" class="text-muted small"
-          >Только просмотр</span
-        >
-        <details v-else>
+            {{ titlesBySlot[slot.slot_key] || slot.slot_key }}{{ titlesBySlot[slot.slot_key] && titlesBySlot[slot.slot_key] !== slot.slot_key ? ' · ' + slot.slot_key : '' }}
+          </option>
+        </select>
+        <details v-if="canEditWorkspace">
           <summary aria-label="Меню файла">⋯</summary>
           <div>
             <button v-if="replacementUndo !== null" @click="undoImport">
@@ -153,6 +153,8 @@ function undoImport(): void {
     replacementUndo.value = null;
   }
 }
+const gameTitle = ref("");
+const titlesBySlot = ref<Record<string, string>>({});
 const templatesBySlot = ref<Record<string, string>>({});
 const demoStrategiesBySlot = ref<Record<string, GameDemoStrategyDto[]>>({});
 const templatesGameId = ref("");
@@ -328,6 +330,8 @@ async function ensureGameTemplates(gameId: string): Promise<void> {
   }
 
   const payload = await getGameTemplates(gameId);
+  gameTitle.value = payload.game_title || "";
+  titlesBySlot.value = Object.fromEntries(payload.templates.map(item => [item.slot_key, item.title || item.slot_key]));
   templatesBySlot.value = Object.fromEntries(
     payload.templates.map((item) => [item.slot_key, item.code]),
   );
@@ -445,13 +449,21 @@ onMounted(async () => {
   font-size: 16px;
   line-height: 24px;
   margin: 0;
+  color: var(--agp-text);
+  overflow-wrap: anywhere;
+}
+.workspace-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  color: var(--agp-text-muted);
+  font-size: .83rem;
 }
-.arena-player-workspace > header > :not(h1) { flex-shrink: 0; }
+.arena-player-workspace > header > :not(.workspace-identity) { flex-shrink: 0; }
 .arena-player-editor {
   flex: 1;
   min-height: 0;
@@ -531,13 +543,9 @@ onMounted(async () => {
   .arena-player-workspace {
     height: calc(100dvh - 16px);
   }
-  .arena-player-workspace > header {
-    flex-wrap: nowrap;
-  }
+  .arena-player-workspace > header { flex-wrap: wrap; }
+  .workspace-identity { flex-basis: calc(100% - 60px); }
   .arena-player-editor select, .arena-player-editor summary { min-height: 44px; }
   .arena-player-editor summary { min-width: 44px; }
-  .arena-player-workspace > header > .small {
-    display: none;
-  }
 }
 </style>

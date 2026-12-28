@@ -84,6 +84,32 @@ def test_fresh_starters_and_all_role_commands(checks, slot, role):
     assert len(titles) == 5
 
 
+def test_forest_turn_accepts_dataclasses(checks):
+    source = """from dataclasses import dataclass
+from typing import List, Literal
+
+@dataclass
+class Cell:
+    x: int
+    y: int
+
+def make_move(x: int, y: int, field: List[List[str]], state: dict) -> Literal["right", "stay"]:
+    dest = Cell(x + 1, y)
+    return "right" if field[dest.x][dest.y] == "*" else "stay"
+"""
+    move = as_tutor_check(checks.check_turn(source, "deer", 0)).move
+    assert move.command == "right" and move.points == 1
+
+
+@pytest.mark.parametrize("source", [
+    "import sys", "from dataclasses import sys", "import dataclasses.sys",
+    "from typing import sys", "from typing import get_type_hints",
+])
+def test_forest_import_restrictions(checks, source):
+    error = checks.check_turn(source, "deer", 0)["error"]
+    assert error["line"] == 1 and "ImportError" in error["message"]
+
+
 def test_forest_edge_error_and_real_state(checks):
     source = """memory = []
 def make_move(x, y, field, state):

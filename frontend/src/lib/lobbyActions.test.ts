@@ -28,16 +28,16 @@ describe('lobby controls', () => {
   });
 
   it('only offers transitions supported by the current lobby status', () => {
-    expect(ids(lobbyManagementActions(room, false, false))).toEqual(['settings', 'copy', 'stop', 'delete']);
+    expect(ids(lobbyManagementActions(room, false, false))).toEqual(['settings', 'stop', 'delete']);
     expect(ids(lobbyManagementActions({ ...room, status: 'stopped' }, false, false)))
-      .toEqual(['settings', 'copy', 'resume', 'delete']);
+      .toEqual(['settings', 'resume', 'delete']);
     expect(ids(lobbyManagementActions({ ...room, status: 'closed' }, false, false)))
-      .toEqual(['settings', 'copy', 'delete']);
+      .toEqual(['settings', 'delete']);
   });
 
   it('hides stop, resume and delete during tournaments, including the results phase', () => {
     for (const status of ['open', 'running', 'paused', 'stopped'] as const) {
-      expect(ids(lobbyManagementActions({ ...room, status }, true, false))).toEqual(['settings', 'copy']);
+      expect(ids(lobbyManagementActions({ ...room, status }, true, false))).toEqual(['settings']);
     }
   });
 
@@ -65,6 +65,6 @@ describe('lobby controls', () => {
 
   it('blocks overlapping edits while the previous action is pending', () => {
     expect(teamActions(team, true).every((item) => item.disabled)).toBe(true);
-    expect(ids(lobbyManagementActions(room, false, true).filter((item) => !item.disabled))).toEqual(['copy']);
+    expect(ids(lobbyManagementActions(room, false, true).filter((item) => !item.disabled))).toEqual([]);
   });
 });

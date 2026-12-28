@@ -42,7 +42,7 @@ export function primaryNavigation(role: UserRole): NavigationItem[] {
   return role === 'student' ? [lobbies] : [lobbies, { path: '/tasks', label: 'Материалы', icon: 'tasks' }];
 }
 
-export function profileNavigation(role: UserRole): NavigationItem[] {
+export function managementNavigation(role: UserRole): NavigationItem[] {
   if (role === 'student') return [];
   const teaching = [
     { path: '/admin/catalog', label: 'Управление задачами', icon: 'tasks' },

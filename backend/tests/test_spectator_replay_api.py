@@ -93,6 +93,10 @@ def test_replay_created_for_finished_run_and_available_via_api(client) -> None:
     listed_replay = next(item for item in items if item["run_id"] == run["run_id"])
     assert listed_replay["frames"] == []
     assert listed_replay["events"] == []
+    assert listed_replay["summary"]["frame_count"] == len(replay["frames"]) == 1
+    assert listed_replay["summary"]["event_count"] == len(replay["events"]) == 1
+    assert listed_replay["summary"]["participant_names"] == ["captain-replay-finished"]
+    assert "participant_names" not in replay["summary"]
     assert listed_replay["summary"]["metrics"]["duration_ms"] == 42
 
     student_listing = client.get(
@@ -136,3 +140,6 @@ def test_finished_run_is_watchable_before_replay_record_is_saved(client, contain
     })
     assert response.status_code == 200, response.text
     assert observed == [200]
+    summary = client.get("/api/v1/replays").json()[0]["summary"]
+    assert summary["event_count"] == 0
+    assert summary["frame_count"] == len(frames)

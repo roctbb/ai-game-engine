@@ -18,6 +18,12 @@ self.onmessage = async ({ data: { files, botRuntime, engine, checks, scenarios, 
     const count = py.runPython('CASE_COUNT');
     const names = JSON.parse(py.runPython('json.dumps([s[0] for s in SCENARIOS[role]])'));
     self.postMessage({ names });
+    // A saved attempt only contains a title. Resolve it against this version of the game.
+    if (plan?.title) {
+      const scenario = names.indexOf(plan.title);
+      if (scenario < 0) return;
+      plan = { scenario };
+    }
     const all = !plan;
     for (let i = 0; i < count; i++) {
       if (!all && plan.single !== i) continue;

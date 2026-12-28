@@ -10,15 +10,24 @@
         </span>
         <button
           class="btn btn-sm btn-outline-secondary"
-          :disabled="isLoading || !canManageSources"
-          @click="loadSources()"
+          :disabled="section === 'sources' ? isLoading || !canManageSources : workersLoading"
+          @click="section === 'sources' ? loadSources() : loadWorkers()"
         >
           Обновить
         </button>
       </div>
     </header>
 
-    <article class="agp-card p-3 agp-status-card" v-if="syncingSourcesCount > 0">
+    <nav v-if="canManageWorkers" class="system-nav" aria-label="Разделы системы">
+      <button type="button" :aria-pressed="section === 'sources'" @click="section = 'sources'">
+        Источники игр · {{ sources.length }}
+      </button>
+      <button type="button" :aria-pressed="section === 'workers'" @click="section = 'workers'">
+        Исполнители · {{ workers.length }}
+      </button>
+    </nav>
+
+    <article class="agp-card p-3 agp-status-card" v-if="section === 'sources' && syncingSourcesCount > 0">
       <div class="d-flex align-items-center gap-2">
         <SnakeLoader />
         <div class="fw-semibold">Есть активные синхронизации</div>
@@ -31,16 +40,16 @@
       </div>
     </article>
 
-    <article v-if="canManageSources" class="agp-card p-3 admin-source-create-card">
-      <h2 class="h6">Добавить игру из Git</h2>
+    <details v-show="section === 'sources'" v-if="canManageSources" class="agp-card p-3 admin-source-create-card" :open="route.query.add === '1'">
+      <summary class="fw-semibold">Добавить игру из Git</summary>
       <div class="admin-source-create-grid">
         <div>
-          <label class="form-label small">Репозиторий</label>
-          <input v-model.trim="repoUrl" class="form-control mono" placeholder="https://github.com/org/repo" />
+          <label for="source-repo" class="form-label small">Репозиторий</label>
+          <input id="source-repo" v-model.trim="repoUrl" class="form-control mono" placeholder="https://github.com/org/repo" />
         </div>
         <div>
-          <label class="form-label small">Ветка</label>
-          <input v-model.trim="defaultBranch" class="form-control mono" />
+          <label for="source-branch" class="form-label small">Ветка</label>
+          <input id="source-branch" v-model.trim="defaultBranch" class="form-control mono" />
         </div>
         <div>
           <button
@@ -52,178 +61,141 @@
           </button>
         </div>
       </div>
-    </article>
+    </details>
 
-    <article v-if="errorMessage" class="agp-card p-3 text-danger">
+    <article v-if="errorMessage && section === 'sources'" class="agp-card p-3 text-danger">
       {{ errorMessage }}
     </article>
 
-    <div class="agp-grid agp-grid--2">
-      <article class="agp-card p-3">
-        <h2 class="h6">Источники игр</h2>
-        <LoadingSkeleton v-if="isLoading" :count="2" layout="list" label="Загрузка источников…" />
-        <div v-else class="table-responsive">
-          <table class="table align-middle mb-0 admin-source-table">
-            <thead>
-              <tr>
-                <th>Репозиторий</th>
-                <th>Ветка</th>
-                <th>Состояние</th>
-                <th>Синхронизация</th>
-                <th>Действия</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="source in sources"
-                :key="source.source_id"
-                :class="{ 'table-active': selectedSourceId === source.source_id }"
-              >
-                <td class="small mono">{{ source.repo_url }}</td>
-                <td class="small mono">{{ source.default_branch }}</td>
-                <td>
-                  <span class="admin-source-status mono" :class="sourceStatusBadgeClass(source.status)">
-                    {{ sourceStatusLabel(source.status) }}
+    <article v-if="section === 'sources'" class="agp-card p-3">
+      <h2 class="visually-hidden">Источники игр</h2>
+      <LoadingSkeleton v-if="isLoading" :count="2" layout="list" label="Загрузка источников…" />
+      <div v-else>
+        <table class="table align-middle mb-0 admin-source-table system-table">
+          <thead>
+            <tr>
+              <th>Репозиторий</th>
+              <th>Ветка</th>
+              <th>Состояние</th>
+              <th>Синхронизация</th>
+              <th>Действия</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template v-for="source in sources" :key="source.source_id">
+            <tr :class="{ 'table-active': selectedSourceId === source.source_id }">
+              <td class="small">
+                <button class="repo-link" type="button" :aria-expanded="selectedSourceId === source.source_id"
+                  :aria-controls="selectedSourceId === source.source_id ? 'history-' + source.source_id : undefined"
+                  @click="toggleHistory(source.source_id)">
+                  <span aria-hidden="true">{{ selectedSourceId === source.source_id ? '▾' : '▸' }}</span>
+                  {{ source.repo_url }}
+                </button>
+              </td>
+              <td class="small mono"><span class="d-md-none">Ветка · </span>{{ source.default_branch }}</td>
+              <td>
+                <span class="admin-source-status mono" :class="sourceStatusBadgeClass(source.status)">
+                  {{ sourceStatusLabel(source.status) }}
+                </span>
+              </td>
+              <td>
+                <div class="d-flex flex-column gap-1">
+                  <span class="admin-source-status mono" :class="syncStatusBadgeClass(source.last_sync_status)">
+                    {{ syncStatusLabel(source.last_sync_status) }}
                   </span>
-                </td>
-                <td>
-                  <div class="d-flex flex-column gap-1">
-                    <span class="admin-source-status mono" :class="syncStatusBadgeClass(source.last_sync_status)">
-                      {{ syncStatusLabel(source.last_sync_status) }}
-                    </span>
-                    <span class="small text-muted" v-if="source.last_synced_commit_sha">
-                      {{ shortSha(source.last_synced_commit_sha) }}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <div class="d-flex gap-2">
-                    <button class="btn btn-outline-primary" :disabled="!canManageSources || syncingSourceId === source.source_id || source.status !== 'active' || source.last_sync_status === 'syncing'" @click="syncSource(source.source_id)">{{ syncingSourceId === source.source_id ? 'Синхронизация…' : 'Синхронизировать' }}</button>
-                    <ActionMenu compact :label="`Действия источника ${source.repo_url}`" :items="sourceMenu(source)" @select="handleSourceMenu(source, $event)" />
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="sources.length === 0">
-                <td colspan="5">
-                  <div class="agp-empty-state agp-empty-state--compact">Источники пока не добавлены.</div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </article>
-
-      <article class="agp-card p-3">
-        <h2 class="h6">История синхронизации и диагностика</h2>
-        <div v-if="!selectedSource" class="text-muted small">Выберите источник, чтобы увидеть историю.</div>
-        <div v-else class="d-flex flex-column gap-3">
-          <div class="agp-card-soft p-3">
-            <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
-              <div>
-                <div class="fw-semibold">{{ selectedSource.repo_url }}</div>
-                <div class="small text-muted">{{ selectedSource.default_branch }}</div>
-              </div>
-              <span class="admin-source-status mono" :class="sourceStatusBadgeClass(selectedSource.status)">
-                {{ sourceStatusLabel(selectedSource.status) }}
-              </span>
-            </div>
-
-            <hr class="my-2" />
-
-            <div class="small mb-1">
-              Последняя синхронизация:
-              <span class="admin-source-status mono" :class="syncStatusBadgeClass(selectedSource.last_sync_status)">
-                {{ syncStatusLabel(selectedSource.last_sync_status) }}
-              </span>
-            </div>
-            <div class="mb-2" v-if="canManageSources">
-              <button
-                class="btn btn-sm btn-outline-warning"
-                :disabled="statusChangingSourceId === selectedSource.source_id || selectedSource.last_sync_status === 'syncing'"
-                @click="toggleSourceStatus(selectedSource)"
-              >
-                {{
-                  statusChangingSourceId === selectedSource.source_id
-                    ? 'Смена статуса...'
-                    : selectedSource.status === 'active'
-                      ? 'Отключить источник'
-                      : 'Включить источник'
-                }}
-              </button>
-            </div>
-
-            <div v-if="latestSync" class="source-sync-summary">
-              <div class="source-sync-row">
-                <span>Старт</span>
-                <strong>{{ formatDate(latestSync.started_at) }}</strong>
-              </div>
-              <div class="source-sync-row" v-if="latestSync.finished_at">
-                <span>Финиш</span>
-                <strong>{{ formatDate(latestSync.finished_at) }}</strong>
-              </div>
-              <div class="source-sync-row">
-                <span>Инициатор</span>
-                <strong>{{ latestSync.requested_by }}</strong>
-              </div>
-              <div v-if="latestSync.status === 'syncing'" class="text-info-emphasis fw-semibold">
-                Синхронизация выполняется...
-              </div>
-              <div v-if="latestSync.error_message" class="text-danger-emphasis fw-semibold">
-                Ошибка: {{ latestSync.error_message }}
-              </div>
-              <details class="source-tech-details">
-                <summary class="small text-muted">Технические детали</summary>
-                <div class="mono small mt-2">source_id: {{ selectedSource.source_id }}</div>
-                <div class="mono small">build_id: {{ latestSync.build_id || '—' }}</div>
-                <div class="mono small">commit_sha: {{ latestSync.commit_sha || selectedSource.last_synced_commit_sha || '—' }}</div>
-                <div class="mono small">image_digest: {{ latestSync.image_digest || '—' }}</div>
-              </details>
-            </div>
-            <div v-else class="small text-muted">Для источника еще нет записей синхронизации.</div>
-          </div>
-
-          <div class="table-responsive">
-            <table class="table align-middle mb-0 admin-source-table">
-              <thead>
-                <tr>
-                  <th>Начало</th>
-                  <th>Статус</th>
-                  <th>Результат</th>
-                  <th>Детали</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="item in history" :key="item.sync_id">
-                  <td class="small mono">{{ formatDate(item.started_at) }}</td>
-                  <td>
-                    <span class="admin-source-status mono" :class="syncStatusBadgeClass(item.status)">
-                      {{ syncStatusLabel(item.status) }}
-                    </span>
-                  </td>
-                  <td class="small">
-                    {{ syncResultLabel(item) }}
-                  </td>
-                  <td>
-                    <details class="small">
-                      <summary class="text-muted">Технические детали</summary>
-                      <div class="mono small mt-1">sync_id: {{ item.sync_id }}</div>
-                      <div class="mono small">build_id: {{ item.build_id || '—' }}</div>
-                      <div class="mono small">commit_sha: {{ item.commit_sha || '—' }}</div>
-                      <div class="mono small">image_digest: {{ item.image_digest || '—' }}</div>
+                  <span class="small text-muted" v-if="source.last_synced_commit_sha">
+                    {{ shortSha(source.last_synced_commit_sha) }}
+                  </span>
+                </div>
+              </td>
+              <td>
+                <div class="d-flex gap-2">
+                  <button class="btn btn-outline-primary sync-button" :disabled="!canManageSources || syncingSourceId === source.source_id || source.status !== 'active' || source.last_sync_status === 'syncing'" @click="syncSource(source.source_id)">{{ syncingSourceId === source.source_id ? 'Синхронизация…' : 'Синхронизировать' }}</button>
+                  <ActionMenu compact :label="`Действия источника ${source.repo_url}`" :items="sourceMenu(source)" @select="handleSourceMenu(source, $event)" />
+                </div>
+              </td>
+            </tr>
+            <tr v-if="selectedSourceId === source.source_id" class="source-diagnostics">
+              <td colspan="5" :id="'history-' + source.source_id">
+                <h3 class="h6">История синхронизации и диагностика</h3>
+                <span v-if="loadingHistory" role="status">Загружаем историю…</span>
+                <span v-else-if="historyError" class="text-danger" role="alert">{{ historyError }}</span>
+                <p v-else-if="!history.length" class="small text-muted mb-0">Синхронизацию ещё не запускали.</p>
+                <template v-else>
+                  <div v-if="latestSync" class="source-sync-summary">
+                    <div class="source-sync-row">
+                      <span>Старт</span>
+                      <strong>{{ formatDate(latestSync.started_at) }}</strong>
+                    </div>
+                    <div class="source-sync-row" v-if="latestSync.finished_at">
+                      <span>Финиш</span>
+                      <strong>{{ formatDate(latestSync.finished_at) }}</strong>
+                    </div>
+                    <div class="source-sync-row">
+                      <span>Инициатор</span>
+                      <strong>{{ latestSync.requested_by }}</strong>
+                    </div>
+                    <div v-if="latestSync.status === 'syncing'" class="text-info-emphasis fw-semibold">
+                      Синхронизация выполняется...
+                    </div>
+                    <div v-if="latestSync.error_message" class="text-danger-emphasis fw-semibold">
+                      Ошибка: {{ latestSync.error_message }}
+                    </div>
+                    <details class="source-tech-details">
+                      <summary class="small text-muted">Технические детали</summary>
+                      <div class="mono small mt-2">source_id: {{ source.source_id }}</div>
+                      <div class="mono small">build_id: {{ latestSync.build_id || '—' }}</div>
+                      <div class="mono small">commit_sha: {{ latestSync.commit_sha || source.last_synced_commit_sha || '—' }}</div>
+                      <div class="mono small">image_digest: {{ latestSync.image_digest || '—' }}</div>
                     </details>
-                  </td>
-                </tr>
-                <tr v-if="history.length === 0">
-                  <td colspan="4" class="text-muted small">Для источника пока нет записей синхронизации.</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </article>
-    </div>
+                  </div>
+                  <table class="table align-middle mb-0 admin-source-table">
+                    <thead>
+                      <tr>
+                        <th>Начало</th>
+                        <th>Статус</th>
+                        <th>Результат</th>
+                        <th>Детали</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="item in history" :key="item.sync_id">
+                        <td class="small mono">{{ formatDate(item.started_at) }}</td>
+                        <td>
+                          <span class="admin-source-status mono" :class="syncStatusBadgeClass(item.status)">
+                            {{ syncStatusLabel(item.status) }}
+                          </span>
+                        </td>
+                        <td class="small">
+                          {{ syncResultLabel(item) }}
+                        </td>
+                        <td>
+                          <details class="small">
+                            <summary class="text-muted">Технические детали</summary>
+                            <div class="mono small mt-1">sync_id: {{ item.sync_id }}</div>
+                            <div class="mono small">build_id: {{ item.build_id || '—' }}</div>
+                            <div class="mono small">commit_sha: {{ item.commit_sha || '—' }}</div>
+                            <div class="mono small">image_digest: {{ item.image_digest || '—' }}</div>
+                          </details>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </template>
+              </td>
+            </tr>
+            </template>
+            <tr v-if="sources.length === 0">
+              <td colspan="5">
+                <div class="agp-empty-state agp-empty-state--compact">Источники пока не добавлены.</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
 
-    <article v-if="canManageWorkers" class="agp-card p-3">
+    <article v-if="canManageWorkers && section === 'workers'" class="agp-card p-3">
       <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap mb-2">
         <div>
           <h2 class="h6 mb-1">Исполнители запусков</h2>
@@ -231,20 +203,13 @@
         </div>
         <div class="d-flex gap-2">
         <button class="btn btn-sm btn-primary" @click="openMachineDialog()">Добавить машину</button>
-        <button
-          class="btn btn-sm btn-outline-secondary"
-          :disabled="workersLoading || !canManageWorkers"
-          @click="loadWorkers()"
-        >
-          Обновить
-        </button>
         </div>
       </div>
 
       <div v-if="workerErrorMessage" class="text-danger small mb-2">{{ workerErrorMessage }}</div>
       <div v-if="workersLoading" class="agp-loading-state agp-loading-state--compact">Загрузка исполнителей...</div>
-      <div v-else class="table-responsive">
-        <table class="table align-middle mb-0 admin-source-table">
+      <div v-else>
+        <table class="table align-middle mb-0 admin-source-table system-table">
           <thead>
             <tr>
               <th>Исполнитель</th>
@@ -313,7 +278,10 @@
           <form v-if="!machineInstallation" class="worker-dialog-form" @submit.prevent="addMachine">
             <label>Название<input ref="machineNameInput" v-model="machineName" class="form-control" maxlength="120" required :disabled="machineSaving" /></label>
             <label>Параллельных матчей<input v-model.number="machineSlots" class="form-control" type="number" min="1" max="64" required :disabled="machineSaving" /></label>
-            <label>Метки<textarea v-model="machineLabels" class="form-control" rows="2" placeholder="pool=external" :disabled="machineSaving"></textarea></label>
+            <label>Метки<textarea v-model="machineLabels" class="form-control" rows="2" placeholder="pool=external&#10;region=local" :disabled="machineSaving"></textarea>
+              <small>Одна пара ключ=значение на строку.</small>
+            </label>
+            <p class="small mb-0">Выполните полученную команду Docker на новой машине.</p>
             <div v-if="machineError" class="small text-danger" role="alert">{{ machineError }}</div>
             <footer class="worker-dialog-actions"><button type="button" class="btn btn-outline-secondary" :disabled="machineSaving" @click="closeMachineDialog">Отмена</button><button class="btn btn-primary" :disabled="machineSaving">{{ machineSaving ? 'Создание…' : 'Получить команду' }}</button></footer>
           </form>
@@ -332,6 +300,7 @@
 
 <script setup lang="ts">
 import ActionMenu, { type ActionMenuItem } from "../components/ActionMenu.vue";
+import { useRoute } from 'vue-router';
 import SnakeLoader from '../components/SnakeLoader.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -357,7 +326,11 @@ import {
 } from '../lib/api';
 import { useSessionStore } from '../stores/session';
 
+const route = useRoute();
 const sessionStore = useSessionStore();
+const section = ref<'sources' | 'workers'>('sources');
+const loadingHistory = ref(false);
+const historyError = ref('');
 
 const sources = ref<GameSourceDto[]>([]);
 const history = ref<GameSourceSyncDto[]>([]);
@@ -430,7 +403,14 @@ function workerTokenLabel(worker: WorkerDto): string {
 function workerActions(worker: WorkerDto): ActionMenuItem[] {
   const busy = workerStatusChangingId.value === worker.worker_id;
   const options = worker.connection_type === 'external' ? (worker.token_status === 'active' ? ['online', 'draining', 'disabled'] as WorkerStatus[] : []) : workerStatusOptions;
-  const items: ActionMenuItem[] = options.filter(status => status !== worker.status).map(status => ({ id: status, label: workerStatusLabel(status), disabled: busy, danger: status === 'disabled' }));
+  const labels: Record<WorkerStatus, string> = {
+    online: 'Разрешить приём новых матчей',
+    offline: 'Отметить как недоступного до подключения',
+    draining: 'Закончить текущие матчи и не брать новые',
+    disabled: 'Отключить исполнителя от очереди',
+  };
+  const items: ActionMenuItem[] = options.filter(status => status !== worker.status)
+    .map(status => ({ id: status, label: labels[status], disabled: busy, danger: status === 'disabled' }));
   if (worker.connection_type === 'external') {
     items.unshift({ id: 'connect', label: 'Переподключить машину', disabled: busy });
     if (worker.token_status !== 'revoked') items.push({ id: 'revoke', label: 'Отозвать токен', danger: true, disabled: busy });
@@ -460,9 +440,6 @@ const workerStatusOptions: WorkerStatus[] = ['online', 'offline', 'draining', 'd
 const canManageSources = computed(() => sessionStore.role === 'admin');
 const canManageWorkers = computed(() => sessionStore.role === 'admin');
 const pageTitle = computed(() => (canManageWorkers.value ? 'Статус системы' : 'Источники игр'));
-const selectedSource = computed(
-  () => sources.value.find((source) => source.source_id === selectedSourceId.value) ?? null
-);
 const latestSync = computed(() => history.value[0] ?? null);
 const syncingSourcesCount = computed(
   () => sources.value.filter((source) => source.last_sync_status === 'syncing').length
@@ -486,9 +463,10 @@ function syncStatusBadgeClass(status: GameSourceSyncStatus): string {
 }
 
 function syncStatusLabel(status: GameSourceSyncStatus): string {
+  if (status === 'never') return 'Ещё не запускали';
   if (status === 'finished') return 'готово';
   if (status === 'failed') return 'ошибка';
-  if (status === 'syncing') return 'идет';
+  if (status === 'syncing') return 'идёт';
   return status;
 }
 
@@ -572,7 +550,7 @@ async function loadSources(options: { silent?: boolean } = {}): Promise<void> {
 
     const selectedStillExists = sources.value.some((source) => source.source_id === selectedSourceId.value);
     if (!selectedStillExists) {
-      selectedSourceId.value = sources.value[0]?.source_id ?? '';
+      selectedSourceId.value = '';
     }
 
     if (selectedSourceId.value) {
@@ -631,23 +609,30 @@ async function createSource(): Promise<void> {
 
 async function refreshHistory(sourceId: string, options: { silent?: boolean } = {}): Promise<void> {
   try {
-    history.value = await listGameSourceSyncHistory(sourceId);
+    const entries = await listGameSourceSyncHistory(sourceId);
+    if (sourceId !== selectedSourceId.value) return;
+    history.value = entries;
+    historyError.value = '';
   } catch (error) {
-    if (!options.silent) {
-      errorMessage.value = error instanceof Error ? error.message : 'Не удалось загрузить историю синхронизации';
+    if (!options.silent && sourceId === selectedSourceId.value) {
+      historyError.value = error instanceof Error ? error.message : 'Не удалось загрузить историю синхронизации';
     }
-    throw error;
+  } finally {
+    if (sourceId === selectedSourceId.value && !options.silent) loadingHistory.value = false;
   }
 }
 
 async function selectSource(sourceId: string): Promise<void> {
+  if (selectedSourceId.value !== sourceId) history.value = [];
   selectedSourceId.value = sourceId;
-  errorMessage.value = '';
-  try {
-    await refreshHistory(sourceId);
-  } catch {
-    // refreshHistory already sets error
-  }
+  historyError.value = '';
+  loadingHistory.value = true;
+  await refreshHistory(sourceId);
+}
+
+function toggleHistory(sourceId: string) {
+  if (selectedSourceId.value === sourceId) selectedSourceId.value = '';
+  else void selectSource(sourceId);
 }
 
 async function syncSource(sourceId: string): Promise<void> {
@@ -662,9 +647,9 @@ async function syncSource(sourceId: string): Promise<void> {
     await loadSources();
     await selectSource(sourceId);
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Синхронизация завершилась с ошибкой';
     await loadSources();
     await selectSource(sourceId);
+    errorMessage.value = error instanceof Error ? error.message : 'Синхронизация завершилась с ошибкой';
   } finally {
     syncingSourceId.value = '';
   }
@@ -743,19 +728,57 @@ watch(
 
 function sourceMenu(source: GameSourceDto): ActionMenuItem[] {
   return [
-    { id: 'history', label: 'История синхронизации' },
+    { id: 'history', label: source.source_id === selectedSourceId.value ? 'Свернуть историю' : 'История синхронизации' },
     { id: 'toggle', label: source.status === 'active' ? 'Отключить источник' : 'Включить источник', disabled: !canManageSources.value || statusChangingSourceId.value === source.source_id || source.last_sync_status === 'syncing', danger: source.status === 'active' },
   ];
 }
 function handleSourceMenu(source: GameSourceDto, action: string): void {
-  if (action === 'history') void selectSource(source.source_id);
+  if (action === 'history') toggleHistory(source.source_id);
   if (action === 'toggle') void toggleSourceStatus(source);
 }
 </script>
 
 <style scoped>
-.admin-sources-page {
-  gap: 0.9rem;
+.admin-sources-page { gap: .9rem; grid-template-columns: minmax(0, 1fr); }
+.system-nav { display: flex; gap: .5rem; border-bottom: 1px solid var(--agp-border); }
+.system-nav button, .repo-link {
+  border: none;
+  background: transparent;
+  color: var(--agp-text-muted);
+  font-weight: 600;
+  padding: .6rem .5rem;
+}
+.system-nav button[aria-pressed=true] { color: var(--agp-primary); box-shadow: 0 2px var(--agp-primary); }
+.system-nav button:hover, .repo-link:hover { background: var(--agp-primary-soft); }
+.repo-link { text-align: left; color: var(--agp-primary); padding-inline: .25rem; overflow-wrap: anywhere; }
+.system-table td { min-width: 0; overflow-wrap: anywhere; }
+.sync-button { white-space: nowrap; overflow-wrap: normal; }
+.system-table > thead th:last-child { white-space: nowrap; }
+@media (min-width: 768px) {
+  .system-table > tbody > tr > td:first-child:not([colspan]) { width: 35%; }
+}
+@media (max-width: 360px) {
+  .sync-button { padding-inline: .5rem; font-size: .82rem; }
+}
+.system-table > tbody > tr:not(.source-diagnostics) > td:last-child:not([colspan]) { width: 1%; }
+.source-diagnostics > td { background: var(--agp-surface-soft); padding: 1rem; }
+.source-diagnostics .source-sync-summary { margin-bottom: .85rem; }
+.admin-source-create-grid { margin-top: .75rem; }
+@media (max-width: 767px) {
+  .system-nav { gap: .25rem; }
+  .system-nav button { flex: 1; min-height: 44px; padding: .35rem; font-size: .83rem; }
+  .system-table, .system-table table, .system-table tbody { display: block; }
+  .system-table thead { display: none; }
+  .system-table tr { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; padding: .75rem 0; border-bottom: 1px solid var(--agp-border); }
+  .system-table td { display: block; padding: 0; border: 0; }
+  .system-table td:first-child { flex-basis: 100%; }
+  .system-table > tbody > tr:not(.source-diagnostics) > td:last-child:not([colspan]) { width: 100%; }
+  .system-table td:last-child button:first-child { flex: 1; }
+  .system-table .table-active { background: var(--agp-primary-soft); }
+  .system-table .source-diagnostics { padding-block: .5rem; }
+  .system-table .source-diagnostics > td { padding: .6rem; }
+  .system-table .worker-capacity { min-width: 8rem; }
+  .repo-link { min-height: 44px; }
 }
 
 .admin-sources-hero {
@@ -767,9 +790,6 @@ function handleSourceMenu(source: GameSourceDto, action: string): void {
   flex-wrap: wrap;
   padding-bottom: 8px;
   gap: 16px;
-  background: var(--agp-surface);
-  background-position: center, center, center, right 1rem center;
-  background-repeat: no-repeat;
 }
 
 .admin-sources-hero::before {
@@ -924,9 +944,6 @@ function handleSourceMenu(source: GameSourceDto, action: string): void {
 }
 
 @media (max-width: 1000px) {
-  .admin-sources-hero {
-    flex-direction: column;
-  }
 
   .admin-source-create-grid {
     grid-template-columns: 1fr 1fr;

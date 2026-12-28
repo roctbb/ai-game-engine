@@ -31,13 +31,10 @@ def make_move(x, y, field, state):
             elif cell in "123":
                 drifts.add((a, b))
             elif cell == "*":
-                # У домика звёздочки обозначают запас. Ищем подарки на снегу.
+                # Свой домик всегда в (2, 2). Только своя база расширяется на карте бота.
                 owner = state["bases"].get((a, b))
-                if owner is not None:
-                    hx, hy = state["teams"][owner]["home"]
-                    if abs(a - hx) <= 1 and abs(b - hy) <= 1:
-                        continue
-                gifts.add((a, b))
+                if owner is None or (owner == me["team_id"] and max(abs(a - 2), abs(b - 2)) > 1):
+                    gifts.add((a, b))
     directions = [(1, 0, "right"), (0, 1, "down"), (-1, 0, "left"), (0, -1, "up")]
     directions += [(1, 1, "down_right"), (-1, 1, "down_left"), (1, -1, "up_right"), (-1, -1, "up_left")]
     goals = gifts

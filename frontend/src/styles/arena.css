@@ -230,6 +230,7 @@ h2,
 .btn-link {
   color: var(--agp-primary);
 }
+.agp-navbar + .agp-main { --docs-sticky-offset: 4.5rem; }
 .agp-navbar {
   background: var(--agp-surface);
 }
@@ -324,6 +325,8 @@ h2,
     --bs-link-color-rgb: 169, 189, 255;
     --bs-link-hover-color-rgb: 169, 189, 255;
     --bs-primary-rgb: 169, 189, 255;
+    --bs-success-rgb: 155, 219, 188;
+    --bs-code-color: #f3a5cc;
     --bs-secondary-color: var(--agp-text-muted);
   }
   .form-control,

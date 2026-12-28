@@ -41,7 +41,7 @@
         </div>
         <div class="col-md-4">
           <label class="form-label small">Поиск по повтору</label>
-          <input v-model.trim="runIdQuery" class="form-control" placeholder="Игра, статус или часть ссылки" />
+          <input v-model.trim="runIdQuery" class="form-control" type="search" aria-label="Поиск по повтору" placeholder="Участник, лобби, игра, статус или ID" />
         </div>
       </div>
     </article>
@@ -83,6 +83,8 @@
               <td>
                 <div class="replay-row-title">
                   <strong>{{ gameTitle(item.game_id) }}</strong>
+                  <span v-if="replayParticipants(item.summary)" class="small">{{ replayParticipants(item.summary) }}</span>
+                  <span v-if="replayLocation(item.summary)" class="small text-muted">{{ replayLocation(item.summary) }}</span>
                 </div>
                 <details class="small mt-1">
                   <summary class="text-muted">Технические детали</summary>
@@ -99,8 +101,8 @@
               </td>
               <td class="small">
                 <div class="replay-metrics">
-                  <span class="replay-metric-pill"><strong>{{ item.frames.length }}</strong> кадров</span>
-                  <span class="replay-metric-pill"><strong>{{ item.events.length }}</strong> событий</span>
+                  <span class="replay-metric-pill">{{ replayCount(item.summary.frame_count, 'frames') }}</span>
+                  <span class="replay-metric-pill">{{ replayCount(item.summary.event_count, 'events') }}</span>
                 </div>
               </td>
               <td class="mono small">{{ formatIso(item.updated_at) }}</td>
@@ -121,6 +123,7 @@
 </template>
 
 <script setup lang="ts">
+import { replayCount, replayLocation, replayParticipants } from '../lib/replayCatalog';
 import { statusPillClass } from '../lib/statusTone';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -156,6 +159,8 @@ const filteredReplays = computed(() => {
       item.replay_id,
       item.game_id,
       gameTitle(item.game_id),
+      replayParticipants(item.summary),
+      replayLocation(item.summary),
       runKindLabel(item.run_kind),
       statusLabel(item.status),
     ]
@@ -441,8 +446,14 @@ onUnmounted(() => {
   padding: 0.28rem 0.58rem;
 }
 
-.replay-metric-pill strong {
-  color: var(--agp-primary);
+.replay-metric-pill { white-space: nowrap; }
+.replay-row-title, .replay-table details { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .replay-table, .replay-table tbody, .replay-table tr, .replay-table td { display: block; width: 100%; }
+  .replay-table thead { display: none; }
+  .replay-table tr { padding: .8rem 0; border-top: 1px solid var(--agp-border); }
+  .replay-table td { padding: .25rem 0; border: 0; }
+  .replay-table td a { width: 100%; }
 }
 
 @media (max-width: 720px) {

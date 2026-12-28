@@ -7,6 +7,7 @@
         <p v-if="game" class="text-muted mb-0">
           {{ game.title }}
         </p>
+        <p v-if="appliedFilters" class="small mb-0 mt-1 text-primary">{{ appliedFilters }}</p>
       </div>
       <div class="attempts-hero-actions">
         <RouterLink v-if="game" :to="`/tasks/${game.game_id}`" class="btn btn-outline-secondary">К задаче</RouterLink>
@@ -19,49 +20,49 @@
     <LoadingSkeleton v-if="isGameLoading" :count="1" layout="list" label="Загрузка задачи…" />
     <article v-else-if="gameError" class="agp-card p-3 text-danger">{{ gameError }}</article>
 
-    <article v-if="game" class="agp-card p-3 attempts-filter-panel">
-      <div class="attempts-filter-grid">
-        <div v-if="canManage" class="attempts-user-filter">
-          <label class="form-label small">Пользователь</label>
-          <input v-model.trim="requestedBy" class="form-control mono" placeholder="Имя пользователя" />
-        </div>
-        <div>
-          <label class="form-label small">Статус</label>
-          <select v-model="statusFilter" class="form-select">
-            <option value="">Любой</option>
-            <option value="created">Создан</option>
-            <option value="queued">В очереди</option>
-            <option value="running">Выполняется</option>
-            <option value="finished">Завершен</option>
-            <option value="failed">Ошибка</option>
-            <option value="timeout">Таймаут</option>
-            <option value="canceled">Остановлен</option>
-          </select>
-        </div>
-        <div>
-          <label class="form-label small">Лимит</label>
-          <input v-model.number="limit" class="form-control mono" type="number" min="5" max="100" />
-        </div>
-        <div class="attempts-filter-actions">
-          <button class="btn btn-outline-secondary" @click="applyFilters">Применить</button>
-          <button class="btn btn-outline-secondary" @click="resetFilters">Сбросить</button>
-        </div>
+    <form v-if="game" class="agp-card p-3 attempts-filter-panel" @submit.prevent="applyFilters">
+      <label class="small">Статус
+        <select v-model="statusFilter" class="form-select mt-1" @change="applyFilters">
+          <option value="">Любой</option>
+          <option v-for="(label, value) in statusLabels" :key="value" :value="value">{{ label }}</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-outline-secondary toggle-filters" :aria-expanded="filtersOpen"
+        aria-controls="attempt-filters" @click="filtersOpen = !filtersOpen">Фильтры</button>
+      <div id="attempt-filters" class="extra-filters" :class="{ opened: filtersOpen }">
+        <label v-if="canManage" class="small">Пользователь
+          <input v-model.trim="requestedBy" class="form-control mt-1" placeholder="Имя пользователя" />
+        </label>
+        <label class="small mobile-limit">На странице
+          <input v-model.number="limit" class="form-control mt-1" type="number" min="5" max="100" />
+        </label>
+        <button type="submit" class="btn btn-primary" :disabled="isLoading">Применить</button>
+        <button type="button" class="btn btn-outline-secondary" :disabled="isLoading" @click="resetFilters">Сбросить</button>
       </div>
-    </article>
+    </form>
 
-    <div v-if="game" class="attempts-summary" aria-label="Сводка попыток">
-      <span>На странице <strong>{{ attempts.length }}</strong></span><span>Решено <strong>{{ solvedCount }}</strong></span><span>В работе <strong>{{ activeCount }}</strong></span><span>Лучший результат <strong>{{ bestScore ?? '—' }}</strong></span>
+    <div v-if="game" class="attempts-summary" aria-label="Сводка текущей страницы">
+      <strong>На этой странице</strong>
+      <span>Попытки · {{ attempts.length }}</span>
+      <span>Решено · {{ solvedCount }}</span>
+      <span>В работе · {{ activeCount }}</span>
+      <span>Лучший результат · {{ bestScore ?? '—' }}</span>
     </div>
 
     <article v-if="attemptsError" class="agp-card p-3 text-danger">{{ attemptsError }}</article>
 
     <article v-if="game" class="agp-card p-3">
-      <div class="d-flex justify-content-between align-items-center mb-2">
-        <h2 class="h6 mb-0">Попытки</h2>
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <h2 class="h6 mb-0">Попытки · {{ attempts.length }}</h2>
         <div class="attempts-pager">
+          <label class="desktop-limit small">На странице
+            <input v-model.number="limit" class="form-control form-control-sm" type="number" min="5" max="100" @change="applyFilters" />
+          </label>
+          <template v-if="offset || hasNext">
           <span class="small text-muted">страница {{ currentPage }}</span>
           <button class="btn btn-sm btn-outline-secondary" :disabled="isLoading || offset === 0" @click="prevPage">Назад</button>
-          <button class="btn btn-sm btn-outline-secondary" :disabled="isLoading || attempts.length < normalizedLimit" @click="nextPage">Вперед</button>
+          <button class="btn btn-sm btn-outline-secondary" :disabled="isLoading || !hasNext" @click="nextPage">Вперёд</button>
+          </template>
         </div>
       </div>
 
@@ -72,12 +73,9 @@
         <table class="table table-sm align-middle mb-0 attempts-table">
           <thead>
             <tr>
-              <th aria-label="Результат"></th>
               <th v-if="canManage">Пользователь</th>
               <th>Статус</th>
-              <th v-if="canManage">Причина</th>
-              <th>Счет</th>
-              <th>Решено</th>
+              <th>Счёт</th>
               <th>Время</th>
               <th v-if="canManage">Детали</th>
               <th></th>
@@ -85,28 +83,23 @@
           </thead>
           <tbody>
             <tr v-for="attempt in attempts" :key="attempt.run_id">
-              <td class="arena-attempt-state"><span class="arena-status-icon" :class="attemptPresentation(attempt).tone" :title="attemptPresentation(attempt).label">{{ attemptPresentation(attempt).icon }}</span></td>
               <td v-if="canManage" class="small">{{ attempt.requested_by }}</td>
               <td>
-                <span class="attempt-status" :class="attemptPresentation(attempt).tone === 'error' ? 'attempt-status--danger' : statusClass(attempt.status)">
-                  {{ attemptPresentation(attempt).label }}
+                <span class="attempt-status" :class="'attempt-status--' + attemptPresentation(attempt).tone">
+                  <span aria-hidden="true">{{ attemptPresentation(attempt).icon }}</span> {{ attemptPresentation(attempt).label }}
                 </span>
+                <div v-if="canManage && attemptReason(attempt)" class="small mt-1 reason">{{ attemptReason(attempt) }}</div>
               </td>
-              <td v-if="canManage"><RunReasonBadge :reason="attempt.error_message" /></td>
               <td class="mono small">{{ attemptScore(attempt) }}</td>
-              <td>
-                <span class="attempt-solved" :class="attemptSolvedClass(attempt)">
-                  {{ attemptSolved(attempt) }}
-                </span>
-              </td>
               <td class="small">{{ formatTime(attempt.finished_at || attempt.created_at) }}</td>
               <td v-if="canManage">
                 <details class="small">
-                  <summary class="text-muted">Технический ID</summary>
+                  <summary class="text-muted">Подробнее</summary>
+                  <RunReasonBadge v-if="attempt.error_message" :reason="attempt.error_message" />
                   <span class="mono small">{{ attempt.run_id }}</span>
                 </details>
               </td>
-              <td class="text-end d-flex gap-1 justify-content-end">
+              <td><div class="d-flex gap-1 justify-content-end">
                 <RouterLink :to="attemptLink(attempt)" class="btn btn-sm btn-outline-secondary">Разобрать</RouterLink>
                 <button
                   v-if="canManage"
@@ -115,7 +108,7 @@
                   @click="showLogs(attempt.run_id)"
                 >
                   {{ logsLoadingRunId === attempt.run_id ? '...' : 'Логи' }}
-                </button>
+                </button></div>
               </td>
             </tr>
           </tbody>
@@ -128,6 +121,8 @@
             <strong v-if="canManage">{{ attempt.requested_by }}</strong>
             <time :datetime="attempt.finished_at || attempt.created_at">{{ formatTime(attempt.finished_at || attempt.created_at) }}</time>
             <span :class="attemptPresentation(attempt).tone === 'error' ? 'text-danger' : 'text-muted'">{{ attemptPresentation(attempt).label }}</span>
+            <small v-if="canManage && attemptReason(attempt)" class="reason">{{ attemptReason(attempt) }}</small>
+            <details v-if="canManage"><summary>Подробнее</summary>{{ attempt.run_id }}</details>
           </div>
           <div class="attempts-mobile-actions">
             <strong class="mono">{{ attemptScore(attempt) }}</strong>
@@ -158,7 +153,7 @@
 
 <script setup lang="ts">
 import ArenaTutor from '../components/ArenaTutor.vue';
-import { attemptPresentation, formatTime } from '../lib/attemptPresentation';
+import { attemptPresentation, attemptReason, formatTime } from '../lib/attemptPresentation';
 import ActionMenu from '../components/ActionMenu.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 import { computed, onMounted, ref } from 'vue';
@@ -189,6 +184,18 @@ const attempts = ref<RunDto[]>([]);
 const attemptsError = ref('');
 const isLoading = ref(false);
 
+const statusLabels: Record<RunDto['status'], string> = {
+  created: 'Создан', queued: 'В очереди', running: 'Выполняется', finished: 'Завершён',
+  failed: 'Ошибка запуска', timeout: 'Таймаут', canceled: 'Остановлен',
+};
+const filtersOpen = ref(false);
+const hasNext = ref(false);
+const appliedFilters = computed(() => {
+  const { status, requested_by, limit } = route.query;
+  return [
+    statusLabels[status as RunDto['status']], requested_by, Number(limit) && Number(limit) !== 20 ? 'По ' + limit : '',
+  ].filter(Boolean).join(' · ');
+});
 const requestedBy = ref(typeof route.query.requested_by === 'string' ? route.query.requested_by : '');
 const statusFilter = ref<'' | 'created' | 'queued' | 'running' | 'finished' | 'failed' | 'timeout' | 'canceled'>(typeof route.query.status === 'string' && ['created','queued','running','finished','failed','timeout','canceled'].includes(route.query.status) ? route.query.status as RunDto['status'] : '');
 const limit = ref(Math.min(100, Math.max(5, Number(route.query.limit) || 20)));
@@ -198,11 +205,11 @@ const selectedLogs = ref('');
 const selectedLogsRunId = ref('');
 const logsLoadingRunId = ref('');
 
-const normalizedLimit = computed(() => Math.max(5, Math.min(100, Number(limit.value) || 20)));
+const normalizedLimit = computed(() => Math.max(5, Math.min(100, Math.trunc(Number(limit.value)) || 20)));
 const canManage = computed(() => sessionStore.role === 'teacher' || sessionStore.role === 'admin');
 const currentPage = computed(() => Math.floor(offset.value / normalizedLimit.value) + 1);
 
-const solvedCount = computed(() => attempts.value.filter((attempt) => attemptSolved(attempt) === 'да').length);
+const solvedCount = computed(() => attempts.value.filter(attempt => attemptPresentation(attempt).tone === 'success').length);
 const activeCount = computed(
   () => attempts.value.filter((attempt) => attempt.status === 'running' || attempt.status === 'queued').length
 );
@@ -237,26 +244,34 @@ async function loadGame(): Promise<void> {
   }
 }
 
+let requestNumber = 0;
 async function loadAttempts(): Promise<void> {
+  const ticket = ++requestNumber;
   const gameId = gameIdFromRoute();
   if (!gameId) return;
+  limit.value = normalizedLimit.value;
   await router.replace({ query: { requested_by: requestedBy.value || undefined, status: statusFilter.value || undefined, limit: limit.value, offset: offset.value || undefined } });
   isLoading.value = true;
   attemptsError.value = '';
   selectedLogs.value = '';
   selectedLogsRunId.value = '';
   try {
-    attempts.value = await listSingleTaskAttempts({
+    const pageSize = normalizedLimit.value;
+    const rows = await listSingleTaskAttempts({
       game_id: gameId,
       requested_by: requestedBy.value || undefined,
       status: statusFilter.value || undefined,
-      limit: normalizedLimit.value,
+      limit: pageSize + 1,
       offset: offset.value,
     });
+    if (ticket !== requestNumber) return;
+    attempts.value = rows.slice(0, pageSize);
+    hasNext.value = rows.length > pageSize;
   } catch (error) {
+    if (ticket !== requestNumber) return;
     attemptsError.value = error instanceof Error ? error.message : 'Не удалось загрузить попытки';
   } finally {
-    isLoading.value = false;
+    if (ticket === requestNumber) isLoading.value = false;
   }
 }
 
@@ -316,34 +331,6 @@ function attemptScore(run: RunDto): string {
   return value === null ? '—' : String(value);
 }
 
-function attemptSolved(run: RunDto): string {
-  const payload = run.result_payload;
-  if (!payload || typeof payload !== 'object') return '—';
-  const metrics = payload.metrics;
-  if (!metrics || typeof metrics !== 'object') return '—';
-  const source = metrics as Record<string, unknown>;
-  if (typeof source.solved === 'boolean') return source.solved ? 'да' : 'нет';
-  if (typeof source.reached_goal === 'boolean') return source.reached_goal ? 'да' : 'нет';
-  if (typeof source.reached_exit === 'boolean') return source.reached_exit ? 'да' : 'нет';
-  return '—';
-}
-
-
-function statusClass(status: RunDto['status']): string {
-  if (status === 'finished') return 'attempt-status--finished';
-  if (status === 'running' || status === 'queued' || status === 'created') return 'attempt-status--active';
-  if (status === 'failed' || status === 'timeout') return 'attempt-status--danger';
-  return 'attempt-status--muted';
-}
-
-function attemptSolvedClass(run: RunDto): string {
-  const solved = attemptSolved(run);
-  if (solved === 'да') return 'attempt-solved--yes';
-  if (solved === 'нет') return 'attempt-solved--no';
-  return 'attempt-solved--unknown';
-}
-
-
 onMounted(async () => {
   await loadGame();
   await loadAttempts();
@@ -383,41 +370,21 @@ onMounted(async () => {
   gap: 0.5rem;
 }
 
-.attempts-filter-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  align-items: end;
-}
-
-.attempts-filter-grid {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) minmax(140px, 0.8fr) 90px auto;
-  gap: 0.75rem;
-  align-items: end;
-}
-
-.attempts-filter-actions {
+.attempts-filter-panel, .extra-filters, .desktop-limit {
   display: flex;
-  gap: 0.45rem;
+  gap: .75rem;
+  align-items: end;
   flex-wrap: wrap;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+.attempts-filter-panel > label { min-width: 13rem; }
+.extra-filters label { flex: 1; }
+.desktop-limit { align-items: center; }
+.desktop-limit input { width: 5rem; }
+.mobile-limit, .toggle-filters { display: none; }
+.reason { max-width: 34rem; overflow-wrap: anywhere; color: var(--agp-text-muted); }
+.attempts-table td { overflow-wrap: anywhere; }
+.attempts-table details { max-width: 16rem; }
+.attempts-log-head > div { min-width: 0; overflow-wrap: anywhere; }
 
 .attempts-pager {
   display: flex;
@@ -441,45 +408,20 @@ onMounted(async () => {
   text-transform: uppercase;
 }
 
-.attempt-status,
-.attempt-solved {
+.attempt-status {
   display: inline-flex;
   align-items: center;
-  width: fit-content;
-  border: 1px solid transparent;
+  gap: .35rem;
   border-radius: 999px;
-  padding: 0.16rem 0.55rem;
-  font-size: 0.74rem;
-  font-weight: 700;
+  padding: .2rem .55rem;
+  font-size: .82rem;
+  font-weight: 600;
   white-space: nowrap;
-}
-
-.attempt-status--finished,
-.attempt-solved--yes {
-  border-color: var(--agp-border);
-  background: var(--arena-success-soft);
-  color: var(--agp-success);
-}
-
-.attempt-status--active {
-  border-color: var(--agp-border);
-  background: var(--agp-primary-soft);
-  color: var(--agp-primary);
-}
-
-.attempt-status--danger,
-.attempt-solved--no {
-  border-color: var(--agp-border);
-  background: var(--arena-error-soft);
-  color: var(--agp-danger);
-}
-
-.attempt-status--muted,
-.attempt-solved--unknown {
-  border-color: var(--agp-border);
-  background: var(--agp-surface-soft);
   color: var(--agp-text-muted);
+  background: var(--agp-surface-soft);
 }
+.attempt-status--success { background: var(--arena-success-soft); color: var(--agp-success); }
+.attempt-status--error { background: var(--arena-error-soft); color: var(--agp-danger); }
 
 .attempts-log-panel {
   border: 1px solid var(--agp-border);
@@ -506,38 +448,16 @@ onMounted(async () => {
   white-space: pre-wrap;
 }
 
-@media (max-width: 1100px) {
-  .attempts-filter-panel {
-    grid-template-columns: 1fr;
-  }
-
-  .attempts-filter-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 720px) {
-  .attempts-hero {
-    flex-direction: column;
-  }
-
-  .attempts-hero-actions {
-    justify-content: flex-start;
-    width: 100%;
-  }
-
-  .attempts-hero-actions .btn {
-    flex: 1 1 0;
-  }
-
-  .attempts-filter-grid {
-    grid-template-columns: minmax(0, 1fr) 88px;
-  }
-  .attempts-user-filter, .attempts-filter-actions { grid-column: 1 / -1; }
-
-  .attempts-filter-actions .btn {
-    flex: 1 1 8rem;
-  }
+@media (max-width: 767px) {
+  .attempts-hero { flex-direction: column; gap: .6rem; }
+  .attempts-hero-actions { width: 100%; }
+  .attempts-hero-actions .btn { flex: 1; }
+  .desktop-limit, .extra-filters { display: none; }
+  .toggle-filters, .mobile-limit { display: block; }
+  .attempts-filter-panel > label { flex: 1; min-width: 0; }
+  .extra-filters.opened { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .extra-filters label:not(.mobile-limit) { grid-column: 1 / -1; }
+  .extra-filters .mobile-limit { grid-column: 1 / -1; }
 }
 .attempts-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; font-size: 13px; color: var(--agp-text-muted); }
 .attempts-summary strong { margin-left: 4px; color: var(--agp-text); font-variant-numeric: tabular-nums; font-weight: 500; }

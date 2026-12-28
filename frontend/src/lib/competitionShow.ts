@@ -18,6 +18,24 @@ export const pointsLabel = (n: number) =>
   numberLabel(n) + ' ' + (Number.isInteger(n) ? countWord(n, 'очко', 'очка', 'очков') : 'очка');
 export const matchCount = (n: number) => n + ' ' + countWord(n, 'матч', 'матча', 'матчей');
 
+export function sharedVictory(count: number, teams: boolean): string {
+  if (teams && count === 3) return 'Три команды разделили первое место';
+  if (teams && count === 2) return 'Две команды разделили первое место';
+  return 'Первое место разделили ' + count + ' ' + (teams
+    ? countWord(count, 'команда', 'команды', 'команд')
+    : countWord(count, 'участник', 'участника', 'участников'));
+}
+
+// The server already scales duration_ms for the selected playback speed and the final hold.
+export function remainingTime(durationMs: number, elapsed: number): string {
+  const seconds = Math.max(0, Math.ceil((durationMs - elapsed) / 1000));
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+export function scoreGap(value: number): string {
+  return numberLabel(value) + ' ' + (Number.isInteger(value) ? countWord(value, 'балл', 'балла', 'баллов') : 'балла');
+}
+
 const phaseNames: Record<ShowPhase, string> = {
   intro: 'Ждём начала показа',
   lineup: 'Ведущий представляет участников',

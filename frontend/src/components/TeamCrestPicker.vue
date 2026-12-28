@@ -24,12 +24,13 @@
           <fieldset class="crest-grid" :disabled="disabled">
             <legend class="visually-hidden">Выберите символ</legend>
             <label v-for="crest in crests" :key="crest.id" :class="{ reserved: owners.has(crest.id) }"
-              :title="owners.has(crest.id) ? crest.label + ' · занято командой «' + owners.get(crest.id) + '»' : crest.label">
+              :title="crestLabel(crest)" :tabindex="owners.has(crest.id) ? 0 : undefined"
+              :aria-label="owners.has(crest.id) ? crestLabel(crest) : undefined">
               <input v-model="selected" type="radio" name="crest" :value="crest.id"
-                :disabled="owners.has(crest.id)" class="visually-hidden" />
+                :aria-label="crestLabel(crest)" :disabled="owners.has(crest.id)" class="visually-hidden" />
               <TeamCrest :symbol="crest.id" aria-hidden="true" />
               <span v-if="owners.has(crest.id)" class="reserved-label">
-                <span class="visually-hidden">{{ crest.label }} · занято командой </span>{{ owners.get(crest.id) }}
+                <span class="taken">Занят · </span>{{ owners.get(crest.id) }}
               </span>
               <span v-else>{{ crest.label }}</span>
             </label>
@@ -62,6 +63,10 @@ const props = defineProps<{
   dialogOnly?: boolean;
 }>();
 const owners = computed(() => crestOwners(props.teams, props.ownId));
+function crestLabel(crest: typeof crests[number]) {
+  const owner = owners.value.get(crest.id);
+  return owner ? crest.label + ' · Занят командой «' + owner + '»' : crest.label;
+}
 const emit = defineEmits<{ select: [symbol: CrestId]; close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 const selected = ref<CrestId>();
@@ -134,7 +139,9 @@ function choose() {
   border-color: var(--agp-primary);
   background: color-mix(in srgb, var(--agp-primary) 10%, transparent);
 }
-.crest-grid label:has(:focus-visible) { outline: 2px solid var(--agp-text); outline-offset: -2px; }
+.taken { display: none; }
+.reserved:is(:focus, :hover) .taken { display: inline; }
+.crest-grid .reserved:focus-visible, .crest-grid label:has(:focus-visible) { outline: 2px solid var(--agp-text); outline-offset: -2px; }
 @media (max-width: 510px) {
   .crest-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .1rem; }
   .crest-grid label { font-size: .68rem; }

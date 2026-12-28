@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path
 import ast
+import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 import yaml
@@ -10,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from game_catalog.application.service import RegisterGameInput
 from game_catalog.domain.model import GameMode, SlotDefinition
+from game_catalog.infrastructure.slot_templates import build_slot_template_code
 from shared.kernel import InvariantViolationError
 
 
@@ -283,35 +285,60 @@ def _validated_manifest(name: str, mtime: int, size: int,
 
 
 @lru_cache(maxsize=512)
-def _template_functions(source: str) -> dict[str, tuple[int, int | None]]:
-    functions = {}
-    for node in ast.parse(source).body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            count = len(node.args.posonlyargs) + len(node.args.args)
-            functions[node.name] = (count - len(node.args.defaults), None if node.args.vararg else count)
-    return functions
+def _template_functions(source: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    return {
+        node.name: node for node in ast.parse(source).body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def _positional_range(args: ast.arguments) -> tuple[int, int | None]:
+    count = len(args.posonlyargs) + len(args.args)
+    return count - len(args.defaults), None if args.vararg else count
+
+
+_ENTRYPOINTS = {"make_move", "make_choice", "choose_cell", "place_tower", "make_support", "bid"}
+
+
+def _documented_arity(instruction: str | None) -> dict[str, int]:
+    """Only treat explicit calls with plain parameter names as a contract."""
+    calls = re.findall(r"\b(\w+)\s*\(\s*([a-zA-Z_]\w*(?:\s*,\s*[a-zA-Z_]\w*)*)\s*\)", instruction or "")
+    return {name: args.count(",") + 1 for name, args in calls if name in _ENTRYPOINTS}
 
 
 def _validate_slot_templates(package_root: Path, manifest: GameManifest) -> None:
     """Validate without executing third-party strategy code at import/publication time."""
+    documented = _documented_arity(manifest.player_instruction)
     for slot in manifest.slots:
         template = package_root / "templates" / f"{slot.key}.py"
-        if not template.is_file():
-            continue  # Existing external packages may still use the API fallback.
         try:
-            functions = _template_functions(template.read_text(encoding="utf-8"))
+            # Some games use built-in starters. Check exactly what a new player gets.
+            source = build_slot_template_code(
+                game_slug=manifest.id, slot_key=slot.key, code_api_mode=manifest.code_api_mode,
+                package_root=package_root,
+            )
+            functions = _template_functions(source)
+            calls = documented.copy() if len(documented) == 1 else {}
             for strategy in manifest.demo_strategies:
                 if strategy.slot_key != slot.key:
                     continue
                 expected = _template_functions((package_root / strategy.path).read_text(encoding="utf-8"))
-                entrypoints = {"make_move", "make_choice", "choose_cell", "place_tower", "make_support"} & expected.keys()
-                for name in entrypoints:
-                    if name not in functions:
-                        raise ValueError(f"нет функции {name}")
-                    minimum, maximum = functions[name]
-                    required = expected[name][0]
-                    if minimum > required or (maximum is not None and maximum < required):
-                        raise ValueError(f"аргументы {name} не соответствуют API примера")
+                for name in _ENTRYPOINTS & expected.keys():
+                    # A demo may accept additional, optional arguments for older engines.
+                    calls[name] = documented.get(name, _positional_range(expected[name].args)[0])
+            if not calls and documented:
+                calls = {name: arity for name, arity in documented.items() if name in functions}
+                if not calls:
+                    raise ValueError("нет функции из инструкции")
+            for name, required in calls.items():
+                if name not in functions:
+                    raise ValueError(f"нет функции {name}")
+                entry = functions[name]
+                if isinstance(entry, ast.AsyncFunctionDef):
+                    raise ValueError(f"функция {name} должна быть синхронной")
+                minimum, maximum = _positional_range(entry.args)
+                if None in entry.args.kw_defaults or minimum > required or (maximum is not None and maximum < required):
+                    raise ValueError(f"аргументы {name} не соответствуют API игры")
         except (SyntaxError, ValueError) as exc:
             raise InvariantViolationError(f"Некорректный шаблон {template}: {exc}") from exc
 

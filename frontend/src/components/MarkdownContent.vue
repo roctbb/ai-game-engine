@@ -119,19 +119,24 @@ function jump(event: Event) {
   padding: 0.5rem 0;
   z-index: 3;
 }
+.sections.page {
+  position: sticky;
+  top: var(--docs-sticky-offset, 0px);
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  padding-block: .35rem;
+  border-bottom: 1px solid var(--agp-border);
+}
+.sections.page select { max-width: 22rem; }
 .agp-markdown:has(.sections.page) :deep(:is(h2, h3)) {
-  scroll-margin-top: 5.5rem;
+  scroll-margin-top: calc(var(--docs-sticky-offset, 0px) + 4rem);
 }
 .agp-markdown:has(.example, .md-figure) {
   container-type: inline-size;
   display: flow-root;
 }
 @container (min-width: 760px) {
-  .sections.page {
-    float: right;
-    margin: 0.75rem 0 0.75rem 1rem;
-    max-width: 20rem;
-  }
   .agp-markdown .example:not(.expanded) {
     float: left;
     margin: 0 28px 14px 0;

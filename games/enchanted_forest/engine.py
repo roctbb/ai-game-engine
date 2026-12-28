@@ -1,17 +1,20 @@
 """Snow couriers. All positions are (x, y), origin at the top left."""
 
 import builtins
+import dataclasses
 import json
 import os
 import random
+import sys
+import typing
 from bisect import bisect_right
 from itertools import accumulate
+from types import ModuleType
 
 try:
     from arena_bot_runtime import TeamBot
 except ModuleNotFoundError:
     # Standalone simulations run from the source checkout, outside the worker archive.
-    import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/worker/src/worker_service"))
     from arena_bot_runtime import TeamBot
@@ -24,7 +27,7 @@ FIRST_FAIR_TURNS = 30
 FINAL_FAIR_TURNS = 100
 GIFTS_PER_LIGHT = 4
 WINNING_LIGHTS = 4
-FRAME_MS = 400
+FRAME_MS = 457
 FIREWORK_HOLD_MS = 900
 STAR_HOLD_MS = 1800
 MAX_HOLD_MS = 2000
@@ -143,8 +146,26 @@ def connected(trees):
     return len(seen) + len(trees) == N * N
 
 
+# dataclasses looks up the defining module for string annotations and generated
+# methods. Keep that namespace separate from the engine and all player globals.
+BOT_MODULE = "_forest_bot"
+sys.modules.setdefault(BOT_MODULE, ModuleType(BOT_MODULE))
+PUBLIC_MODULES = {"dataclasses": dataclasses, "typing": typing}
+
+
 def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
-    if level or name not in ("math", "collections", "heapq", "itertools", "copy"):
+    if level:
+        raise ImportError("Недоступный модуль " + name)
+    if name in PUBLIC_MODULES:
+        # Keep implementation imports private. get_type_hints evaluates arbitrary
+        # string annotations outside the worker's player-code checks.
+        source = PUBLIC_MODULES[name]
+        module = ModuleType(name)
+        for key in source.__all__:
+            if key != "get_type_hints":
+                setattr(module, key, getattr(source, key))
+        return module
+    if name not in ("math", "collections", "heapq", "itertools", "copy"):
         raise ImportError("Недоступный модуль " + name)
     return __import__(name, globals, locals, fromlist, level)
 
@@ -158,8 +179,8 @@ class Bot(TeamBot):
             "Exception ValueError TypeError IndexError KeyError"
         ).split()
         functions = {key: getattr(builtins, key) for key in keys}
-        functions.update(print=self.log, __import__=safe_import)
-        env = {"__builtins__": functions}
+        functions.update(print=self.log, __import__=safe_import, __build_class__=builtins.__build_class__)
+        env = {"__builtins__": functions, "__name__": BOT_MODULE}
         self.call(lambda: load_code(compile(source, "<bot>", "exec"), env), loading=True)
         self.move = env.get("make_move")
 
@@ -200,6 +221,21 @@ COMMANDS = (
 )
 
 
+def world_commands(corner):
+    """Translate a validated bot command back to the shared board."""
+    around = ("up", "up_right", "right", "down_right", "down", "down_left", "left", "up_left")
+    commands = {"stay": "stay", "collect": "collect"}
+    for i, direction in enumerate(around):
+        target = around[(i + 2 * corner) % 8]
+        for prefix in ("", "shoot_", "dig_", "build_"):
+            if prefix + direction in COMMANDS:
+                commands[prefix + direction] = prefix + target
+    return commands
+
+
+WORLD_COMMANDS = tuple(world_commands(i) for i in range(4))
+
+
 class Match:
     def __init__(self, participants, seed, bot_factory=Bot):
         self.seed = str(seed)
@@ -220,6 +256,8 @@ class Match:
         self.tick = 0
         self.finish_reason = None
         self.corners = (0, 2) if len(participants) == 2 else tuple(range(len(participants)))
+        self.team_corners = {}
+        self._rotated_bases = {}
         # Both gifts on each side are equidistant from the two neighbouring corners.
         self.gifts = {rotate((N // 2, y), side) for side in range(4) for y in (1, 3)}
         # One short route and one longer approach, rotated for the active bases.
@@ -229,6 +267,7 @@ class Match:
         ]
         for corner, part in zip(self.corners, participants):
             tid = part["team_id"]
+            self.team_corners[tid] = corner
             home = rotate((2, 2), corner)
             self.walls.add(home)
             self.teams[tid] = dict(name=part.get("display_name", tid), home=home, loose=0, lights=0)
@@ -353,7 +392,7 @@ class Match:
         self.thaw_at[point] = self.tick + turns
 
     def map_view(self, team_id):
-        """Build one column per x and preserve the tile under each hero in its record."""
+        """Apply team visibility in world coordinates, before rotating for make_move."""
         field = [["."] * N for _ in range(N)]
         for x, y in self.trees:
             field[x][y] = "#"
@@ -381,6 +420,27 @@ class Match:
             field[x][y] = PLAYER_SYMBOLS[player["role"]]
         return field, players
 
+    def bot_view(self, team_id):
+        """Rotate every coordinate into the team's frame, with its cabin at (2, 2)."""
+        corner = self.team_corners[team_id]
+        turns = (-corner) % 4
+        field, players = self.map_view(team_id)
+        # field is column-major. Each transpose below undoes one clockwise turn.
+        for _ in range(corner):
+            field = list(zip(*field[::-1]))
+        state = self.turn_info()
+        for team in state["teams"].values():
+            team["home"] = rotate(team["home"], turns)
+        state["players"] = {rotate(pos, turns): p for pos, p in players.items()}
+        key = (team_id, self.base_shape)
+        if key not in self._rotated_bases:
+            self._rotated_bases[key] = {
+                rotate(pos, turns): owner for pos, owner in self.bases_for(team_id).items()
+            }
+        state["bases"] = self._rotated_bases[key].copy()
+        state["drift_turns"] = {rotate(pos, turns): end - self.tick for pos, end in self.thaw_at.items()}
+        return field, state
+
     def turn_info(self):
         bell = self.period
         return dict(
@@ -398,6 +458,7 @@ class Match:
         info = self.turn_info()
         stock = self.stock_cells()
         for key, team in info["teams"].items():
+            team["bot_turns"] = (-self.team_corners[key]) % 4
             team["base_zones"] = self.base_rects[self.base_shape][key]
             team["stock_cells"] = stock[key]
             if key == self.initiative:
@@ -427,16 +488,19 @@ class Match:
                 continue
             team_id = player["team_id"]
             if team_id not in views:
-                views[team_id] = self.map_view(team_id)
-            field, players = views[team_id]
-            # A bot may annotate its map during a search. Give each bot its own columns.
-            state = self.turn_info()
-            state["bases"] = self.bases_for(team_id).copy()
-            state["drift_turns"] = {point: end - self.tick for point, end in self.thaw_at.items()}
-            state["players"] = {pos: info.copy() for pos, info in players.items()}
-            x, y = player["pos"]
-            view = [column.copy() for column in field]
-            result.append(bot.choose(self.tick, x, y, view, state))
+                views[team_id] = self.bot_view(team_id)
+            field, shared = views[team_id]
+            # Each strategy can edit its own input without affecting teammates.
+            state = shared.copy()
+            for key in ("teams", "players"):
+                state[key] = {k: record.copy() for k, record in shared[key].items()}
+            for key in ("bases", "drift_turns"):
+                state[key] = shared[key].copy()
+            corner = self.team_corners[team_id]
+            x, y = rotate(player["pos"], (-corner) % 4)
+            view = [list(column) for column in field]
+            command = bot.choose(self.tick, x, y, view, state)
+            result.append(WORLD_COMMANDS[corner][command])
         return result
 
     def step(self, commands):

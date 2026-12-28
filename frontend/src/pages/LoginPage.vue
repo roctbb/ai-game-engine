@@ -11,15 +11,12 @@
       </aside>
 
       <div class="agp-login-panel">
-      <div>
-        <p class="agp-login-kicker">Арена</p>
-        <h1>Войти в Арену</h1>
-
-      </div>
+      <h1>{{ sessionStore.options?.dev_login_enabled ? 'Учебный вход' : 'Войти в Арену' }}</h1>
 
       <div v-if="sessionStore.options?.dev_login_enabled" class="agp-login-form">
-        <label class="form-label">Ник</label>
+        <label class="form-label" for="login-nickname">Ник</label>
         <input
+          id="login-nickname"
           v-model.trim="nickname"
           class="form-control"
           autocomplete="username"
@@ -27,13 +24,14 @@
           @keyup.enter="loginAsDev"
         />
 
-        <label class="form-label">Роль</label>
+        <span class="form-label">Роль</span>
         <div class="agp-login-role-grid" role="group" aria-label="Роль">
           <button
             v-for="option in roleOptions"
             :key="option.value"
             class="agp-login-role-button"
             :class="{ active: role === option.value }"
+            :aria-pressed="role === option.value"
             type="button"
             @click="role = option.value"
           >
@@ -47,13 +45,10 @@
         </button>
       </div>
 
-      <a
-        v-if="sessionStore.options?.geekclass_enabled"
-        class="btn btn-outline-primary agp-login-geekclass-btn"
-        :href="geekClassLoginUrl"
-      >
-        Войти через GeekClass
-      </a>
+      <div v-if="sessionStore.options?.geekclass_enabled" class="d-grid gap-2">
+        <a class="btn btn-outline-primary" :href="geekClassLoginUrl">Войти через GeekClass</a>
+        <small class="text-muted">Роль определяется учётной записью GeekClass.</small>
+      </div>
 
       <div
         v-if="!sessionStore.isBootstrapped"
@@ -176,17 +171,16 @@ async function reloadAuthOptions(): Promise<void> {
 .agp-login-hero { min-height: 400px; background: var(--agp-primary-soft); }
 .arena-login-bot { font-size: 112px; margin-bottom: 16px; }
 .agp-login-hero-content { display: grid; gap: 12px; }
-.agp-login-hero-content p, .agp-login-kicker { margin: 0; font-size: 14px; font-weight: 500; color: var(--agp-primary); }
+.agp-login-hero-content p { margin: 0; font-size: 14px; font-weight: 500; color: var(--agp-primary); }
 .agp-login-hero-content h1 { margin: 0; max-width: 360px; font-size: 36px; line-height: 40px; font-weight: 600; }
 .agp-login-panel { background: var(--agp-surface); }
-.agp-login-panel h1 { margin: 8px 0 0; }
+.agp-login-panel h1 { margin: 0; }
 .agp-login-form { display: grid; gap: 12px; }
 .agp-login-form .form-label { margin: 0; }
 .agp-login-role-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .agp-login-role-button { min-height: 44px; padding: 8px; border: 1px solid var(--agp-border); border-radius: 6px; color: var(--agp-text); background: var(--agp-surface); font: inherit; }
 .agp-login-role-button strong { font-size: 12px; font-weight: 500; }
 .agp-login-role-button.active { border-color: var(--agp-primary); background: var(--agp-primary-soft); color: var(--agp-primary); }
-.agp-login-geekclass-btn { justify-self: start; }
 @media (max-width: 767px) {
  .agp-login-page { padding: 16px; }
  .agp-login-shell { max-width: 440px; grid-template-columns: 1fr; gap: 12px; }

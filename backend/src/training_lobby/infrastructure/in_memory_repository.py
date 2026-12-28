@@ -39,6 +39,9 @@ class InMemoryLobbyRepository:
     def get(self, lobby_id: str) -> Lobby | None:
         return self._items.get(lobby_id)
 
+    def lobby_titles(self, ids: set[str]) -> dict[str, str]:
+        return {key: item.title for key in ids if (item := self._items.get(key))}
+
     def list(self) -> list[Lobby]:
         return sorted(self._items.values(), key=lambda lobby: lobby.created_at, reverse=True)
 

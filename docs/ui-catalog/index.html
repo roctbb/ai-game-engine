@@ -1,0 +1,3644 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Арена · Обзор изменений и каталог интерфейсов</title>
+<style>
+:root{--ink:#17263d;--sub:#51637a;--blue:#254fc5;--rule:#d8e0ec;--ice:#edf2fc;--bg:#f4f6fa;--sea:#096d65}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+body:has(dialog[open]){overflow:hidden} button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:0;background:none;padding:0}
+a{color:var(--blue)}.wrap{width:min(1360px,94%);margin:auto}h1,h2,h3,p{margin:0;text-wrap:pretty}h1,h2,h3{line-height:1.16;letter-spacing:-.03em}
+h1{font-size:clamp(32px,3.8vw,54px);font-weight:730} h2{font-size:26px} h3{font-size:21px}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.top{border-bottom:1px solid var(--rule);background:white}.bar,.brand,nav,.lead,.row,.foot,.info,.viewerBar,.filters,.choose,.shortcuts{display:flex;align-items:center;gap:14px}
+.bar{min-height:70px;justify-content:space-between}.brand{font-size:21px;letter-spacing:-.6px;font-weight:750;gap:9px}.brand svg{width:32px}
+nav{gap:4px} nav button{border-radius:8px;font-size:15px;font-weight:600;height:39px;padding:0 18px}nav button[aria-pressed=true]{color:white;background:var(--ink)}
+button:hover:not(.preview,[aria-pressed=true]){color:var(--blue);background:var(--ice)}
+.time,.small,.foot,.hint{font-size:14px;color:var(--sub)}
+.lead{padding:36px 0 25px;justify-content:space-between;align-items:flex-end;flex-wrap:wrap}
+.lead p{margin-top:9px;color:var(--sub)}.shortcuts{flex-wrap:wrap;gap:7px}.shortcuts button,.link,.badge{display:inline-flex;align-items:center;gap:6px;border-radius:6px;color:var(--blue);font-size:14px;font-weight:570;background:var(--ice);padding:6px 10px}
+.shortcuts button{border:1px solid #c9d6f1;background:white}.shortcuts button:hover,.link:hover{box-shadow:0 0 0 1px var(--blue)}
+.filters,.choose{background:#fff;border:1px solid var(--rule);border-radius:13px;padding:15px;display:grid;grid-template-columns:1.28fr 1fr 1.44fr .94fr .97fr auto;gap:10px;align-items:end}
+label{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:13px;font-weight:600;color:var(--sub)}
+input,select,.btn{height:42px;width:100%;min-width:0;padding:0 10px;background:white;border-radius:7px;border:1px solid #cbd6e5;font-size:15px;font-weight:450;color:var(--ink);text-overflow:ellipsis}
+.btn{width:auto;padding:0 15px;flex-shrink:0;font-weight:550}
+#tune{display:none}#count{margin:20px 0 0;font-size:14px;font-weight:550;color:var(--sub)}
+.groupbar{display:flex;align-items:center;gap:12px;margin:27px 0 16px}.groupbar:after{content:'';flex:1;background:var(--rule);height:1px}.num{font:600 14px ui-monospace,Menlo,monospace;color:var(--blue);letter-spacing:.025em}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.card{background:#fff;border-radius:14px;overflow:hidden;border:1px solid var(--rule);min-width:0;display:flex;flex-direction:column;box-shadow:0 2px 4px #1c344509}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px}
+.card-head .row{gap:10px;align-items:baseline} .card-head .small{margin-top:4px;font-size:13px}
+.badge{white-space:nowrap;font-size:12px}.badge[data-tag="Данные"]{color:#963d19;background:#fff0df}.badge[data-tag="Сохранить"]{color:var(--sea);background:#e2f5ee}
+.preview{display:flex;align-items:center;justify-content:center;position:relative;width:100%;aspect-ratio:1.6;background:#e6ecf5;cursor:zoom-in;overflow:hidden;border-block:1px solid var(--rule)}
+.preview img{width:100%;height:100%;object-fit:contain;display:block}.preview span{position:absolute;bottom:10px;right:10px;background:#13243aea;color:white;padding:6px 11px;font-size:13px;border-radius:7px;opacity:0;transition:opacity .15s}
+.preview:hover span,.preview:focus span{opacity:1}.preview:focus-visible{outline-offset:-3px}
+.preview.phone{background:linear-gradient(125deg,#d9e3f2,#f3f6fa);aspect-ratio:auto;height:550px;padding:14px}
+.preview.phone img{width:auto;max-width:100%;box-shadow:0 7px 24px #17263d20;border-radius:7px}
+.notes{padding:18px 20px;display:grid;gap:12px;font-size:15px}
+.notes p:last-child{padding-left:12px;border-left:3px solid #83a2f5}
+.kicker{font-size:12px;text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:var(--blue);display:block;margin-bottom:5px}
+.foot{margin:auto 18px 0;border-top:1px solid #e7ebf3;padding:11px 0;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px}
+code,.mono{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.foot button{color:var(--blue);font-weight:580;padding:4px 7px;border-radius:4px}
+#findings .grid{margin-top:18px}.issue{padding:23px;gap:13px}.issue .row{align-items:flex-start;justify-content:space-between}
+.issue h2{font-size:23px}.issue p{max-width:76ch}.issue .shortcuts{margin-top:auto}
+.level{font-size:13px;font-weight:650;color:var(--sub);white-space:nowrap}.level.l0{color:#9e451a}.level.l1{color:var(--blue)}
+#proof{margin:24px 0;background:white;border:1px solid var(--rule);border-radius:13px;padding:20px}summary{cursor:pointer;font-weight:650}#proof p{margin:13px 0}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:10px 8px;border-top:1px solid var(--rule);font-size:14px}th{color:var(--sub)}.scroll{overflow:auto}
+.choose{grid-template-columns:1fr 1fr 1fr;margin-bottom:20px}.empty{padding:50px 20px;text-align:center;border:1px dashed #b6c4d6;margin-block:22px;border-radius:10px}
+footer.wrap{padding:20px 0 42px;font-size:14px;color:var(--sub);border-top:1px solid var(--rule);margin-top:32px;display:grid;gap:8px}
+dialog{background:#fff;color:var(--ink);border:0;padding:0;max-width:none;max-height:none;width:97vw;height:96dvh;border-radius:14px}
+dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0b152add}
+.viewerBar{padding:10px 16px;justify-content:space-between;flex-wrap:wrap;gap:8px}.viewerBar .row{gap:7px}.viewerBar h2{font-size:20px}
+#stage{min-height:0;flex:1;background:#192739;overflow:auto;display:flex}#stage img{display:block;margin:auto;max-height:100%;max-width:100%;object-fit:contain;cursor:zoom-in}
+#stage.zoom img{max-width:none;max-height:none;cursor:zoom-out}#description{display:grid;grid-template-columns:1fr 1fr;gap:22px;font-size:15px;padding:14px 20px;max-height:25vh;overflow:auto}
+#description p{max-width:90ch}.viewerBar .btn{font-size:15px;height:37px}.viewerBar button[disabled]{opacity:.4;cursor:default}
+#up{position:fixed;right:14px;bottom:14px;border:1px solid #c7d4ee;background:white;color:var(--blue);border-radius:100%;width:44px;height:44px;font-size:20px;box-shadow:0 4px 20px #0001}
+[hidden]{display:none!important}
+@media(min-width:1050px){.onlyphone .grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1050px){.filters{grid-template-columns:1fr 1fr 1fr}.time{display:none}.grid{gap:13px}.card-head{flex-wrap:wrap}.lead{padding-top:26px}}
+@media(max-width:760px){.bar{flex-wrap:wrap;padding:12px 0;gap:9px}.brand{font-size:18px}.brand svg{width:25px}nav{width:100%}nav button{font-size:14px;padding:0 9px;flex:auto}#tune{display:inline-block}#catalog #filters:not(.expanded){display:none}#catalog #filters{margin-top:10px}#quick{display:none}.groupbar{margin:17px 0 11px}#count{font-size:13px;margin:12px 0 0}.lead p{margin-top:5px}.lead{padding:20px 0}.lead p{font-size:14px}.filters{grid-template-columns:1fr 1fr;padding:12px}.filters label:first-child,.filters .btn{grid-column:span 2}.grid,.choose{grid-template-columns:1fr}h2{font-size:21px}.card-head{padding:12px 14px}.card-head h3{font-size:18px}.notes,.issue{padding:14px}.preview span{opacity:.9}.viewerBar{padding:10px}.viewerBar h2{font-size:17px}.viewerBar .btn{padding:0 10px}.viewerBar .small{font-size:12px}#description{grid-template-columns:1fr;font-size:14px;gap:8px;padding:10px 14px;max-height:30dvh}.issue .row{flex-wrap:wrap}.shortcuts button{font-size:13px}.issue h2{font-size:20px}}
+@media(max-height:500px){#description,.viewerBar .small{display:none}.viewerBar{padding:5px 9px}.viewerBar h2{font-size:16px}}
+
+.badge.old{color:#8e481a;background:#fff0df}
+.badge.new,.badge[data-tag="Читаемость"]{color:#12634e;background:#def6e9}
+#swap{color:var(--blue);min-width:66px}
+#description p,.notes p,.foot code{overflow-wrap:anywhere}
+.card-head>div,.card-head h3{min-width:0}
+.shortcut,.choose select{max-width:100%}
+@media(max-width:760px){
+ #quick{display:flex}.lead{gap:10px}.viewerBar .row{gap:4px}.viewerBar .btn{font-size:14px;padding:0 7px}
+ #swap{min-width:48px}.choose{gap:10px}.choose label{min-width:0}
+ .card-head .row{align-items:flex-start}.groupbar h2{flex-shrink:1;min-width:0}
+}
+@media(max-width:355px){.viewerBar .btn{padding:0 5px}nav button{padding-inline:6px}#swap{min-width:42px}}
+
+/* В демонстрации показаны фрагменты тех же снимков, что и в каталоге. */
+#demo{--gutter:clamp(12px,1.4vw,23px)}
+body:has(#demo:not([hidden])) .lead{display:none}
+body:has(#demo:not([hidden])) .bar{min-height:62px}
+.demo-toolbar,.demo-actions,.topic-choice,.demo-detail{display:flex;align-items:center}
+.demo-toolbar{justify-content:space-between;gap:14px;padding:clamp(16px,2.4vh,30px) 0}
+.demo-topic{min-width:0}
+.demo-meta{color:var(--blue);font-size:13px;font-weight:650;letter-spacing:.025em;margin-bottom:5px}
+.topic-choice{position:relative;width:fit-content;gap:12px;max-width:100%}
+.topic-choice h1{font-size:clamp(25px,2.8vw,42px);font-weight:730;text-wrap:balance}
+.topic-choice svg{color:var(--sub);flex-shrink:0}
+.topic-choice select{position:absolute;inset:0;cursor:pointer;width:100%;height:100%;opacity:0}
+.topic-choice:hover svg{color:var(--blue)}
+.topic-choice:focus-within{outline:2px solid var(--blue);outline-offset:3px;border-radius:4px}
+.demo-actions{gap:7px;flex-shrink:0}
+.demo-index{color:var(--sub);font-variant-numeric:tabular-nums;margin-right:8px;font-size:15px}
+.demo-index strong{font-size:18px;color:var(--ink)}
+.demo-bc{display:grid;place-items:center;width:42px;height:42px;border-radius:9px;font-size:22px;border:1px solid #c7d4e4;background:white;line-height:1}
+#demo-prev:disabled{opacity:.42;cursor:default}
+#demo-next{color:white;background:var(--blue);border-color:var(--blue)}
+#demo-next:hover{background:#163da5}
+#demo-full{margin-left:7px}
+#demo-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gutter)}
+.demo-card{border:1px solid #d5deeb;background:white;border-radius:14px;min-width:0;overflow:hidden;display:grid;grid-template-rows:1fr auto;box-shadow:0 3px 7px #12294a05}
+.demo-copy{padding:16px 19px;display:grid;grid-template-columns:auto 1fr;gap:13px;align-items:start}
+.demo-copy h2{color:#87410c;background:#fff0dd;padding:5px 10px 6px;border-radius:7px;font-size:15px;letter-spacing:0}
+.demo-card.is-new h2{color:#086348;background:#dcf7eb}
+.demo-copy p{font-size:clamp(15px,1.18vw,17.5px);line-height:1.42;max-width:63ch}
+.demo-frame{position:relative;overflow:hidden;border-top:1px solid var(--rule);background:#e8eef8}
+.demo-image{position:relative;width:100%;overflow:hidden;cursor:zoom-in;display:block}
+.demo-image img{display:block;position:absolute;pointer-events:none}
+.demo-image:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.is-phone .demo-image:focus-visible{outline-offset:3px}
+.demo-image:hover img{filter:brightness(.987)}
+#demo-badge{position:absolute;cursor:pointer;min-height:24px;min-width:40px;padding:0;background:transparent;border-radius:30px}
+#demo-badge:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+#demo-badge:hover{background:transparent}
+.demo-detail{padding-top:18px;gap:15px 20px;justify-content:space-between;flex-wrap:wrap}
+.demo-detail span{font-size:14px;color:var(--sub);max-width:68ch}
+#demo-related button{height:auto;min-height:36px;font-size:14px;padding:7px 12px;color:var(--blue)}
+#demo-related button:hover{background:var(--ice)}
+#demo-pair.is-phone .demo-card{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto;background:#fff}
+#demo-pair.is-phone .demo-copy{display:flex;align-items:flex-start;flex-direction:column;justify-content:center;gap:13px;padding:clamp(15px,2vw,34px)}
+.is-phone .demo-frame{padding:14px;border:0;border-left:1px solid var(--rule);display:grid;place-items:center}
+.is-phone .demo-image{height:clamp(391px,100svh - 306px,621px);max-width:24vw;border-radius:7px;box-shadow:0 2px 8px #13243a17}
+.is-phone .demo-image img{position:static;width:100%;object-fit:contain}
+body:has(#demo:not([hidden])) footer{margin-top:22px}
+@media(min-width:950px) and (max-height:820px){
+ body:has(#demo:not([hidden])) .bar{min-height:54px}
+ .demo-toolbar{padding:15px 0}
+ .topic-choice h1{font-size:32px}
+ .demo-copy{padding:13px 15px}
+ .demo-copy p{font-size:15px}
+ .demo-detail{padding-top:13px}
+}
+@media(max-width:980px){
+ .demo-copy{grid-template-columns:1fr;gap:7px;justify-items:start;padding:14px}
+ .demo-copy h2{font-size:14px;padding:3px 8px}
+ .demo-detail{gap:9px}
+ #demo-pair.is-phone .demo-card{grid-template-columns:1fr;grid-template-rows:1fr auto}
+ #demo-pair.is-phone .demo-copy{justify-content:flex-start;gap:8px;padding:14px}
+ .is-phone .demo-frame{border-top:1px solid var(--rule);border-left:none}
+ .is-phone .demo-image{height:auto;width:min(245px,100%);max-width:100%}
+}
+@media(max-width:760px){
+ nav{gap:2px;justify-content:space-between}
+ nav button{padding-inline:6px;font-size:clamp(12px,3.55vw,14px)}
+ .demo-toolbar{display:grid;grid-template-columns:1fr auto;position:relative;gap:8px}
+ .demo-topic{display:contents}
+ .topic-choice{grid-column:1/-1;grid-row:2;gap:8px}
+ .topic-choice h1{font-size:clamp(23px,5.9vw,29px)}
+ .topic-choice svg{width:21px}
+ .demo-meta{font-size:12px;margin:0}
+ .demo-bc{height:38px;width:40px}
+ .demo-index,.demo-index strong{font-size:14px;margin:0}
+ .demo-actions{gap:6px}
+ #demo-full{display:none}
+ .demo-detail span{font-size:13px}
+ #demo-related button{padding:7px 9px;font-size:13px}
+}
+@media(max-width:620px){
+ #demo-pair{grid-template-columns:1fr}
+ .demo-card{border-radius:11px}
+ .demo-copy,#demo-pair.is-phone .demo-copy{display:grid;grid-template-columns:auto 1fr;padding:12px 10px;gap:9px}
+ .demo-copy p{font-size:14px}
+ .demo-copy h2{font-size:13px}
+ .demo-detail{padding-top:12px}
+ .demo-meta{max-width:24ch}
+}
+@media(max-width:364px){nav button{padding-inline:3px}.demo-meta{max-width:15ch}.demo-index{font-size:12px}}
+@media(min-width:761px){:fullscreen body:has(#demo:not([hidden])) .top,:fullscreen body:has(#demo:not([hidden])) footer{display:none}}
+
+@media(max-width:620px){
+ .demo-toolbar{padding:10px 0 14px}
+ .demo-copy{align-items:start}
+ .demo-card.is-new .demo-copy h2{color:#086348}
+ #demo-pair.is-phone{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #demo-pair.is-phone .demo-card{grid-template-rows:auto auto 1fr}
+ #demo-pair.is-phone .demo-copy{display:contents}
+ .is-phone .demo-copy h2{justify-self:start;margin:9px}
+ .is-phone .demo-copy p{grid-row:3;padding:10px;overflow-wrap:anywhere;line-height:1.37}
+ .is-phone .demo-frame{padding:7px;border-bottom:1px solid var(--rule)}
+ .is-phone .demo-image{max-width:100%;border-radius:4px}
+}
+@media(max-width:364px){.is-phone .demo-copy p{font-size:13px;padding:8px}}
+</style></head>
+<body>
+<header class="top"><div class="wrap bar">
+<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#345bd1" d="M8 8h19a3 3 0 0 1 3 3v16a3 3 0 0 1-3 3H5V19H1v-6h4v-2a3 3 0 0 1 3-3Z"/><path fill="#c4981f" d="M20 1h5v5h-5Z"/><path fill="#fff" d="M11 15h3v5h-3Zm9 0h3v5h-3Z"/></svg> Арена</div>
+<nav aria-label="Режим просмотра"><button data-mode="demo">Обзор</button><button data-mode="catalog">Каталог</button><button data-mode="findings">Изменения</button><button data-mode="compare">Сравнение</button></nav>
+<span class="time">После обновления · 28.12.2026</span>
+</div></header>
+<main class="wrap">
+<div class="lead"><div><h1 id="title">Каталог интерфейсов</h1><p id="subtitle"></p></div><div class="shortcuts" id="quick"></div></div>
+<section id="demo" aria-label="Демонстрация изменений" hidden>
+  <div class="demo-toolbar">
+    <div class="demo-topic">
+      <div class="demo-meta" id="demo-meta"></div>
+      <div class="topic-choice">
+        <h1 id="demo-title"></h1>
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+        <select id="demo-jump" aria-label="Выбрать пример"></select>
+      </div>
+    </div>
+    <div class="demo-actions">
+      <span class="demo-index" id="demo-index" aria-live="polite"></span>
+      <button id="demo-prev" class="demo-bc" aria-label="Предыдущий пример" title="Предыдущий пример (←)">←</button>
+      <button id="demo-next" class="demo-bc" aria-label="Следующий пример" title="Следующий пример (→)">→</button>
+      <button id="demo-full" class="demo-bc" aria-label="На весь экран" title="На весь экран">
+        <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true">
+          <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+  <div id="demo-pair"></div>
+  <div class="demo-detail">
+    <span id="demo-help"></span>
+    <div class="shortcuts" id="demo-related"></div>
+  </div>
+</section>
+<section id="catalog">
+<button class="btn" id="tune" aria-expanded="false" aria-controls="filters">Поиск и фильтры</button><form class="filters" id="filters" role="search">
+<label>Поиск<input type="search" id="q" placeholder="Экран, действие, маршрут…"></label>
+<label>Роль<select id="role"></select></label><label>Раздел<select id="group"></select></label>
+<label>Устройство<select id="device"></select></label><label>Тема<select id="tag"></select></label>
+<button class="btn" type="reset">Сбросить</button></form>
+<p id="count" aria-live="polite"></p><div id="gallery"></div></section>
+<section id="findings" hidden><div class="grid" id="issues"></div><details id="proof"><summary>Стартовый код · 13 новых шаблонов в 12 играх</summary>
+<p>Во всех 47 пакетах проверены 54 роли. Для каждой из 12 игр проведено по три матча со стартовым кодом. Для 11 игр, отмеченных в первоначальном обзоре, добавлены шаблоны, включая обе роли в «Охотнике и беглеце». Отдельно исправлен TanksAI Classic с функцией make_choice. В таблице приведены новые шаблоны.</p>
+<div class="scroll"><table><thead><tr><th>Игра</th><th>Слот</th><th>Функция в редакторе</th></tr></thead><tbody id="sig"></tbody></table></div></details></section>
+<section id="compare" hidden><div class="choose">
+<label>Готовые пары<select id="preset"></select></label><label>Первый снимок<select id="left"></select></label><label>Второй снимок<select id="right"></select></label></div><div class="grid" id="duo"></div></section>
+</main>
+<footer class="wrap"><details><summary>Как проходила проверка</summary><p>Снимки подготовлены 28.12.2026 на локальном стенде Арены. Снимки видимой области сделаны в Chrome при масштабе 100 %. Телефон, ноутбук и общий экран проверены в окнах соответствующего размера.</p><p>Пройдены 1 511 автоматических тестов. Из них 202 для интерфейса, 1 236 для сервера, планировщика и сборщика, 73 для исполнителя в Linux. Проверены типы и сборка интерфейса.</p><p>Шаблоны показывают, как объявить функцию и вернуть команду. Стратегию пишет ученик. В «Гонке энергии» ожидание расходует заряд и после разрядки каждый ход штрафуется. Это указано в заготовке.</p><p>Данные и имена учебные. Попытки, матчи и турниры рассчитаны движками проекта. На стенде использованы локальные сессии, в том числе для панели помощника. Возврат после входа через GeekClass имитирован в той же вкладке.</p><p>Внешняя авторизация, ответы модели, работа с реальным Guard, установка машины и вывод на физический проектор не проверялись. В парах «До и после» сравниваются интерфейсы разных запусков, поэтому имена, время и результаты могут различаться.</p></details>
+<p>Арена · 126 актуальных снимков · 19 страниц · 11 разделов · 16 сравнений с прошлой версией</p></footer>
+<button id="up" aria-label="К началу страницы" hidden>↑</button>
+<dialog id="viewer" aria-labelledby="shotTitle">
+<div class="viewerBar"><div><h2 id="shotTitle"></h2><p class="small" id="shotMeta"></p></div>
+<div class="row"><button id="swap" class="btn" hidden></button><button id="prev" class="btn" aria-label="Предыдущий снимок">←</button><button id="next" class="btn" aria-label="Следующий снимок">→</button><button id="zoom" class="btn">1:1</button><button id="close" class="btn">Закрыть</button></div></div>
+<div id="stage" tabindex="0"><img id="image" alt=""></div><div id="description"></div>
+</dialog>
+<script>
+const {rows,groups,issues,pairs,sig,before}={
+  "rows": [
+    {
+      "key": "login",
+      "no": 1,
+      "title": "Учебный вход",
+      "group": 0,
+      "tag": "Текст",
+      "obs": "Ник и роль собраны под заголовком «Учебный вход». На странице один логотип.",
+      "rec": "При входе через GeekClass роль определяет учётная запись. Это видно до перехода во внешний сервис.",
+      "role": "Гость",
+      "device": "Компьютер",
+      "route": "/login",
+      "src": "LoginPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/login.png"
+    },
+    {
+      "key": "public",
+      "no": 2,
+      "title": "Правила без входа",
+      "group": 0,
+      "tag": "Читаемость",
+      "obs": "Слева осталось содержание, справа открыта выбранная глава с иллюстрациями.",
+      "rec": "Кнопка у номера главы копирует ссылку на неё. Получатель сразу попадает в нужный раздел правил.",
+      "role": "Гость",
+      "device": "Компьютер",
+      "route": "/docs/:gameSlug",
+      "src": "GameDocsPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/public.png"
+    },
+    {
+      "key": "admin",
+      "no": 3,
+      "title": "Все лобби списком",
+      "group": 0,
+      "tag": "Плотность",
+      "obs": "В строке видны название лобби, игра, статус, очередь, занятые места и меню действий.",
+      "rec": "Переключатель меняет вид списка. Фильтры и действия остаются доступны в обоих видах.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies",
+      "src": "LobbiesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/admin.png"
+    },
+    {
+      "key": "acards",
+      "no": 4,
+      "title": "Лобби в виде карточек",
+      "group": 0,
+      "tag": "Плотность",
+      "obs": "На компьютере при первом открытии показаны карточки с обложками игр.",
+      "rec": "Для работы с большим числом лобби выберите «Список». Вернуться к карточкам можно тем же переключателем.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies",
+      "src": "LobbiesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/acards.png"
+    },
+    {
+      "key": "student",
+      "no": 5,
+      "title": "Доступные лобби",
+      "group": 0,
+      "tag": "Текст",
+      "obs": "В начале списка стоят тренировки, в которые можно вернуться. На закрытой карточке виден способ доступа.",
+      "rec": "Ученик видит подходящее действие для каждой тренировки. Подсказка о коде появляется у поля ввода.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies",
+      "src": "LobbiesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/student.png"
+    },
+    {
+      "key": "mhome",
+      "no": 6,
+      "title": "Лобби на телефоне",
+      "group": 0,
+      "tag": "Плотность",
+      "obs": "Короткие строки с миниатюрами оставляют место для трёх кнопок входа на экране 390 × 844.",
+      "rec": "Видны статус и заполненность лобби. Для перехода можно нажать широкую кнопку под названием.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies",
+      "src": "LobbiesPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mhome.png"
+    },
+    {
+      "key": "profile",
+      "no": 7,
+      "title": "Меню управления",
+      "group": 0,
+      "tag": "Навигация",
+      "obs": "Из верхней панели открываются система, каталог игр, задачи и повторы.",
+      "rec": "Профиль показывает способ входа и выход. В меню ученика нет административных разделов.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies",
+      "src": "LobbiesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/profile.png"
+    },
+    {
+      "key": "codeentry",
+      "no": 8,
+      "title": "Вход по коду",
+      "group": 0,
+      "tag": "Подсказки",
+      "obs": "После перехода из списка над формой остаётся название «Эстафета 7Б». Подпись объясняет, у кого взять код.",
+      "rec": "При переходе по прямой ссылке без известного названия форма получает нейтральный заголовок.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/codeentry.png"
+    },
+    {
+      "key": "wrong",
+      "no": 9,
+      "title": "Неверный код",
+      "group": 0,
+      "tag": "Текст",
+      "obs": "Сообщение под полем предлагает сверить код с преподавателем.",
+      "rec": "Фокус возвращается в поле. Можно исправить один символ, сохранив остальной ввод.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/wrong.png"
+    },
+    {
+      "key": "new",
+      "no": 10,
+      "title": "Открытое лобби",
+      "group": 1,
+      "tag": "Подсказки",
+      "obs": "Форма задаёт вместимость лобби. Карточка игры отдельно показывает, сколько игроков участвует в матче.",
+      "rec": "В лобби на 16 мест можно проводить матчи по два игрока. Кнопка создания находится у формы.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/new",
+      "src": "LobbyCreatePage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/new.png"
+    },
+    {
+      "key": "newcode",
+      "no": 11,
+      "title": "Командное лобби по коду",
+      "group": 1,
+      "tag": "Данные",
+      "obs": "У «Заколдованного леса» три программы на команду. В ней могут играть от одного до трёх человек.",
+      "rec": "Капитан может занять свободные места. Выбор доступа по коду открывает поле сразу под переключателем.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/new",
+      "src": "LobbyCreatePage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/newcode.png"
+    },
+    {
+      "key": "guard",
+      "no": 12,
+      "title": "Честный режим и GeekClass",
+      "group": 1,
+      "tag": "Подсказки",
+      "obs": "До включения Guard преподаватель видит требование войти через GeekClass.",
+      "rec": "Ссылка сохраняет черновик создания и открывает вход. Если сервис временно недоступен, запрос можно повторить.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/lobbies/new",
+      "src": "LobbyCreatePage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/guard.png"
+    },
+    {
+      "key": "restoreguard",
+      "no": 13,
+      "title": "Возврат к черновику",
+      "group": 1,
+      "tag": "Данные",
+      "obs": "Восстановлены игра, название, число мест, способ доступа и код нового лобби.",
+      "rec": "Черновик доступен один раз в той же вкладке в течение 15 минут. На стенде имитирован возврат без внешней авторизации.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/lobbies/new",
+      "src": "LobbyCreatePage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/restoreguard.png"
+    },
+    {
+      "key": "mnew",
+      "no": 14,
+      "title": "Создание с телефона",
+      "group": 1,
+      "tag": "Плотность",
+      "obs": "Под выбранной игрой указаны размер матча и число программ. Подробное описание свёрнуто.",
+      "rec": "Раздел «Об игре» внизу формы раскрывает правила и роли без перехода на другую страницу.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/lobbies/new",
+      "src": "LobbyCreatePage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mnew.png"
+    },
+    {
+      "key": "manage",
+      "no": 15,
+      "title": "Действия в лобби",
+      "group": 1,
+      "tag": "Навигация",
+      "obs": "«Пригласить» вынесено в шапку. Настройка, участие и остановка тренировки собраны в меню.",
+      "rec": "Удаление отделено от повседневных действий и требует подтверждения.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/manage.png"
+    },
+    {
+      "key": "settings",
+      "no": 16,
+      "title": "Вход, помощник и честный режим",
+      "group": 1,
+      "tag": "Оформление",
+      "obs": "Настройки доступа и помощника объединены общей кнопкой сохранения. У Guard отдельное управление.",
+      "rec": "Журнал показывает число вопросов даже в свёрнутом виде. Его можно открыть независимо от настроек.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/settings.png"
+    },
+    {
+      "key": "delete",
+      "no": 17,
+      "title": "Подтверждение удаления",
+      "group": 1,
+      "tag": "Читаемость",
+      "obs": "Диалог называет лобби и объясняет, что будет с черновиками. Длинное название переносится по словам.",
+      "rec": "Доступны явная отмена и отдельная кнопка удаления. При проверке выбрана отмена.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies",
+      "src": "LobbiesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/delete.png"
+    },
+    {
+      "key": "system",
+      "no": 18,
+      "title": "Источники игр",
+      "group": 2,
+      "tag": "Плотность",
+      "obs": "Таблица занимает всю ширину. Видны репозиторий, ветка, состояние, последняя синхронизация и действия.",
+      "rec": "«Ещё не запускали» обозначает отсутствие истории. Форма добавления из Git раскрывается отдельно.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/admin/game-sources",
+      "src": "AdminGameSourcesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/system.png"
+    },
+    {
+      "key": "sysexp",
+      "no": 19,
+      "title": "Диагностика источника",
+      "group": 2,
+      "tag": "Плотность",
+      "obs": "История синхронизаций открывается сразу под выбранной строкой. На стенде этот источник ещё не запускали.",
+      "rec": "Повторное нажатие на адрес сворачивает подробности. Кнопки запуска и меню остаются в той же строке.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/admin/game-sources",
+      "src": "AdminGameSourcesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/sysexp.png"
+    },
+    {
+      "key": "msystem",
+      "no": 20,
+      "title": "Система на телефоне",
+      "group": 2,
+      "tag": "Плотность",
+      "obs": "Каждый источник показан карточкой. Адрес, ветка, статус и меню помещаются по ширине телефона.",
+      "rec": "В отдельной вкладке «Исполнители» видно количество подключённых машин.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/admin/game-sources",
+      "src": "AdminGameSourcesPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/msystem.png"
+    },
+    {
+      "key": "machine",
+      "no": 21,
+      "title": "Добавление машины",
+      "group": 2,
+      "tag": "Подсказки",
+      "obs": "Примеры pool=external и region=local показывают формат меток. Каждая пара занимает свою строку.",
+      "rec": "Подсказка объясняет, где выполнить полученную команду Docker. На стенде проверена форма без регистрации новой машины.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/admin/game-sources",
+      "src": "AdminGameSourcesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/machine.png"
+    },
+    {
+      "key": "status",
+      "no": 22,
+      "title": "Статус исполнителя",
+      "group": 2,
+      "tag": "Текст",
+      "obs": "У работающего исполнителя видно число свободных слотов. Действия в меню объясняют последствия смены режима.",
+      "rec": "Для обслуживания можно дать машине закончить текущие матчи и остановить приём новых.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/admin/game-sources",
+      "src": "AdminGameSourcesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/status.png"
+    },
+    {
+      "key": "games",
+      "no": 23,
+      "title": "Каталог игр",
+      "group": 2,
+      "tag": "Плотность",
+      "obs": "Рядом с заголовком показано количество игр. Над карточками доступны поиск и фильтр по числу игроков.",
+      "rec": "Искать можно по названию, теме или разделу. В карточке видны сложность, число ролей и размер матча.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/games",
+      "src": "GamesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/games.png"
+    },
+    {
+      "key": "gdetail",
+      "no": 24,
+      "title": "Подробности игры",
+      "group": 2,
+      "tag": "Плотность",
+      "obs": "У «Гонки за кристаллами» раскрыты темы и рекомендации для следующей игры.",
+      "rec": "Подробности открываются у выбранной игры. Для чтения полных правил есть отдельная ссылка на документацию.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/games",
+      "src": "GamesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/gdetail.png"
+    },
+    {
+      "key": "materials",
+      "no": 25,
+      "title": "Материалы по разделам",
+      "group": 3,
+      "tag": "Текст",
+      "obs": "У каждого раздела короткое описание и число задач с правильным окончанием.",
+      "rec": "Общее поле ищет задачи сразу во всех разделах. Результат открывается по названию.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/tasks",
+      "src": "TasksCatalogPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/materials.png"
+    },
+    {
+      "key": "section",
+      "no": 26,
+      "title": "Задачи раздела BFS",
+      "group": 3,
+      "tag": "Плотность",
+      "obs": "Рядом с названием видны сложность и темы. Длинное описание в свёрнутом виде занимает две строки.",
+      "rec": "Описание можно раскрыть. Фильтры по тегу и сложности работают вместе.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/tasks/sections/:section",
+      "src": "TasksSectionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/section.png"
+    },
+    {
+      "key": "alltasks",
+      "no": 27,
+      "title": "Управление задачами",
+      "group": 3,
+      "tag": "Плотность",
+      "obs": "В строках каталога сопоставлены названия задач, разделы и сложность.",
+      "rec": "Нажатие на название открывает условие. Кнопка «Изменить» ведёт прямо к настройкам.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/admin/catalog",
+      "src": "AdminCatalogPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/alltasks.png"
+    },
+    {
+      "key": "catalog",
+      "no": 28,
+      "title": "Настройки задачи",
+      "group": 3,
+      "tag": "Подсказки",
+      "obs": "Поле раздела предлагает существующие значения и принимает новое название. Каждая тема показана отдельной меткой.",
+      "rec": "Вставьте несколько тем через запятую. Удалить одну из них можно крестиком на её метке.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/admin/catalog",
+      "src": "AdminCatalogPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/catalog.png"
+    },
+    {
+      "key": "teacher",
+      "no": 29,
+      "title": "Условие у преподавателя",
+      "group": 3,
+      "tag": "Навигация",
+      "obs": "Основное действие преподавателя копирует ссылку на задачу. Рядом доступны настройки и демонстрационный запуск.",
+      "rec": "Имя ученика открывает его попытки. Переход ко всей истории находится под списком.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId",
+      "src": "TaskPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/teacher.png"
+    },
+    {
+      "key": "quest",
+      "no": 30,
+      "title": "Условие у ученика",
+      "group": 3,
+      "tag": "Текст",
+      "obs": "В условии собраны цель, сигнатура функции и пример ответа. Рейтинг выделяет результат ученика.",
+      "rec": "«Продолжить решение» возвращает к коду. Материалы и попытки доступны на этой же странице.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId",
+      "src": "TaskPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/quest.png"
+    },
+    {
+      "key": "mtask",
+      "no": 31,
+      "title": "Задача на телефоне",
+      "group": 3,
+      "tag": "Навигация",
+      "obs": "Сначала видны название задачи, переход к решению, результат и место в рейтинге.",
+      "rec": "В длинном условии остаются под рукой выбор раздела и кнопка возврата к редактору.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/tasks/:gameId",
+      "src": "TaskPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mtask.png"
+    },
+    {
+      "key": "emptytask",
+      "no": 32,
+      "title": "До первого запуска",
+      "group": 3,
+      "tag": "Подсказки",
+      "obs": "Метка «Пример до запуска» отличает учебное поле от результата программы. Рядом показана подсказка о первом запуске.",
+      "rec": "После расчёта на месте примера появляются результат и время попытки.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/emptytask.png"
+    },
+    {
+      "key": "editor",
+      "no": 33,
+      "title": "Решение и повтор",
+      "group": 3,
+      "tag": "Подсказки",
+      "obs": "Результат попытки виден с первого кадра. Подписи различают запуск на новом поле и на том же поле.",
+      "rec": "Для сравнения двух версий программы запустите вторую на том же поле. Новый запуск доступен в шапке.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/editor.png"
+    },
+    {
+      "key": "editorrules",
+      "no": 34,
+      "title": "Справка рядом с кодом",
+      "group": 3,
+      "tag": "Читаемость",
+      "obs": "Пример связывает команду return (2, 1) с переходом из (3, 2) в (5, 3) и значением клетки board[5][3].",
+      "rec": "Разделитель меняет ширину колонок. При возврате к справке сохраняется выбранная вкладка этой задачи.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/editorrules.png"
+    },
+    {
+      "key": "bad",
+      "no": 35,
+      "title": "Ошибка в коде попытки",
+      "group": 3,
+      "tag": "Подсказки",
+      "obs": "Разбор останавливается на первой ошибке. Рядом с IndexError объяснение, почему в списке нет элемента с таким индексом.",
+      "rec": "Ссылка на строку 3 указывает на выражение moves[0]. Исходное сообщение Python и подробности ошибки сохранены.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/bad.png"
+    },
+    {
+      "key": "attempts",
+      "no": 36,
+      "title": "Мои попытки",
+      "group": 3,
+      "tag": "Плотность",
+      "obs": "В строке один статус со значком, счёт, время и действие «Разобрать».",
+      "rec": "Если все записи помещаются на одной странице, переходы между страницами скрыты. Размер страницы настраивается у списка.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId/attempts",
+      "src": "SingleTaskAttemptsPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/attempts.png"
+    },
+    {
+      "key": "attemptst",
+      "no": 37,
+      "title": "Попытки класса",
+      "group": 3,
+      "tag": "Плотность",
+      "obs": "У неудачной попытки видны причина ошибки и номер строки. Сводка относится к текущей странице.",
+      "rec": "Идентификаторы находятся в подробностях. Логи и разбор открываются отдельно.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId/attempts",
+      "src": "SingleTaskAttemptsPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/attemptst.png"
+    },
+    {
+      "key": "mattempts",
+      "no": 38,
+      "title": "История на телефоне",
+      "group": 3,
+      "tag": "Плотность",
+      "obs": "Ученик видит статус и число попыток. Дополнительные параметры собраны в разделе «Фильтры».",
+      "rec": "Активные ограничения остаются видны. Даже при пустой выдаче их можно сбросить.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/tasks/:gameId/attempts",
+      "src": "SingleTaskAttemptsPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mattempts.png"
+    },
+    {
+      "key": "meditor",
+      "no": 39,
+      "title": "Мобильный редактор",
+      "group": 3,
+      "tag": "Оформление",
+      "obs": "На ширине 390 пикселей имя файла и его меню помещаются в строку с переключателем «Код / Поле».",
+      "rec": "На более узком экране элементы переносятся. Нажатие на сокращённое название раскрывает его целиком.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/meditor.png"
+    },
+    {
+      "key": "mtitle",
+      "no": 40,
+      "title": "Полное название задачи",
+      "group": 3,
+      "tag": "Навигация",
+      "obs": "При раскрытии заголовка видно «Конь собирает монеты». Кнопки условия и запуска переходят на следующую строку.",
+      "rec": "Нажмите на заголовок повторно, чтобы вернуть однострочную шапку.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mtitle.png"
+    },
+    {
+      "key": "mfilemenu",
+      "no": 41,
+      "title": "Меню файла на телефоне",
+      "group": 3,
+      "tag": "Плотность",
+      "obs": "Меню рядом со strategy.py открывает вставку шаблона, сохранение, код запуска и запись отладки.",
+      "rec": "Меню раскрывается поверх редактора и не сдвигает код вниз.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mfilemenu.png"
+    },
+    {
+      "key": "mfield",
+      "no": 42,
+      "title": "Поле на телефоне",
+      "group": 3,
+      "tag": "Плотность",
+      "obs": "Шкала и позиция повтора занимают верхнюю строку управления. Ниже расположены воспроизведение, шаги и скорость.",
+      "rec": "Разбор хода и вывод запуска можно раскрыть под полем. Возврат к коду остаётся наверху.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mfield.png"
+    },
+    {
+      "key": "classic",
+      "no": 43,
+      "title": "До первого матча у организатора",
+      "group": 4,
+      "tag": "Плотность",
+      "obs": "На месте пустой истории один блок с приглашением участников и управлением подбором.",
+      "rec": "После первой игры появляются история, поиск и даты. Если фильтры не дали результатов, их можно сбросить.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/classic.png"
+    },
+    {
+      "key": "classicplayer",
+      "no": 44,
+      "title": "До первого матча у игрока",
+      "group": 4,
+      "tag": "Подсказки",
+      "obs": "Подсказка ведёт к двум действиям. Игрок проверяет код и встаёт в очередь.",
+      "rec": "«Мой код» открывает редактор. Кнопка «В очередь» одинаково называется здесь и в редакторе.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/classicplayer.png"
+    },
+    {
+      "key": "players",
+      "no": 45,
+      "title": "Участники и таблица",
+      "group": 4,
+      "tag": "Плотность",
+      "obs": "Победы, ничьи и поражения сгруппированы. Цвет и текст помогают различить статусы участников.",
+      "rec": "Для поиска доступны имя, сортировка и фильтр очереди. Меню открывает действия над конкретным игроком.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/players.png"
+    },
+    {
+      "key": "mplayers",
+      "no": 46,
+      "title": "Список участников на телефоне",
+      "group": 4,
+      "tag": "Плотность",
+      "obs": "Меню «⋯» перенесено в правый верхний угол. Фильтр «В очереди» и число ожидающих находятся рядом со статусом онлайн.",
+      "rec": "Поиск и сортировка занимают одну строку. Нажмите имя, чтобы открыть подробную статистику.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mplayers.png"
+    },
+    {
+      "key": "participantActions",
+      "no": 47,
+      "title": "Действия с участниками",
+      "group": 4,
+      "tag": "Плотность",
+      "obs": "Меню в заголовке относится ко всему лобби. Администратор может добавить демонстрационного бота.",
+      "rec": "У каждого игрока есть отдельное меню в его строке. Действия администратора скрыты от ученика.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/participantActions.png"
+    },
+    {
+      "key": "mplayeropen",
+      "no": 48,
+      "title": "Статистика участника",
+      "group": 4,
+      "tag": "Плотность",
+      "obs": "Раскрытая строка показывает результаты выбранного игрока. Соседи остаются компактными.",
+      "rec": "Нажмите на имя повторно, чтобы свернуть подробности и вернуться к просмотру списка.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mplayeropen.png"
+    },
+    {
+      "key": "classiccode",
+      "no": 49,
+      "title": "Код и сигнатура функции",
+      "group": 4,
+      "tag": "Данные",
+      "obs": "У «Гонки за кристаллами» редактор и справка показывают один вызов make_move(x, y, board).",
+      "rec": "Сигнатура берётся из шаблона нужной роли. При загрузке пакета проверяется, согласован ли шаблон с описанием игры.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/classiccode.png"
+    },
+    {
+      "key": "gemdata",
+      "no": 50,
+      "title": "Входные данные до матча",
+      "group": 4,
+      "tag": "Данные",
+      "obs": "Вместо пустого словаря у игрока есть координаты x и y и матрица board из примера этой игры.",
+      "rec": "Если аргументы нельзя восстановить из примера, справка указывает, когда появятся данные, и оставляет доступ к описанию API.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/gemdata.png"
+    },
+    {
+      "key": "guide",
+      "no": 51,
+      "title": "Руководство внутри Арены",
+      "group": 4,
+      "tag": "Навигация",
+      "obs": "Карта и описание правил расположены рядом. Заголовок даёт доступ к прямой ссылке на руководство.",
+      "rec": "При прокрутке длинного текста выбор раздела остаётся у верхнего края.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/games/:gameId/docs",
+      "src": "GameDocsPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/guide.png"
+    },
+    {
+      "key": "myfile",
+      "no": 52,
+      "title": "Отдельный редактор игрока",
+      "group": 4,
+      "tag": "Навигация",
+      "obs": "Над программой указаны автор, игра и время сохранения. Файл подписан «Игрок · player».",
+      "rec": "У игрока доступны ручное сохранение, условие и меню файла. В игре с несколькими ролями можно сменить файл.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/players/:teamId/code",
+      "src": "TeamWorkspacePage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/myfile.png"
+    },
+    {
+      "key": "readcode",
+      "no": 53,
+      "title": "Просмотр программы администратором",
+      "group": 4,
+      "tag": "Оформление",
+      "obs": "Метка «Только просмотр» расположена рядом с именем игрока и временем версии.",
+      "rec": "Можно читать условие, выделять и копировать текст. Кнопки изменения программы скрыты.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/players/:teamId/code",
+      "src": "TeamWorkspacePage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/readcode.png"
+    },
+    {
+      "key": "queue",
+      "no": 54,
+      "title": "Свой матч в лобби",
+      "group": 4,
+      "tag": "Плотность",
+      "obs": "Статус, имена игроков и кнопка «Смотреть мой матч» собраны в одной строке.",
+      "rec": "Свой матч не дублируется в списке текущих. Прошлые игры доступны ниже с поиском и разбором.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/queue.png"
+    },
+    {
+      "key": "pausedstaff",
+      "no": 55,
+      "title": "Пауза подбора у администратора",
+      "group": 4,
+      "tag": "Читаемость",
+      "obs": "Баннер объясняет, что приостановлен подбор новых матчей. Рядом есть кнопка возобновления.",
+      "rec": "Вкладки участников, правил и архива остаются доступны на паузе.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/pausedstaff.png"
+    },
+    {
+      "key": "paused",
+      "no": 56,
+      "title": "Пауза глазами зрителя",
+      "group": 4,
+      "tag": "Подсказки",
+      "obs": "Зритель видит, кто возобновит тренировку. Ожидаемое время не обещается.",
+      "rec": "Если есть архивные турниры или прошедшие игры, баннер предлагает перейти к записям.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/paused.png"
+    },
+    {
+      "key": "staff",
+      "no": 57,
+      "title": "Команды у администратора",
+      "group": 5,
+      "tag": "Текст",
+      "obs": "Кнопка «Добавить бота» находится у списка команд. Рядом указано, что бот займёт одно место.",
+      "rec": "Дополнительная подсказка объясняет разницу между постоянной командой ботов и пробной дуэлью.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/staff.png"
+    },
+    {
+      "key": "mstaff",
+      "no": 58,
+      "title": "Управление с телефона",
+      "group": 5,
+      "tag": "Плотность",
+      "obs": "При прокрутке обложка уходит вверх. Название лобби и навигация остаются под рукой.",
+      "rec": "Смена роли доступна в общем меню. У каждой команды есть собственное меню действий.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mstaff.png"
+    },
+    {
+      "key": "newcomer",
+      "no": 59,
+      "title": "Игрок без команды",
+      "group": 5,
+      "tag": "Подсказки",
+      "obs": "Новичку предлагают попросить капитана о приглашении по имени или создать команду.",
+      "rec": "У неполных команд рядом с названием видно, сколько мест свободно.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/newcomer.png"
+    },
+    {
+      "key": "crest",
+      "no": 60,
+      "title": "Выбор герба",
+      "group": 5,
+      "tag": "Читаемость",
+      "obs": "Подписи помогают выбрать герб по названию. Занятые варианты отмечены и текстом.",
+      "rec": "При переходе с клавиатуры доступность герба можно узнать без опоры на цвет.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/crest.png"
+    },
+    {
+      "key": "teams",
+      "no": 61,
+      "title": "Вызов соперника",
+      "group": 5,
+      "tag": "Навигация",
+      "obs": "У подходящих соперников есть кнопка «Вызвать». У остальных виден статус готовности.",
+      "rec": "Карточка открывает состав команды. Для запуска дуэли есть отдельное действие в её строке.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/teams.png"
+    },
+    {
+      "key": "mteam",
+      "no": 62,
+      "title": "Команды на телефоне",
+      "group": 5,
+      "tag": "Плотность",
+      "obs": "Своя команда и очередь собраны в одну узкую полосу. Видно больше соперников.",
+      "rec": "Действие дуэли находится у подходящего соперника. Для отдельной тренировки доступны боты.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mteam.png"
+    },
+    {
+      "key": "captain",
+      "no": 63,
+      "title": "Состав своей команды",
+      "group": 5,
+      "tag": "Оформление",
+      "obs": "В меню «Настройки команды» доступны смена названия и герба. Роспуск отделён от обычных правок.",
+      "rec": "До первой записи общий текст объясняет, где появятся тренировки, дуэли и турниры.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/captain.png"
+    },
+    {
+      "key": "teacherteam",
+      "no": 64,
+      "title": "Команда у преподавателя",
+      "group": 5,
+      "tag": "Подсказки",
+      "obs": "У каждой опубликованной версии есть кнопка «Смотреть код». Действия над составом находятся в отдельном меню.",
+      "rec": "Выбор участника открывает его версию программы внутри той же страницы.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/teacherteam.png"
+    },
+    {
+      "key": "teachercode",
+      "no": 65,
+      "title": "Опубликованная программа",
+      "group": 5,
+      "tag": "Читаемость",
+      "obs": "Во время просмотра кода обложка сворачивается. Над редактором остаются участники и данные версии.",
+      "rec": "Можно перейти к программе другого участника без возврата в список команд.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/teachercode.png"
+    },
+    {
+      "key": "rules",
+      "no": 66,
+      "title": "Правила внутри команды",
+      "group": 5,
+      "tag": "Плотность",
+      "obs": "Компактная шапка оставляет больше высоты для содержания и иллюстраций.",
+      "rec": "Оглавление переключает главы. Выбранную главу можно открыть отдельно.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/rules.png"
+    },
+    {
+      "key": "solo",
+      "no": 67,
+      "title": "Капитан без напарников",
+      "group": 5,
+      "tag": "Подсказки",
+      "obs": "Над редактором указано, сколько программ готово для очереди. В начале у команды нет опубликованных программ.",
+      "rec": "Выберите героя и опубликуйте код. Оставшиеся места можно заполнить самостоятельно или пригласить игроков.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/solo.png"
+    },
+    {
+      "key": "draft",
+      "no": 68,
+      "title": "Первая программа капитана",
+      "group": 5,
+      "tag": "Подсказки",
+      "obs": "Подпись «Опубликовать Оленя · место 1» показывает, кому и на какое место назначают программу.",
+      "rec": "До публикации доступна проверка на шаблоне. Счётчик готовности изменяется после публикации.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/draft.png"
+    },
+    {
+      "key": "published",
+      "no": 69,
+      "title": "Следующее место команды",
+      "group": 5,
+      "tag": "Данные",
+      "obs": "После первой публикации счётчик показывает «1 из 3», а у Оленя есть отметка готовности.",
+      "rec": "Кнопка «К месту 2» ведёт к следующей свободной позиции. Можно остаться и доработать первую программу.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/published.png"
+    },
+    {
+      "key": "teameditor",
+      "no": 70,
+      "title": "Опубликованный герой",
+      "group": 5,
+      "tag": "Текст",
+      "obs": "Статус «Играет v1 · изменений нет» показывает, какая версия участвует в матче.",
+      "rec": "После правок видны черновик и опубликованная версия. Правила выбора героя раскрываются по запросу.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/teameditor.png"
+    },
+    {
+      "key": "mcode",
+      "no": 71,
+      "title": "Код героя на телефоне",
+      "group": 5,
+      "tag": "Плотность",
+      "obs": "Над кодом оставлены выбор героя, статус, проверка и публикация. Дополнительные варианты собраны под стрелкой.",
+      "rec": "«Какая версия играет» открывает пояснение под редактором. Для обычной проверки достаточно одного нажатия.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mcode.png"
+    },
+    {
+      "key": "moptions",
+      "no": 72,
+      "title": "Варианты проверки",
+      "group": 5,
+      "tag": "Навигация",
+      "obs": "Раскрыто меню у кнопки «Проверить». Здесь есть все ситуации, своя карта, история и проба с ботами.",
+      "rec": "Можно сразу открыть карту или историю, не дожидаясь нового полного прогона.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/moptions.png"
+    },
+    {
+      "key": "spare",
+      "no": 73,
+      "title": "Запасной герой на телефоне",
+      "group": 5,
+      "tag": "Плотность",
+      "obs": "В одной строке видны место, герой и статус программы. У кнопки проверки есть отдельная стрелка для меню. Основной герой указан под редактором.",
+      "rec": "«Опубликовать в запас» сохраняет основного героя. Нажмите «В дуэли играет Олень · v1», чтобы узнать, какая версия участвует в матче.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/spare.png"
+    },
+    {
+      "key": "laptop",
+      "no": 74,
+      "title": "Разбор в GeekClass",
+      "group": 5,
+      "tag": "Подсказки",
+      "obs": "У проверки показан переключатель разбора и предупреждение о расходе токенов.",
+      "rec": "До запуска можно раскрыть «Что отправится» и проверить состав данных. На стенде запрос к модели не выполнялся.",
+      "role": "Ученик",
+      "device": "Ноутбук",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1366,
+      "h": 768,
+      "path": "screens/laptop.png"
+    },
+    {
+      "key": "tutorinfo",
+      "no": 75,
+      "title": "Помощник рядом с редактором",
+      "group": 5,
+      "tag": "Подсказки",
+      "obs": "У поля отправки показано «Весь файл · чат виден преподавателю». Ограничения доступны в справке.",
+      "rec": "Состав передаваемых данных зависит от выбранного режима. На снимке открыта локальная тестовая сессия.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/tutorinfo.png"
+    },
+    {
+      "key": "tutorrules",
+      "no": 76,
+      "title": "Помощник по правилам",
+      "group": 5,
+      "tag": "Подсказки",
+      "obs": "У поля отправки видно «Без кода · чат виден преподавателю». Вопрос относится к правилам игры.",
+      "rec": "Подсказки о правилах можно открыть отдельно от редактора. Материалы программы и хода в этом режиме не требуются.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId?tab=rules",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/tutorrules.png"
+    },
+    {
+      "key": "check",
+      "no": 77,
+      "title": "Один ход",
+      "group": 6,
+      "tag": "Читаемость",
+      "obs": "Верхняя строка переключает режим проверки. В левой колонке выбраны «Первый подарок» и его номер в списке ситуаций.",
+      "rec": "Стрелки меняют ситуацию по порядку. Нажатие на название открывает список для перехода к любой задаче.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/check.png"
+    },
+    {
+      "key": "multi",
+      "no": 78,
+      "title": "Несколько ходов",
+      "group": 6,
+      "tag": "Навигация",
+      "obs": "Остался один ряд вкладок. Справа на той же строке виден бейдж «Итоги 5/5». Название сценария и стрелки находятся у его описания.",
+      "rec": "Слева видны результат и ответ бота, справа маршрут и шкала времени. «Повторить задачу» и «К коду» закреплены внизу.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/multi.png"
+    },
+    {
+      "key": "tooltip",
+      "no": 79,
+      "title": "Подсказка к итогам",
+      "group": 6,
+      "tag": "Подсказки",
+      "obs": "Подсказка расшифровывает счётчик и объясняет, где посмотреть изменения по сравнению с прошлым запуском.",
+      "rec": "Она появляется при наведении или фокусе с клавиатуры. Нажатие на бейдж открывает таблицу, в том числе на сенсорном экране.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/tooltip.png"
+    },
+    {
+      "key": "report",
+      "no": 80,
+      "title": "Все результаты проверки",
+      "group": 6,
+      "tag": "Навигация",
+      "obs": "Раскрытая таблица показывает пройденные сценарии, число ходов и изменения. При первом запуске это отмечено явно.",
+      "rec": "Нажмите на название проверенного сценария. Таблица свернётся, а разбор откроется на выбранной ситуации.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/report.png"
+    },
+    {
+      "key": "lcheck",
+      "no": 81,
+      "title": "Проверка на ноутбуке",
+      "group": 6,
+      "tag": "Плотность",
+      "obs": "В окне 1366 × 768 видны результат, номер хода и обе нижние кнопки. Прокручивается содержимое диалога.",
+      "rec": "У карты есть увеличение. Повторить запуск или вернуться к коду можно без прокрутки к концу содержимого.",
+      "role": "Ученик",
+      "device": "Ноутбук",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1366,
+      "h": 768,
+      "path": "screens/lcheck.png"
+    },
+    {
+      "key": "mcheck",
+      "no": 82,
+      "title": "Один ход на телефоне",
+      "group": 6,
+      "tag": "Навигация",
+      "obs": "Короткие подписи режимов и счётчик помещаются в одной строке. Ниже выбран «Первый подарок» с номером 1/5.",
+      "rec": "Ответ бота и выбор состояния до или после хода находятся над картой. Стрелки переключают ситуации.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mcheck.png"
+    },
+    {
+      "key": "mseriescheck",
+      "no": 83,
+      "title": "Серия на телефоне",
+      "group": 6,
+      "tag": "Навигация",
+      "obs": "У сценария есть свой номер и отдельная шкала ходов. В примере выбран первый сценарий, показан восьмой ход.",
+      "rec": "Режимы «Ход» и «Серия» запоминают выбранную ситуацию даже после повторной проверки. Итоги открываются касанием.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mseriescheck.png"
+    },
+    {
+      "key": "map",
+      "no": 84,
+      "title": "Редактор своей карты",
+      "group": 6,
+      "tag": "Подсказки",
+      "obs": "Выбрано дерево. Под инструментами видны координаты клетки и её содержимое.",
+      "rec": "Изменение можно отменить. Доступны перемещение по клеткам с клавиатуры, увеличение карты и полный сброс.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/map.png"
+    },
+    {
+      "key": "firsthistory",
+      "no": 85,
+      "title": "Первый сохранённый запуск",
+      "group": 6,
+      "tag": "Подсказки",
+      "obs": "Пока для сценария есть одна запись, под картой доступно действие «Повторить для сравнения».",
+      "rec": "Кнопка запускает именно выбранный сценарий. «Проверить всё» остаётся самостоятельным действием.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/firsthistory.png"
+    },
+    {
+      "key": "history",
+      "no": 86,
+      "title": "Сравнение двух запусков",
+      "group": 6,
+      "tag": "Текст",
+      "obs": "Обе карты используют одну шкалу хода. Короткий повтор остаётся на последнем кадре.",
+      "rec": "На устройстве хранятся до восьми запусков без текста программы и вывода print. Сценарий и записи можно менять независимо.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/history.png"
+    },
+    {
+      "key": "bots",
+      "no": 87,
+      "title": "Проба с ботами",
+      "group": 6,
+      "tag": "Читаемость",
+      "obs": "В диалоге указаны выбранный герой и особенности соперников. Пояснение предупреждает, что проба не влияет на статистику лобби.",
+      "rec": "Состав можно проверить до нажатия «Начать пробу». Отмена возвращает в редактор.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/bots.png"
+    },
+    {
+      "key": "training",
+      "no": 88,
+      "title": "Тренировка во время показа",
+      "group": 6,
+      "tag": "Навигация",
+      "obs": "Между названиями соперников стоит разделитель, собственная команда отмечена. У текущей дуэли есть действие «Смотреть».",
+      "rec": "Открыть трансляцию можно по всей строке матча.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/training.png"
+    },
+    {
+      "key": "completed",
+      "no": 89,
+      "title": "Завершённая дуэль",
+      "group": 6,
+      "tag": "Оформление",
+      "obs": "Названия команд и очки выровнены по колонкам. В примере «Полярная звезда» проиграла со счётом 362 против 400.",
+      "rec": "Подпись исхода относится к своей команде. Нажатие открывает повтор завершённого матча.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/completed.png"
+    },
+    {
+      "key": "tourney",
+      "no": 90,
+      "title": "Соревнование без очереди",
+      "group": 7,
+      "tag": "Подсказки",
+      "obs": "Когда никто не готов, организатор видит причину и доступное действие «Выбрать игроков».",
+      "rec": "Можно указать участников вручную или дождаться готовности. Запуск недоступен до выполнения условий.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/tourney.png"
+    },
+    {
+      "key": "series",
+      "no": 91,
+      "title": "Выбор команд для серии",
+      "group": 7,
+      "tag": "Текст",
+      "obs": "Сводка «Выбрано 0, нужно хотя бы 2» объединяет текущее количество и требования для старта.",
+      "rec": "Команды отмечаются по одной или все сразу. Условия закрытого выбора героев появляются у режима «С ведущим».",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/series.png"
+    },
+    {
+      "key": "hostform",
+      "no": 92,
+      "title": "Зачётная серия с ведущим",
+      "group": 7,
+      "tag": "Текст",
+      "obs": "Указано, что составы и программы фиксируются. У закрытого выбора показаны 20 секунд и одновременное раскрытие.",
+      "rec": "После включения опции появляется правило инициативы. Ведущий запускает показ каждого матча.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/hostform.png"
+    },
+    {
+      "key": "mseries",
+      "no": 93,
+      "title": "Выбор команд на телефоне",
+      "group": 7,
+      "tag": "Плотность",
+      "obs": "Когда отмечена первая команда, появляются закреплённый счётчик и переход «К настройкам показа».",
+      "rec": "Можно перейти к параметрам, пропустив длинный список. Кнопка запуска находится после настроек.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mseries.png"
+    },
+    {
+      "key": "bracket",
+      "no": 94,
+      "title": "Пауза из-за двух ничьих",
+      "group": 7,
+      "tag": "Текст",
+      "obs": "Одно сообщение над раундом объясняет, сколько решений требуется. В карточках остались счёт, статус и действие судьи.",
+      "rec": "«Решить ничью» открывает выбор для конкретного матча. Зрители видят, что организатор ещё принимает решение.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/bracket.png"
+    },
+    {
+      "key": "tie",
+      "no": 95,
+      "title": "Одно проходное место",
+      "group": 7,
+      "tag": "Подсказки",
+      "obs": "В диалоге есть номер матча, результат 0,5 против 0,5 и условие «проходит один».",
+      "rec": "Переключатели допускают одного победителя. До выбора участника подтверждение недоступно.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/tie.png"
+    },
+    {
+      "key": "mtie2",
+      "no": 96,
+      "title": "Два проходных места",
+      "group": 7,
+      "tag": "Подсказки",
+      "obs": "В «Яблочном кубке» у четырёх участников равный счёт. Под номером матча показано «Выбрано 2 из 2».",
+      "rec": "Когда места заполнены, оставшиеся варианты блокируются. Чтобы заменить участника, снимите одну из отметок.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mtie2.png"
+    },
+    {
+      "key": "finaltree",
+      "no": 97,
+      "title": "Сетка после финала",
+      "group": 7,
+      "tag": "Навигация",
+      "obs": "В сетке выделены прошедшие участники и путь победителя к финалу. Над сеткой указан победитель турнира.",
+      "rec": "После определения победителя организатор завершает турнир действием «Завершить и переместить в архив».",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/finaltree.png"
+    },
+    {
+      "key": "checks",
+      "no": 98,
+      "title": "Сравнение программ",
+      "group": 7,
+      "tag": "Данные",
+      "obs": "Сравнения с демонстрационными ботами отделены от совпадений между учениками. Включён фильтр «Включая ботов».",
+      "rec": "В каждой паре видны процент совпадения и ссылки на оба повтора. Сходство само по себе не доказывает списывание.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/checks.png"
+    },
+    {
+      "key": "inspectadmin",
+      "no": 99,
+      "title": "Инспектор повтора",
+      "group": 7,
+      "tag": "Оформление",
+      "obs": "Первая строка показывает участника, статус, счёт и ошибку при её наличии.",
+      "rec": "Идентификаторы и исходный JSON открываются в подробностях. Сводку можно скопировать.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/inspectadmin.png"
+    },
+    {
+      "key": "archive",
+      "no": 100,
+      "title": "Архив соревнований",
+      "group": 7,
+      "tag": "Навигация",
+      "obs": "В архиве у «Кубка четырёх» показаны четыре игрока, два завершённых раунда и победитель.",
+      "rec": "Ссылка «Итоги и матчи» и вся строка ведут к турниру. При переходе с клавиатуры строка выделяется.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/archive.png"
+    },
+    {
+      "key": "host",
+      "no": 101,
+      "title": "Управление серией",
+      "group": 8,
+      "tag": "Навигация",
+      "obs": "Над списком матчей находится переход на экран ведущего. Пустая таблица свёрнута в строку «3 команды · 0 из 3 матчей».",
+      "rec": "Ближайший матч выделен. Текущую таблицу можно раскрыть ещё до получения первых результатов.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/host.png"
+    },
+    {
+      "key": "locked",
+      "no": 102,
+      "title": "Лобби во время турнира",
+      "group": 8,
+      "tag": "Текст",
+      "obs": "Ученик видит, что его команда участвует и составы зафиксированы.",
+      "rec": "«Смотреть показ» открывает общий экран. Для результатов есть отдельная ссылка «Таблица и матчи», в турнирах на выбывание она ведёт к сетке.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/locked.png"
+    },
+    {
+      "key": "intro",
+      "no": 103,
+      "title": "Заставка у ведущего",
+      "group": 8,
+      "tag": "Читаемость",
+      "obs": "Видны формат серии, команды, гербы и имена участников. Под кнопкой указан следующий этап.",
+      "rec": "«Начать показ» переходит к представлению команд. Для старта самой игры требуется отдельное нажатие.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/intro.png"
+    },
+    {
+      "key": "viewer",
+      "no": 104,
+      "title": "Заставка у зрителя",
+      "group": 8,
+      "tag": "Читаемость",
+      "obs": "Ученик видит состав участников и сообщение о том, что показ начнёт ведущий, а экран обновится сам.",
+      "rec": "Распознать команду помогают название, герб и цвет. Управление трансляцией доступно ведущему.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/viewer.png"
+    },
+    {
+      "key": "lineup",
+      "no": 105,
+      "title": "Участники первого матча",
+      "group": 8,
+      "tag": "Оформление",
+      "obs": "У трёх соперников равноценные колонки. Заголовок «Матч 1 из 3» задаёт положение в серии.",
+      "rec": "Ведущий может представить игроков и только затем запустить матч. На узком экране составы перестраиваются.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/lineup.png"
+    },
+    {
+      "key": "onair",
+      "no": 106,
+      "title": "Матч у ведущего",
+      "group": 8,
+      "tag": "Читаемость",
+      "obs": "Когда длительность известна, рядом со шкалой отображается время до конца показа.",
+      "rec": "Пауза останавливает отсчёт. При смене скорости оставшееся время пересчитывается.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/onair.png"
+    },
+    {
+      "key": "watch",
+      "no": 107,
+      "title": "Трансляция у ученика",
+      "group": 8,
+      "tag": "Читаемость",
+      "obs": "Поле и команды находятся на тех же местах, что у ведущего. Видны скорость показа и остаток времени.",
+      "rec": "У зрителя нет кнопок управления общим показом. За ходом игры можно следить по счёту и запасам команд.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/watch.png"
+    },
+    {
+      "key": "project720",
+      "no": 108,
+      "title": "Показ в разрешении 1280 × 720",
+      "group": 8,
+      "tag": "Оформление",
+      "obs": "На широком экране крупнее показаны названия, счёт, запасы и значки. Три команды помещаются рядом с полем.",
+      "rec": "Проверена компоновка в окне браузера. Читаемость с дальнего ряда на физическом проекторе не оценивалась.",
+      "role": "Ученик",
+      "device": "Общий экран",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1280,
+      "h": 720,
+      "path": "screens/project720.png"
+    },
+    {
+      "key": "result",
+      "no": 109,
+      "title": "Результат матча",
+      "group": 8,
+      "tag": "Подсказки",
+      "obs": "В отдельных колонках показаны счёт в игре и очки за матч. «Полярная звезда» набрала 400 баллов и получила 2 очка.",
+      "rec": "Отрыв от второго места выражен в баллах игры. В таблицу турнира идут очки за занятое место.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/result.png"
+    },
+    {
+      "key": "intermediate",
+      "no": 110,
+      "title": "Положение после первого матча",
+      "group": 8,
+      "tag": "Оформление",
+      "obs": "В строках команд видны прогресс серии, изменение за последнюю игру и текущие очки.",
+      "rec": "Сравнить вклад одного матча с общим положением можно до перехода к следующему составу.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/intermediate.png"
+    },
+    {
+      "key": "podium",
+      "no": 111,
+      "title": "Общее первое место",
+      "group": 8,
+      "tag": "Читаемость",
+      "obs": "Все три команды набрали поровну. На пьедестале одинаковая высота ступеней и размер гербов.",
+      "rec": "Подпись объясняет общее первое место. Ведущий может перейти к итоговой таблице.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/podium.png"
+    },
+    {
+      "key": "finaltable",
+      "no": 112,
+      "title": "Итоговая таблица",
+      "group": 8,
+      "tag": "Читаемость",
+      "obs": "Команды сыграли по три матча, получили по три очка и набрали по 862 балла в сумме.",
+      "rec": "При равенстве очков сравнивают сумму игровых счетов. При полном равенстве команды делят место.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/finaltable.png"
+    },
+    {
+      "key": "replays",
+      "no": 113,
+      "title": "Каталог повторов",
+      "group": 9,
+      "tag": "Данные",
+      "obs": "В строках видны команды, лобби и сохранённые числа кадров и событий. Прочерк означает отсутствие данных, ноль означает пустой набор.",
+      "rec": "Поиск поддерживает имя участника, лобби, турнир, игру, статус и идентификаторы. Для списка не требуется передавать полные записи.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/replays",
+      "src": "ReplayCatalogPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/replays.png"
+    },
+    {
+      "key": "replaydetails",
+      "no": 114,
+      "title": "Данные одной дуэли",
+      "group": 9,
+      "tag": "Данные",
+      "obs": "У выбранной записи «Заколдованного леса» 331 кадр и 1 883 события. Эти числа совпадают с полной записью.",
+      "rec": "Технические детали раскрывают идентификаторы игры, запуска и повтора. «Открыть» ведёт к матчу.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/replays",
+      "src": "ReplayCatalogPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/replaydetails.png"
+    },
+    {
+      "key": "duel",
+      "no": 115,
+      "title": "Первый показ дуэли",
+      "group": 9,
+      "tag": "Подсказки",
+      "obs": "Игровой ход подписан над картой, позиция в записи указана у шкалы. Внизу видна причина блокировки перемотки.",
+      "rec": "После первого показа открывается управление повтором. Во время показа можно открыть состав команд и разбор.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/duel.png"
+    },
+    {
+      "key": "manual",
+      "no": 116,
+      "title": "Управляемый повтор",
+      "group": 9,
+      "tag": "Подсказки",
+      "obs": "Кадр 95 из 331 соответствует ходу 94. Отдельно указано ограничение игры — 330 ходов.",
+      "rec": "Шкала перемещает по кадрам записи. Можно ставить воспроизведение на паузу, идти по одному кадру или менять скорость.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/manual.png"
+    },
+    {
+      "key": "inspect",
+      "no": 117,
+      "title": "Разбор поверх поля",
+      "group": 9,
+      "tag": "Плотность",
+      "obs": "В кадре без событий показана короткая строка с переходом «К состоянию». Поле остаётся видно.",
+      "rec": "Переключайте кадры с открытой панелью. Чтобы вернуться к полному полю, закройте разбор.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/inspect.png"
+    },
+    {
+      "key": "source",
+      "no": 118,
+      "title": "Повтор рядом с исходником",
+      "group": 9,
+      "tag": "Навигация",
+      "obs": "В шапке указаны команда, автор, герой и версия программы. Открыта первая версия Оленя, автор — Маша.",
+      "rec": "Код доступен только для чтения. Можно изменить ширину панелей, а затем скрыть код и вернуться к полю.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/source.png"
+    },
+    {
+      "key": "mduel",
+      "no": 119,
+      "title": "Первый показ на телефоне",
+      "group": 9,
+      "tag": "Оформление",
+      "obs": "Вверху видна подпись текущей панели. Дополнительные действия собраны в меню, у основных кнопок сохранена область касания.",
+      "rec": "Масштаб поля меняется кнопкой с лупой. Нажатие на счёт команды открывает её состав.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mduel.png"
+    },
+    {
+      "key": "mroster",
+      "no": 120,
+      "title": "Состав по касанию счёта",
+      "group": 9,
+      "tag": "Оформление",
+      "obs": "В окне команды видны счёт, текущий ход, имена игроков и их роли в этом матче.",
+      "rec": "«Все участники» открывает общий список. Закрытие окна возвращает к полю.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mroster.png"
+    },
+    {
+      "key": "zoom",
+      "no": 121,
+      "title": "Увеличенное игровое поле",
+      "group": 9,
+      "tag": "Оформление",
+      "obs": "При увеличении сначала виден центр карты. Крупные клетки позволяют различить героев и препятствия.",
+      "rec": "Карту можно двигать в обе стороны. Повторное нажатие лупы возвращает общий вид.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/zoom.png"
+    },
+    {
+      "key": "mmanual",
+      "no": 122,
+      "title": "Повтор на телефоне",
+      "group": 9,
+      "tag": "Плотность",
+      "obs": "После первого показа становятся доступны воспроизведение, шаги, шкала и выбор скорости.",
+      "rec": "Номер кадра остаётся у шкалы. Кнопка с многоточием открывает дополнительные действия матча.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/mmanual.png"
+    },
+    {
+      "key": "darkphone",
+      "no": 123,
+      "title": "Лобби на телефоне в тёмной теме",
+      "group": 10,
+      "tag": "Читаемость",
+      "obs": "Статус лобби и его доступность видны рядом с названием. Кнопки входа занимают всю ширину строки.",
+      "rec": "Видны три лобби и кнопки входа. Для тренировки на паузе доступен просмотр.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies",
+      "src": "LobbiesPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "screens/darkphone.png"
+    },
+    {
+      "key": "darkseries",
+      "no": 124,
+      "title": "Проверка кода в тёмной теме",
+      "group": 10,
+      "tag": "Читаемость",
+      "obs": "Светлая заливка выделяет только текущий режим. Стрелки переключают сценарий, а плеер управляет ходами.",
+      "rec": "Текст активной вкладки и значок воспроизведения стали темнее. На карте видны весь маршрут и последний ход.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/darkseries.png"
+    },
+    {
+      "key": "darksystem",
+      "no": 125,
+      "title": "Источники игр в тёмной теме",
+      "group": 10,
+      "tag": "Читаемость",
+      "obs": "Состояния репозиториев обозначены цветом и текстом. Для обеих строк видно, что синхронизацию ещё не запускали.",
+      "rec": "Добавление источника раскрывается над таблицей. Дополнительные действия открываются в конце каждой строки.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/admin/game-sources",
+      "src": "AdminGameSourcesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/darksystem.png"
+    },
+    {
+      "key": "darktree",
+      "no": 126,
+      "title": "Сетка турнира в тёмной теме",
+      "group": 10,
+      "tag": "Читаемость",
+      "obs": "У прошедших участников выделена строка. У финального матча виден результат, победитель турнира указан над сеткой.",
+      "rec": "Выделение победителя сохраняет читаемость имён и счёта. Нажатие на матч открывает подробности.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "screens/darktree.png"
+    }
+  ],
+  "groups": [
+    "Вход и выбор лобби",
+    "Создание и настройка",
+    "Система и каталог игр",
+    "Материалы и задачи",
+    "Обычная тренировка",
+    "Командная игра",
+    "Проверка кода",
+    "Турнир и судейство",
+    "Показ с ведущим",
+    "Матчи и повторы",
+    "Тёмная тема"
+  ],
+  "issues": [
+    {
+      "level": "Высокий",
+      "title": "Стартовый код и справка",
+      "obs": "Добавлены 13 шаблонов для 12 игр. Редактор открывает функцию выбранной роли, справка показывает её аргументы и доступный пример ввода.",
+      "rec": "Сверены 54 роли во всех 47 пакетах. Новые шаблоны проверены в 36 матчах. Движки вызвали функции хода 16 200 раз без ошибок вызова.",
+      "keys": [
+        "classiccode",
+        "gemdata",
+        "guide"
+      ]
+    },
+    {
+      "level": "Высокий",
+      "title": "Счётчики повторов",
+      "obs": "Список получает размеры записи, участников и названия лобби. Пустое значение отличается от нуля. Поиск учитывает команды и турниры.",
+      "rec": "У 20 повторов сверены счётчики списка и содержимое записей. У дуэли из примера 331 кадр и 1 883 события.",
+      "keys": [
+        "replays",
+        "replaydetails",
+        "manual"
+      ]
+    },
+    {
+      "level": "Высокий",
+      "title": "Вход и причины ожидания",
+      "obs": "У закрытого лобби видно название, ошибка возвращает фокус в поле. На паузе ученик видит причину, а организатор может возобновить подбор.",
+      "rec": "Проверены вход из списка, прямая ссылка, ошибочный код, пауза и восстановление формы при локальной имитации возврата из GeekClass.",
+      "keys": [
+        "codeentry",
+        "wrong",
+        "paused",
+        "guard"
+      ]
+    },
+    {
+      "level": "Средний",
+      "title": "Один ряд вкладок в проверке",
+      "obs": "Режимы и бейдж итогов занимают одну строку. Сценарий выбирают у описания. Действия закреплены внизу, таблица открывается по запросу.",
+      "rec": "На ноутбуке видны обе нижние кнопки. Проверены фокус с клавиатуры, касание, выбор из отчёта, увеличение и возврат к выбранной ситуации.",
+      "keys": [
+        "multi",
+        "tooltip",
+        "report",
+        "lcheck",
+        "mseriescheck"
+      ]
+    },
+    {
+      "level": "Средний",
+      "title": "Больше места для кода",
+      "obs": "Проверка и публикация доступны над кодом. Видны текущая версия и роль. У файла задачи появилось компактное меню.",
+      "rec": "Проверены публикация за свободное место и выбор запасного героя. До запроса доступны сведения о расходе токенов и составе данных.",
+      "keys": [
+        "meditor",
+        "spare",
+        "moptions",
+        "laptop",
+        "tutorinfo"
+      ]
+    },
+    {
+      "level": "Средний",
+      "title": "Управление источниками",
+      "obs": "Таблица заняла всю ширину. Диагностика раскрывается у выбранного репозитория. На телефоне действия остаются рядом с адресом и статусом.",
+      "rec": "На широком и узком экранах проверены доступность меню, список исполнителей и поля добавления машины. Установка машины не выполнялась.",
+      "keys": [
+        "system",
+        "sysexp",
+        "msystem",
+        "status"
+      ]
+    },
+    {
+      "level": "Средний",
+      "title": "Ничьи и сравнение программ",
+      "obs": "Число нерешённых ничьих видно над раундом. Для одного места используется одиночный выбор, для нескольких отображается счётчик.",
+      "rec": "Проведены турниры с одним и двумя проходными местами. У четырёх ботов все шесть сравнений доступны по отдельному фильтру.",
+      "keys": [
+        "bracket",
+        "tie",
+        "mtie2",
+        "checks"
+      ]
+    },
+    {
+      "level": "Низкий",
+      "title": "Списки и история",
+      "obs": "Добавлены компактные строки, поиск по материалам и раскрытие подробностей. В пустом лобби есть одно действие для начала работы.",
+      "rec": "На телефоне 390 × 844 видны три действия входа. Проверены фильтры, пустая выдача, сброс, разбор ошибки и переход к строке Python.",
+      "keys": [
+        "mhome",
+        "classic",
+        "materials",
+        "attempts",
+        "bad"
+      ]
+    },
+    {
+      "level": "Низкий",
+      "title": "Общий экран турнира",
+      "obs": "Три соперника представлены на равных. Оставшееся время учитывает скорость. Счёт игры и очки турнира подписаны отдельно.",
+      "rec": "Проведена серия из трёх матчей. Проверены пауза и ускорение, общее первое место и окно 1280 × 720. Физический проектор не использовался.",
+      "keys": [
+        "lineup",
+        "onair",
+        "watch",
+        "result",
+        "podium"
+      ]
+    },
+    {
+      "level": "Низкий",
+      "title": "Разбор дуэли",
+      "obs": "Рядом с картой указаны ход и лимит, у шкалы виден кадр записи. Нажатие на счёт открывает участников команды.",
+      "rec": "Проверены переходы по кадрам, чтение кода разных игроков, открытие состава и увеличение поля. Заголовок учитывает ширину кнопок обеих ролей.",
+      "keys": [
+        "inspect",
+        "source",
+        "mroster",
+        "zoom"
+      ]
+    }
+  ],
+  "pairs": [
+    [
+      "До и после · Несколько ходов",
+      "before-multi",
+      "multi"
+    ],
+    [
+      "До и после · Проверка на ноутбуке",
+      "before-lcheck",
+      "lcheck"
+    ],
+    [
+      "До и после · Один ход на телефоне",
+      "before-mcheck",
+      "mcheck"
+    ],
+    [
+      "До и после · Код и сигнатура функции",
+      "before-classiccode",
+      "classiccode"
+    ],
+    [
+      "До и после · Каталог повторов",
+      "before-replays",
+      "replays"
+    ],
+    [
+      "До и после · Неверный код",
+      "before-wrong",
+      "wrong"
+    ],
+    [
+      "До и после · Лобби на телефоне",
+      "before-mhome",
+      "mhome"
+    ],
+    [
+      "До и после · Источники игр",
+      "before-system",
+      "system"
+    ],
+    [
+      "До и после · Система на телефоне",
+      "before-msystem",
+      "msystem"
+    ],
+    [
+      "До и после · Ошибка в коде попытки",
+      "before-bad",
+      "bad"
+    ],
+    [
+      "До и после · Свой матч в лобби",
+      "before-queue",
+      "queue"
+    ],
+    [
+      "До и после · Список участников на телефоне",
+      "before-mplayers",
+      "mplayers"
+    ],
+    [
+      "До и после · Запасной герой на телефоне",
+      "before-spare",
+      "spare"
+    ],
+    [
+      "До и после · Пауза из-за двух ничьих",
+      "before-bracket",
+      "bracket"
+    ],
+    [
+      "До и после · Участники первого матча",
+      "before-lineup",
+      "lineup"
+    ],
+    [
+      "До и после · Первый показ на телефоне",
+      "before-mduel",
+      "mduel"
+    ],
+    [
+      "Список лобби",
+      "admin",
+      "student"
+    ],
+    [
+      "Тренировка на паузе",
+      "pausedstaff",
+      "paused"
+    ],
+    [
+      "Код игрока",
+      "readcode",
+      "myfile"
+    ],
+    [
+      "Условие задачи",
+      "teacher",
+      "quest"
+    ],
+    [
+      "История попыток",
+      "attemptst",
+      "attempts"
+    ],
+    [
+      "Страница команд",
+      "staff",
+      "teams"
+    ],
+    [
+      "Состав команды",
+      "teacherteam",
+      "captain"
+    ],
+    [
+      "Заставка турнира",
+      "intro",
+      "viewer"
+    ],
+    [
+      "Показ матча",
+      "onair",
+      "watch"
+    ],
+    [
+      "Состояние повтора",
+      "replays",
+      "manual"
+    ],
+    [
+      "Система на двух экранах",
+      "system",
+      "msystem"
+    ],
+    [
+      "Код на телефоне",
+      "meditor",
+      "spare"
+    ],
+    [
+      "Режимы проверки",
+      "check",
+      "lcheck"
+    ],
+    [
+      "Сигнатура и вход",
+      "classiccode",
+      "gemdata"
+    ],
+    [
+      "Публикация героя",
+      "draft",
+      "teameditor"
+    ],
+    [
+      "Настройка показа",
+      "series",
+      "hostform"
+    ],
+    [
+      "Финал турнира",
+      "podium",
+      "finaltable"
+    ],
+    [
+      "Подсказка и таблица итогов",
+      "tooltip",
+      "report"
+    ],
+    [
+      "Серия на ноутбуке и телефоне",
+      "lcheck",
+      "mseriescheck"
+    ],
+    [
+      "Первая проверка и сравнение",
+      "firsthistory",
+      "history"
+    ],
+    [
+      "Один и два победителя",
+      "tie",
+      "mtie2"
+    ],
+    [
+      "Редактор и меню файла",
+      "meditor",
+      "mfilemenu"
+    ],
+    [
+      "Код и правила в чате",
+      "tutorinfo",
+      "tutorrules"
+    ],
+    [
+      "Результат матча и положение в серии",
+      "result",
+      "intermediate"
+    ],
+    [
+      "Мобильный повтор и увеличение",
+      "mmanual",
+      "zoom"
+    ],
+    [
+      "Счёт и состав команды",
+      "mduel",
+      "mroster"
+    ],
+    [
+      "Участники · Действия и статистика",
+      "participantActions",
+      "mplayeropen"
+    ],
+    [
+      "Светлая и тёмная темы · Лобби на телефоне",
+      "mhome",
+      "darkphone"
+    ],
+    [
+      "Светлая и тёмная темы · Проверка кода",
+      "multi",
+      "darkseries"
+    ],
+    [
+      "Светлая и тёмная темы · Источники игр",
+      "system",
+      "darksystem"
+    ],
+    [
+      "Светлая и тёмная темы · Сетка турнира",
+      "finaltree",
+      "darktree"
+    ]
+  ],
+  "sig": [
+    [
+      "Яблочный рынок",
+      "apple_market_v1",
+      "player",
+      [
+        "make_move(x, y, board, carrying, players, bases)"
+      ],
+      "games/apple_market/templates/player.py"
+    ],
+    [
+      "Захват флага",
+      "capture_flag_v1",
+      "player",
+      [
+        "make_move(x, y, board, has_flag)"
+      ],
+      "games/capture_flag/templates/player.py"
+    ],
+    [
+      "Дуэль на конвейерах",
+      "conveyor_gem_duel_v1",
+      "player",
+      [
+        "make_move(x, y, board, score)"
+      ],
+      "games/conveyor_gem_duel/templates/player.py"
+    ],
+    [
+      "Гонка энергии",
+      "energy_race_v1",
+      "player",
+      [
+        "make_move(x, y, board, battery)"
+      ],
+      "games/energy_race/templates/player.py"
+    ],
+    [
+      "Гонка за кристаллами",
+      "gem_race_v1",
+      "player",
+      [
+        "make_move(x, y, board)"
+      ],
+      "games/gem_race/templates/player.py"
+    ],
+    [
+      "Ледяной клад",
+      "ice_treasure_duel_v1",
+      "player",
+      [
+        "make_move(x, y, board, score)"
+      ],
+      "games/ice_treasure_duel/templates/player.py"
+    ],
+    [
+      "Дуэль коней",
+      "knight_duel_v1",
+      "player",
+      [
+        "make_move(x, y, board, score)"
+      ],
+      "games/knight_duel/templates/player.py"
+    ],
+    [
+      "Звезды на дороге",
+      "road_star_duel_v1",
+      "player",
+      [
+        "make_move(x, y, board, score)"
+      ],
+      "games/road_star_duel/templates/player.py"
+    ],
+    [
+      "Охотник и беглец",
+      "tag_arena_v1",
+      "hunter",
+      [
+        "make_move(x, y, board)"
+      ],
+      "games/tag_arena/templates/hunter.py"
+    ],
+    [
+      "Охотник и беглец",
+      "tag_arena_v1",
+      "runner",
+      [
+        "make_move(x, y, board)"
+      ],
+      "games/tag_arena/templates/runner.py"
+    ],
+    [
+      "TanksAI Classic",
+      "tanks_ai_legacy_v1",
+      "bot",
+      [
+        "make_choice(x, y, field)"
+      ],
+      "games/tanks_ai_legacy/templates/bot.py"
+    ],
+    [
+      "Дуэль за территорию",
+      "territory_duel_v1",
+      "player",
+      [
+        "make_move(x, y, board)"
+      ],
+      "games/territory_duel/templates/player.py"
+    ],
+    [
+      "Монеты и ловушки",
+      "trap_coin_duel_v1",
+      "player",
+      [
+        "make_move(x, y, board)"
+      ],
+      "games/trap_coin_duel/templates/player.py"
+    ]
+  ],
+  "before": [
+    {
+      "key": "before-multi",
+      "no": 78,
+      "title": "Несколько ходов",
+      "group": 6,
+      "tag": "До изменений",
+      "obs": "Хорошо читается маршрут, но у нижнего края окна частично видны действия. Сверху одновременно расположены режимы, итоги, сценарии и проигрыватель.",
+      "rec": "Остался один ряд вкладок. Справа на той же строке виден бейдж «Итоги 5/5». Название сценария и стрелки находятся у его описания.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/multi.png",
+      "before": true
+    },
+    {
+      "key": "before-lcheck",
+      "no": 81,
+      "title": "Проверка на ноутбуке",
+      "group": 6,
+      "tag": "До изменений",
+      "obs": "В окне высотой 768 px кнопки «Повторить задачу» и «К коду» начинаются на отметке 762 px и заканчиваются на 798 px. До них нужно прокрутить диалог.",
+      "rec": "В окне 1366 × 768 видны результат, номер хода и обе нижние кнопки. Прокручивается содержимое диалога.",
+      "role": "Ученик",
+      "device": "Ноутбук",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 1366,
+      "h": 768,
+      "path": "before/lcheck.png",
+      "before": true
+    },
+    {
+      "key": "before-mcheck",
+      "no": 82,
+      "title": "Один ход на телефоне",
+      "group": 6,
+      "tag": "До изменений",
+      "obs": "Два набора вкладок переносятся каждый на две строки. Нижняя часть карты не видна до прокрутки.",
+      "rec": "Короткие подписи режимов и счётчик помещаются в одной строке. Ниже выбран «Первый подарок» с номером 1/5.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "before/mcheck.png",
+      "before": true
+    },
+    {
+      "key": "before-classiccode",
+      "no": 49,
+      "title": "Код и сигнатура функции",
+      "group": 4,
+      "tag": "До изменений",
+      "obs": "Инструкция и демонстрационный код используют make_move(x, y, board). Ниже в том же окне предлагается def make_move(state). Движок этой игры один аргумент не принимает.",
+      "rec": "У «Гонки за кристаллами» редактор и справка показывают один вызов make_move(x, y, board).",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/classiccode.png",
+      "before": true
+    },
+    {
+      "key": "before-replays",
+      "no": 113,
+      "title": "Каталог повторов",
+      "group": 9,
+      "tag": "До изменений",
+      "obs": "В первой строке «Заколдованного леса» написано «0 кадров» и «0 событий». У этой записи при открытии 232 кадра и 1347 событий.",
+      "rec": "В строках видны команды, лобби и сохранённые числа кадров и событий. Прочерк означает отсутствие данных, ноль означает пустой набор.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/replays",
+      "src": "ReplayCatalogPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/replays.png",
+      "before": true
+    },
+    {
+      "key": "before-wrong",
+      "no": 9,
+      "title": "Неверный код",
+      "group": 0,
+      "tag": "До изменений",
+      "obs": "Ошибка расположена у поля и введённый текст сохранился. Надпись «Неверный код доступа к лобби» не подсказывает следующий шаг.",
+      "rec": "Сообщение под полем предлагает сверить код с преподавателем.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/wrong.png",
+      "before": true
+    },
+    {
+      "key": "before-mhome",
+      "no": 6,
+      "title": "Лобби на телефоне",
+      "group": 0,
+      "tag": "До изменений",
+      "obs": "Из пяти карточек целиком видна одна. При ширине 390 px вся страница занимает 2185 px по высоте.",
+      "rec": "Короткие строки с миниатюрами оставляют место для трёх кнопок входа на экране 390 × 844.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies",
+      "src": "LobbiesPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "before/mhome.png",
+      "before": true
+    },
+    {
+      "key": "before-system",
+      "no": 18,
+      "title": "Источники игр",
+      "group": 2,
+      "tag": "До изменений",
+      "obs": "Таблице источников нужно 705 px при доступных 654 px. Меню уходит вправо. «never» не переведено, а отсутствие истории сообщается дважды.",
+      "rec": "Таблица занимает всю ширину. Видны репозиторий, ветка, состояние, последняя синхронизация и действия.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/admin/game-sources",
+      "src": "AdminGameSourcesPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/system.png",
+      "before": true
+    },
+    {
+      "key": "before-msystem",
+      "no": 20,
+      "title": "Система на телефоне",
+      "group": 2,
+      "tag": "До изменений",
+      "obs": "Для таблицы источников отведено 332 px из необходимых 717 px. Статус синхронизации и действия находятся за правой границей.",
+      "rec": "Каждый источник показан карточкой. Адрес, ветка, статус и меню помещаются по ширине телефона.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/admin/game-sources",
+      "src": "AdminGameSourcesPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "before/msystem.png",
+      "before": true
+    },
+    {
+      "key": "before-bad",
+      "no": 35,
+      "title": "Ошибка в коде попытки",
+      "group": 3,
+      "tag": "До изменений",
+      "obs": "Редактор подсвечивает строку 3, вызвавшую IndexError. На соседней карте продолжается повтор, а текст ошибки дан только на английском.",
+      "rec": "Разбор останавливается на первой ошибке. Рядом с IndexError объяснение, почему в списке нет элемента с таким индексом.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/tasks/:gameId/run",
+      "src": "TaskRunPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/bad.png",
+      "before": true
+    },
+    {
+      "key": "before-queue",
+      "no": 54,
+      "title": "Свой матч в лобби",
+      "group": 4,
+      "tag": "До изменений",
+      "obs": "Баннер «Идет реплей» и раздел «Сейчас идут» предлагают две кнопки «Смотреть». Ещё один переход есть в строке матча.",
+      "rec": "Статус, имена игроков и кнопка «Смотреть мой матч» собраны в одной строке.",
+      "role": "Ученик",
+      "device": "Компьютер",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/queue.png",
+      "before": true
+    },
+    {
+      "key": "before-mplayers",
+      "no": 46,
+      "title": "Список участников на телефоне",
+      "group": 4,
+      "tag": "До изменений",
+      "obs": "Каждый участник стал карточкой с пятью статистическими полями. Из четырёх человек целиком виден один.",
+      "rec": "Меню «⋯» перенесено в правый верхний угол. Фильтр «В очереди» и число ожидающих находятся рядом со статусом онлайн.",
+      "role": "Администратор",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "LobbyPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "before/mplayers.png",
+      "before": true
+    },
+    {
+      "key": "before-spare",
+      "no": 73,
+      "title": "Запасной герой на телефоне",
+      "group": 5,
+      "tag": "До изменений",
+      "obs": "Капитан различает место, основного героя и запасного. Пять действий над кодом занимают три ряда. Публикация стоит отдельно, а памятка всегда открыта.",
+      "rec": "В одной строке видны место, герой и статус программы. У кнопки проверки есть отдельная стрелка для меню. Основной герой указан под редактором.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/lobbies/:lobbyId",
+      "src": "TeamLobby.vue",
+      "w": 390,
+      "h": 844,
+      "path": "before/spare.png",
+      "before": true
+    },
+    {
+      "key": "before-bracket",
+      "no": 94,
+      "title": "Пауза из-за двух ничьих",
+      "group": 7,
+      "tag": "До изменений",
+      "obs": "Текст про одинаковый результат повторяется в общей плашке и в каждом матче. Участнику трудно быстро увидеть число нерешённых случаев.",
+      "rec": "Одно сообщение над раундом объясняет, сколько решений требуется. В карточках остались счёт, статус и действие судьи.",
+      "role": "Администратор",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId",
+      "src": "CompetitionPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/bracket.png",
+      "before": true
+    },
+    {
+      "key": "before-lineup",
+      "no": 105,
+      "title": "Участники первого матча",
+      "group": 8,
+      "tag": "До изменений",
+      "obs": "Две команды стоят в верхнем ряду, третья вынесена ниже. Отдельная карточка может выглядеть как неучаствующая сторона.",
+      "rec": "У трёх соперников равноценные колонки. Заголовок «Матч 1 из 3» задаёт положение в серии.",
+      "role": "Преподаватель",
+      "device": "Компьютер",
+      "route": "/competitions/:competitionId/show",
+      "src": "CompetitionShowPage.vue",
+      "w": 1440,
+      "h": 900,
+      "path": "before/lineup.png",
+      "before": true
+    },
+    {
+      "key": "before-mduel",
+      "no": 119,
+      "title": "Первый показ на телефоне",
+      "group": 9,
+      "tag": "До изменений",
+      "obs": "В портретной ориентации поле помещается по ширине. Счёт виден, но подписи героев мелкие, а верхняя строка состоит из пиктограмм.",
+      "rec": "Вверху видна подпись текущей панели. Дополнительные действия собраны в меню, у основных кнопок сохранена область касания.",
+      "role": "Ученик",
+      "device": "Телефон",
+      "route": "/runs/:runId/watch",
+      "src": "MatchWatchPage.vue",
+      "w": 390,
+      "h": 844,
+      "path": "before/mduel.png",
+      "before": true
+    }
+  ]
+};
+const all=rows.concat(before);
+// Only the standalone copy embeds screenshots. Local packages use relative paths.
+const embedded={};
+for(const r of all){
+ const encoded=embedded[r.key]
+ if(!encoded)continue
+ const s=atob(encoded), bytes=new Uint8Array(s.length)
+ for(let i=0;i<s.length;i++)bytes[i]=s.charCodeAt(i)
+ r.path=URL.createObjectURL(new Blob([bytes],{type:'image/png'}))
+ delete embedded[r.key]
+}
+const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0'), get=k=>all.find(r=>r.key===k);
+const title=r=>(r.before?'До · ':'')+pad(r.no)+' · '+r.title;
+const other=r=>r.before?get(r.key.slice(7)):get('before-'+r.key);
+function homeHash(){
+ if(mode==='demo')return 'demo-'+examples[activeExample][0]
+ if(mode==='catalog')return 'catalog';
+ if(mode!=='compare')return mode==='findings'?'changes':''
+ const left=$('left').value,right=$('right').value
+ return 'pair-'+(left==='before-'+right?right:left+'~'+right)
+}
+function setHash(k){history.replaceState(null,'',location.pathname+location.search+(k?'#'+k:''))}
+
+const label=r=>r.role+' · '+r.w+' × '+r.h;
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const norm=s=>s.toLowerCase().replaceAll('ё','е');
+let mode='catalog',list=rows,current=null,focus
+const pick=(id,head,values)=>{if(head)$(id).add(new Option(head,''));values.forEach(([v,t])=>$(id).add(new Option(t,v)))}
+for(let [id,head] of [['role','Все роли'],['device','Все устройства'],['tag','Все темы']]){
+ const opts=[...new Set(rows.map(r=>r[id]))].sort((a,b)=>a.localeCompare(b,'ru'));
+ pick(id,head,opts.map(k=>[k,k]))
+}
+pick('group','Все разделы',groups.map((g,i)=>[i,g]))
+pick('preset','Своя пара',pairs.map((a,i)=>[i,a[0]]))
+for (let key of ['left','right']){
+ pick(key,'',rows.map(r=>[r.key,title(r)+' · '+r.role]))
+ const group=document.createElement('optgroup');group.label='До обновления'
+ before.forEach(r=>group.append(new Option(title(r)+' · '+r.role,r.key)))
+ $(key).append(group)
+ if(key==='right')$(key).selectedIndex=-1
+}
+const link=(k,name)=>'<button data-open="'+k+'">'+(name||title(get(k)))+'</button>'
+function card(r){
+ let paired=pairs.findIndex(a=>a.slice(1).includes(r.key))
+ let action=mode==='compare'||paired<0?'':'<button data-compare="'+paired+'">'+(other(r)?'До и после':'Сравнить')+' ↔</button>'
+ const beforeAfter=mode==='compare' && list.length===2 && list.some(item=>item.before) && list.some(item=>!item.before)
+ const heading=r.before?'До изменений':beforeAfter?'После изменений':r.tag
+ const timeClass=r.before?'old':beforeAfter?'new':''
+ return '<article class="card"><header class="card-head"><div><div class="row"><span class="num">'+pad(r.no)+'</span><h3>'+esc(r.title)+'</h3></div><p class="small">'+label(r)+'</p></div><span class="badge '+timeClass+'" data-tag="'+r.tag+'">'+heading+'</span></header>'+
+ '<button class="preview '+(r.w<=420?'phone':'')+'" data-open="'+r.key+'" aria-label="Увеличить · '+esc(r.title)+'"><img loading="lazy" decoding="async" src="'+r.path+'" width="'+r.w+'" height="'+r.h+'" alt="'+esc(r.title)+'"><span>Увеличить ↗</span></button>'+
+ '<div class="notes"><p>'+esc(r.obs)+'</p><p><strong class="kicker">'+(r.before?'После обновления':'Как пользоваться')+'</strong>'+esc(r.rec)+'</p></div><div class="foot"><code>'+r.route+'</code>'+action+'</div></article>'
+}
+$('tune').onclick=()=>{$('tune').setAttribute('aria-expanded',String($('filters').classList.toggle('expanded')))}
+function filter(){
+ let active=['q','role','device','group','tag'].filter(k=>$(k).value).length; $('tune').textContent='Поиск и фильтры'+(active?' · '+active:'')
+ let q=norm($('q').value.trim()).split(/\s+/)
+ list=rows.filter(r=>['role','device','group','tag'].every(k=>!$(k).value||String(r[k])===$(k).value)&&q.every(word=>norm([title(r),r.obs,r.rec,r.src,r.route,r.tag,r.role,groups[r.group]].join(' ')).includes(word)))
+ $('count').textContent='Показано '+list.length+' из '+rows.length+'   ·   Нажмите на снимок для увеличения'
+ $('gallery').classList.toggle('onlyphone',$('device').value==='Телефон')
+ $('gallery').innerHTML=list.length?groups.map((g,i)=>{
+ let rs=list.filter(r=>r.group===i);return !rs.length?'':'<section><div class="groupbar"><span class="num">'+pad(i+1)+'</span><h2>'+g+'</h2><span class="small">'+rs.length+'</span></div><div class="grid">'+rs.map(card).join('')+'</div></section>'
+ }).join(''):'<p class="empty">Снимков по этим условиям нет. <button class="link" id="clear">Сбросить фильтры</button></p>'
+}
+function compare(){
+ let items=[$('left').value,$('right').value]
+ $('preset').value=String(pairs.findIndex(p=>p[1]===items[0]&&p[2]===items[1])).replace('-1','')
+ list=Array.from(new Set(items)).map(get)
+ $('duo').innerHTML=items.map(k=>card(get(k))).join('')
+ if(mode==='compare')setHash(homeHash())
+}
+function usepair(i){if(!pairs[i])return;$('left').value=pairs[i][1];$('right').value=pairs[i][2];compare()}
+$('left').onchange=$('right').onchange=compare
+$('preset').onchange=()=>usepair($('preset').value)
+$('filters').oninput=filter;$('filters').onreset=()=>setTimeout(filter,0);$('filters').onsubmit=e=>e.preventDefault()
+$('issues').innerHTML=issues.map((f,i)=>'<article class="card issue"><div class="row"><h2>'+esc(f.title)+'</h2><span class="level l'+(f.level==='Высокий'?0:f.level==='Средний'?1:2)+'">'+f.level+' приоритет</span></div><p>'+esc(f.obs)+'</p><p><strong class="kicker">Проверка</strong>'+esc(f.rec)+'</p><div class="shortcuts">'+f.keys.map(k=>link(k)).join('')+(i===0?'<button id="showsig">Все 13 шаблонов ↓</button>':'')+'</div></article>').join('')
+$('sig').innerHTML=sig.map(([game,slug,slot,params])=>'<tr><td>'+esc(game)+'</td><td><code>'+slot+'</code></td><td><code>'+esc(params[0])+'</code></td></tr>').join('')
+$('showsig').onclick=()=>{$('proof').open=true;$('proof').scrollIntoView()}
+function show(next,pair){
+ mode=next
+ for(const el of document.querySelectorAll('nav button')){let key=el.dataset.mode;el.setAttribute('aria-pressed',mode===key);$(key).hidden=mode!==key}
+ let copy={demo:['Обзор изменений',''],catalog:['Каталог интерфейсов','126 снимков · 69 от ученика, 44 от администратора, 11 от преподавателя и 2 без входа'],findings:['Что изменилось','Готовые изменения по приоритетам первоначального обзора. Откройте любой пример, чтобы увидеть результат.'],compare:['Сравнение экранов','47 готовых пар, в том числе 16 сравнений до и после. Можно выбрать любые два снимка.']}[mode]
+ $('title').textContent=copy[0];$('subtitle').textContent=copy[1]
+ $('quick').innerHTML=mode==='catalog'?'<button data-open="multi">Проверка кода ↗</button><button data-compare="0">До и после ↔</button>':'<button data-mode="catalog">← К каталогу</button>'
+ if(mode==='demo')renderDemo(activeExample)
+ if(mode==='catalog'){filter();if(pair==null)$('gallery').scrollLeft=0}
+ if(mode==='compare'){if(pair!=null||!$('right').value)usepair(pair??0);else compare()}
+ if(mode==='findings')list=rows
+ setHash(homeHash())
+ window.scrollTo(0,0)
+}
+const dialog=$('viewer'),stage=$('stage')
+function resize(zoom){stage.classList.toggle('zoom',zoom);$('zoom').textContent=zoom?'Вписать':'1:1';stage.scrollTo(0,0)}
+function display(key){
+ let r=get(key);if(!r)return
+ if(!list.includes(r)&&!list.includes(other(r))) list=rows
+ $('swap').hidden=!other(r)
+ $('swap').textContent=r.before?'После':'До'
+ current=r;let i=list.indexOf(list.includes(r)?r:other(r))
+ $('prev').disabled=i===0;$('next').disabled=i>=list.length-1
+ $('shotTitle').textContent=title(r)
+ $('shotMeta').textContent=label(r)+' · '+r.src+' · '+r.route
+ $('image').src=r.path;$('image').alt=r.title+' · '+r.role
+ $('description').innerHTML='<p><span class="kicker">'+(r.before?'До изменений':'На экране')+'</span>'+esc(r.obs)+'</p><p><span class="kicker">'+(r.before?'После обновления':'Как пользоваться')+'</span>'+esc(r.rec)+'</p>'
+ if(!dialog.open){focus=document.activeElement;dialog.showModal();$('close').focus()}
+ $('description').scrollTop=0;resize(false)
+ setHash(key)
+}
+function step(n){let r=list[list.indexOf(list.includes(current)?current:other(current))+n];if(r)display(r.key)}
+$('next').onclick=()=>step(1);$('prev').onclick=()=>step(-1)
+$('image').onclick=$('zoom').onclick=()=>resize(!stage.classList.contains('zoom'))
+$('close').onclick=()=>dialog.close()
+dialog.onclose=()=>{setHash(homeHash());if(focus)focus.focus({preventScroll:true})}
+$('swap').onclick=()=>{
+ const next=other(current)
+ if(next)display(next.key)
+}
+dialog.onkeydown=e=>{if(!stage.classList.contains('zoom')&&['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();step(e.key==='ArrowRight'?1:-1)}}
+document.addEventListener('click',e=>{
+ let btn=e.target.closest('button');if(!btn)return
+ if(btn.id==='clear')$('filters').reset()
+ if(btn.dataset.open)display(btn.dataset.open)
+ if(btn.dataset.mode)show(btn.dataset.mode)
+ if(btn.dataset.compare!=null)show('compare',+btn.dataset.compare)
+})
+$('up').onclick=()=>window.scrollTo(0,0);addEventListener('scroll',()=>{$('up').hidden=scrollY<650},{passive:true})
+
+const examples=[
+  [
+    "multi",
+    "Проверка кода без второго ряда вкладок",
+    "Вкладки сценариев повторяли оформление режимов. Ссылка на итоги занимала отдельную строку.",
+    "Стрелки и список переключают сценарий. Бейдж «Итоги 5/5» справа от режимов освобождает строку.",
+    [
+      [
+        "tooltip",
+        "Подсказка"
+      ],
+      [
+        "report",
+        "Таблица итогов"
+      ],
+      [
+        "history",
+        "История"
+      ],
+      [
+        "darkseries",
+        "Тёмная тема"
+      ]
+    ],
+    [
+      300,
+      4,
+      840,
+      466
+    ],
+    [
+      300,
+      50,
+      840,
+      466
+    ]
+  ],
+  [
+    "lcheck",
+    "Кнопки остаются на виду",
+    "При высоте окна 768 пикселей виден только верхний край кнопок. Для повторного запуска приходилось прокручивать окно.",
+    "Кнопки «Повторить задачу» и «К коду» закреплены внизу. Карта, результат и плеер прокручиваются отдельно от кнопок.",
+    [
+      [
+        "multi",
+        "Большой экран"
+      ],
+      [
+        "mseriescheck",
+        "Телефон"
+      ],
+      [
+        "map",
+        "Своя карта"
+      ]
+    ]
+  ],
+  [
+    "mcheck",
+    "Выбор ситуации на телефоне",
+    "Два ряда вкладок переносились на четыре строки. Карта начиналась почти у края экрана.",
+    "Короткие названия режимов и итоги помещаются в одну строку. Ситуацию можно выбрать по имени или стрелками.",
+    [
+      [
+        "mseriescheck",
+        "Серия ходов"
+      ],
+      [
+        "report",
+        "Все сценарии"
+      ],
+      [
+        "firsthistory",
+        "Первая проверка"
+      ]
+    ]
+  ],
+  [
+    "classiccode",
+    "Стартовый код совпадает со справкой",
+    "В «Гонке за кристаллами» инструкция описывала три аргумента, а пример в справке предлагал только state.",
+    "В справке и редакторе один вызов make_move(x, y, board). Проверены 54 роли во всех 47 пакетах игр.",
+    [
+      [
+        "gemdata",
+        "Пример входных данных"
+      ],
+      [
+        "guide",
+        "Справка"
+      ],
+      [
+        "myfile",
+        "Редактор"
+      ]
+    ],
+    [
+      742,
+      66,
+      691,
+      396
+    ]
+  ],
+  [
+    "bad",
+    "Первая ошибка останавливает повтор",
+    "Строка 3 была подсвечена, но повтор продолжался. Объяснение IndexError было только на английском.",
+    "Повтор останавливается на ошибке. Рядом с текстом Python есть русское пояснение и ссылка на нужную строку.",
+    [
+      [
+        "attempts",
+        "Попытки ученика"
+      ],
+      [
+        "attemptst",
+        "Попытки класса"
+      ],
+      [
+        "mattempts",
+        "На телефоне"
+      ]
+    ],
+    [
+      740,
+      0,
+      700,
+      400
+    ]
+  ],
+  [
+    "wrong",
+    "Исправление кода доступа",
+    "Сообщение под полем не подсказывало, что делать дальше. Вместо названия лобби отображалось «Лобби».",
+    "Появилось название лобби и предложение сверить код с преподавателем. Ввод сохраняется, фокус возвращается в поле.",
+    [
+      [
+        "codeentry",
+        "Вход по коду"
+      ],
+      [
+        "newcode",
+        "Создание закрытого лобби"
+      ],
+      [
+        "restoreguard",
+        "Возврат к черновику"
+      ]
+    ],
+    [
+      742,
+      53,
+      698,
+      390
+    ],
+    [
+      0,
+      53,
+      698,
+      390
+    ]
+  ],
+  [
+    "mhome",
+    "Три лобби на одном экране",
+    "На телефоне целиком помещалась одна большая карточка. До следующих лобби приходилось прокручивать страницу.",
+    "На ширине 390 пикселей видны три кнопки входа. У каждого лобби остались миниатюра, статус и число игроков.",
+    [
+      [
+        "student",
+        "Вид ученика"
+      ],
+      [
+        "admin",
+        "Вид администратора"
+      ],
+      [
+        "darkphone",
+        "Тёмная тема"
+      ]
+    ]
+  ],
+  [
+    "queue",
+    "Один переход к своему матчу",
+    "На странице были две кнопки «Смотреть» и ещё один переход в строке того же матча.",
+    "Имена игроков и «Смотреть мой матч» стоят рядом. В списке ниже можно открыть разбор завершённой игры.",
+    [
+      [
+        "classicplayer",
+        "Лобби ученика"
+      ],
+      [
+        "paused",
+        "Пауза у ученика"
+      ],
+      [
+        "pausedstaff",
+        "Пауза у организатора"
+      ]
+    ],
+    [
+      0,
+      150,
+      1440,
+      740
+    ]
+  ],
+  [
+    "spare",
+    "Кто играет за команду",
+    "Место, герой и действия с кодом занимали несколько строк. Для запасного героя приходилось искать, кто выйдет на поле.",
+    "Место, герой и статус стоят рядом. Проверка и публикация занимают одну строку. Под кодом видно, что в дуэли сыграет Олень v1.",
+    [
+      [
+        "moptions",
+        "Варианты проверки"
+      ],
+      [
+        "published",
+        "После публикации"
+      ],
+      [
+        "captain",
+        "Капитан команды"
+      ]
+    ]
+  ],
+  [
+    "mplayers",
+    "Состав лобби на телефоне",
+    "Каждый игрок занимал карточку с пятью показателями. Из четырёх участников целиком помещался один.",
+    "Меню «⋯» теперь вверху справа. Фильтр рядом со счётчиком освободил строку. Подробности открываются по нажатию на имя.",
+    [
+      [
+        "participantActions",
+        "Меню участников"
+      ],
+      [
+        "mplayeropen",
+        "Раскрытая строка"
+      ],
+      [
+        "players",
+        "Большой экран"
+      ],
+      [
+        "tourney",
+        "Настройка турнира"
+      ]
+    ]
+  ],
+  [
+    "system",
+    "Источники игр на всю ширину",
+    "История делила место с таблицей. Последние действия уходили за правый край, а отсутствие синхронизации обозначалось словом never.",
+    "История раскрывается под нужным источником. Статус, синхронизация и меню доступны в строке. Форма добавления свёрнута.",
+    [
+      [
+        "sysexp",
+        "История"
+      ],
+      [
+        "status",
+        "Исполнители"
+      ],
+      [
+        "darksystem",
+        "Тёмная тема"
+      ]
+    ],
+    [
+      0,
+      45,
+      1440,
+      777
+    ]
+  ],
+  [
+    "msystem",
+    "Синхронизация с телефона",
+    "Настольная таблица была вдвое шире доступного места. Чтобы найти меню, приходилось прокручивать её по горизонтали.",
+    "У каждого источника своя карточка. Вместе видны ветка, статус, кнопка синхронизации и дополнительные действия.",
+    [
+      [
+        "system",
+        "Источники игр"
+      ],
+      [
+        "sysexp",
+        "История"
+      ],
+      [
+        "machine",
+        "Добавление машины"
+      ]
+    ]
+  ],
+  [
+    "replays",
+    "Размер записи виден в списке",
+    "Для непустой записи «Заколдованного леса» список показывал ноль кадров и событий. Проверить размер можно было только внутри.",
+    "Список показывает фактические счётчики, имена команд и лобби. Прочерк означает, что данных о размере нет.",
+    [
+      [
+        "replaydetails",
+        "Детали записи"
+      ],
+      [
+        "manual",
+        "Разбор матча"
+      ],
+      [
+        "source",
+        "Исходный код"
+      ]
+    ],
+    [
+      8,
+      259,
+      1190,
+      629
+    ]
+  ],
+  [
+    "bracket",
+    "Решения по ничьим",
+    "Одно и то же объяснение повторялось в шапке турнира и в каждом матче. Было сложно понять, сколько решений осталось.",
+    "Вверху указано число ничьих. У матчей остались счёт и «Решить ничью». Организатор выбирает нужное число победителей.",
+    [
+      [
+        "tie",
+        "Один победитель"
+      ],
+      [
+        "mtie2",
+        "Два победителя"
+      ],
+      [
+        "finaltree",
+        "После финала"
+      ],
+      [
+        "darktree",
+        "Тёмная тема"
+      ]
+    ],
+    [
+      0,
+      110,
+      1440,
+      784
+    ]
+  ],
+  [
+    "lineup",
+    "Три равноправных соперника",
+    "Две команды стояли рядом, а третья отдельно под ними. На общем экране её можно было принять за запасную.",
+    "Все три команды показаны в одном ряду. Над составами указан номер матча в серии. Начало игры контролирует ведущий.",
+    [
+      [
+        "project720",
+        "Экран 1280 × 720"
+      ],
+      [
+        "intermediate",
+        "Место в серии"
+      ],
+      [
+        "podium",
+        "Победители"
+      ]
+    ]
+  ],
+  [
+    "mduel",
+    "Разбор матча на телефоне",
+    "Мелкие подписи героев приходилось читать на общем поле. В верхней строке действия были обозначены только значками.",
+    "Касание счёта открывает состав команды. Лупа увеличивает поле. У текущей панели появилась подпись, у дополнительных действий — меню.",
+    [
+      [
+        "mroster",
+        "Состав"
+      ],
+      [
+        "zoom",
+        "Увеличение поля"
+      ],
+      [
+        "mmanual",
+        "По ходам"
+      ],
+      [
+        "duel",
+        "Большой экран"
+      ]
+    ]
+  ]
+]
+let activeExample=0
+for(const [i,[key,t]] of examples.entries())$('demo-jump').add(new Option(pad(i+1)+' · '+t,key))
+function renderDemo(i){
+ if(i<0||i>=examples.length)return
+ activeExample=i
+ const [k,t,b,a,related,oldRect,newRect]=examples[i]
+ const before=get('before-'+k),after=get(k)
+ const phone=after.w<430
+ $('demo-title').textContent=t
+ $('demo-meta').textContent=label(after)
+ $('demo-jump').value=k
+ $('demo-index').innerHTML='<strong>'+pad(i+1)+'</strong> / '+examples.length
+ $('demo-prev').disabled=i===0
+ $('demo-next').setAttribute('aria-label',i===examples.length-1?'Вернуться к началу':'Следующий пример')
+ $('demo-next').title=i===examples.length-1?'Вернуться к началу':'Следующий пример (→)'
+ $('demo-next').textContent=i===examples.length-1?'↺':'→'
+ $('demo-pair').classList.toggle('is-phone',phone)
+ $('demo-related').innerHTML=related.map(([key,name])=>link(key,esc(name))).join('')
+ $('demo-help').textContent=k==='multi'?'Наведите на «Итоги 5/5» для подсказки. Нажмите, чтобы открыть таблицу.':'Нажмите на снимок, чтобы открыть его целиком.'
+ list=[before,after,...related.map(([key])=>get(key))]
+ function preview(r,subtitle,rect){
+  const [x,y,w,h]=rect||[0,0,r.w,r.h]
+  const heading=r.before?'До':'После'
+  const interactive=k==='multi'&&!r.before
+  const badge=interactive?'<button id="demo-badge" aria-expanded="false" aria-label="Итоги, пройдено 5 из 5 сценариев. Открыть таблицу" style="left:'+100*(998-x)/w+'%;top:'+100*(133-y)/h+'%;width:'+10500/w+'%;height:'+3200/h+'%"></button>':''
+  const pos=phone?'':'width:'+100*r.w/w+'%;top:'+(-100*y/h)+'%;left:'+(-100*x/w)+'%'
+  return '<article class="demo-card '+(r.before?'':'is-new')+'">'+
+   '<div class="demo-copy"><h2>'+heading+'</h2><p>'+esc(subtitle)+'</p></div>'+
+   '<div class="demo-frame"><button class="demo-image" data-open="'+r.key+'" aria-label="Увеличить · '+heading+' · '+esc(r.title)+'" style="aspect-ratio:'+w+'/'+h+'">'+
+   '<img alt="'+esc(r.title)+'" src="'+r.path+'" style="'+pos+'"></button>'+badge+'</div></article>'
+ }
+ $('demo-pair').innerHTML=preview(before,b,oldRect)+preview(after,a,newRect||oldRect)
+ if(k==='multi')wireBadge(newRect)
+ setHash(homeHash())
+}
+function wireBadge([,y,,h]){
+ const badge=$('demo-badge'),frame=badge.previousElementSibling,img=frame.querySelector('img')
+ let opened=false,focus=false,hover=false,quiet=false
+ function update(){
+  const target=get(opened?'report':!quiet&&(hover||focus)?'tooltip':'multi')
+  img.src=target.path;img.alt=target.title
+  img.style.top=(-100*(opened?y-46:y)/h)+'%'
+  frame.dataset.open=target.key
+  frame.setAttribute('aria-label','Увеличить · '+target.title)
+  badge.setAttribute('aria-expanded',String(opened))
+  badge.setAttribute('aria-label','Итоги, пройдено 5 из 5 сценариев. '+(opened?'Свернуть таблицу':'Открыть таблицу'))
+ }
+ badge.onpointerenter=e=>{if(e.pointerType==='mouse'){hover=true;quiet=false;update()}}
+ badge.onpointerleave=()=>{hover=false;update()}
+ badge.onfocus=()=>{focus=badge.matches(':focus-visible');quiet=false;update()}
+ badge.onblur=()=>{focus=false;update()}
+ badge.onclick=()=>{opened=!opened;quiet=true;update()}
+ badge.onkeydown=e=>{if(e.key==='Escape'){opened=false;quiet=true;update()}}
+}
+function selectExample(next){
+ renderDemo(next)
+ window.scrollTo(0,0)
+}
+$('demo-prev').onclick=()=>selectExample(activeExample-1)
+$('demo-next').onclick=()=>selectExample((activeExample+1)%examples.length)
+$('demo-jump').onchange=e=>selectExample(e.target.selectedIndex)
+document.addEventListener('keydown',e=>{
+ if(mode!=='demo'||dialog.open||e.defaultPrevented||e.metaKey||e.altKey||e.ctrlKey||e.target.tagName==='SELECT')return
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+  e.preventDefault()
+  selectExample(activeExample+(e.key==='ArrowLeft'?-1:1))
+ }
+})
+$('demo-full').hidden=!document.fullscreenEnabled
+$('demo-full').onclick=async()=>{
+ try {
+  if(document.fullscreenElement)await document.exitFullscreen()
+  else await document.documentElement.requestFullscreen()
+ }catch{$('demo-full').hidden=true}
+}
+document.addEventListener('fullscreenchange',()=>{
+ const name=document.fullscreenElement?'Выйти из полноэкранного режима':'На весь экран'
+ $('demo-full').setAttribute('aria-label',name)
+ $('demo-full').title=name
+ $('demo-full').querySelector('path').setAttribute('d',document.fullscreenElement?'M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3':'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6')
+})
+
+
+const start=location.hash.slice(1)
+if(start.startsWith('pair-')){
+ const [l,r]=start.slice(5).split('~')
+ const left=!r&&get('before-'+l)?'before-'+l:l, right=r||l
+ if(get(left)&&get(right)){$('left').value=left;$('right').value=right}
+ show('compare')
+}else if(start==='changes')show('findings')
+else if(!start||start==='demo'||start.startsWith('demo-')){
+ activeExample=Math.max(0,examples.findIndex(s=>s[0]===start.slice(5)))
+ show('demo')
+}
+else{show('catalog');if(start)display(start)}
+</script></body></html>

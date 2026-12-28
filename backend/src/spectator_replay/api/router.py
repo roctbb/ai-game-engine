@@ -56,6 +56,7 @@ def get_replay_by_run_id(
     response.frames = cast(list[dict[str, object]], visible["frames"])
     response.events = cast(list[dict[str, object]], visible["events"])
     response.summary = cast(dict[str, object], visible["summary"])
+    response.summary.update(frame_count=len(response.frames), event_count=len(response.events))
     return response
 
 
@@ -70,13 +71,58 @@ def list_replays(
     items = container.spectator_replay.list_replays(
         ListReplaysQuery(game_id=game_id, run_kind=run_kind, limit=limit)
     )
-    run_ids = {item.run_id for item in items if item.run_kind is RunKind.COMPETITION_MATCH}
-    if not run_ids:
-        return [_to_response(item) for item in items]
-    runs = container.execution.list_runs(run_ids=run_ids, include_result_payload=False)
-    visible = {run.run_id for run in container.competition.published_runs(runs)}
-    return [_to_response(item) for item in items
-            if item.run_kind is not RunKind.COMPETITION_MATCH or item.run_id in visible]
+    if not items:
+        return []
+    runs = container.execution.list_runs(run_ids={item.run_id for item in items}, include_result_payload=False)
+    visible = {run.run_id: run for run in container.competition.published_runs(runs)}
+    # Competition runs use the tournament ID in lobby_id. Resolve labels in batches,
+    # without fetching replays, workspaces, source code or full lobby rosters.
+    tournaments = container.competition.competition_labels({
+        run.lobby_id for run in visible.values() if run.run_kind is RunKind.COMPETITION_MATCH and run.lobby_id
+    })
+    lobby_ids = {run.lobby_id for run in visible.values() if run.run_kind is RunKind.TRAINING_MATCH and run.lobby_id}
+    lobby_ids.update(lobby_id for _, lobby_id in tournaments.values() if lobby_id)
+    titles = container.training_lobby.lobby_titles(lobby_ids)
+    labels = {run.run_id: _participant_labels(run) for run in visible.values()}
+    names = container.team_workspace.team_names({
+        key for participants in labels.values() for key, name in participants.items() if not name
+    })
+    results = []
+    for item in items:
+        run = visible.get(item.run_id)
+        if item.run_kind is RunKind.COMPETITION_MATCH and not run:
+            continue
+        response = _to_response(item)
+        if run:
+            tournament, lobby_id = tournaments.get(run.lobby_id or "", (None, run.lobby_id))
+            response.summary.update(
+                lobby_title=titles.get(lobby_id or ""),
+                competition_title=tournament,
+                participant_names=[
+                    name or names[key] for key, name in labels[run.run_id].items() if name or names.get(key)
+                ],
+            )
+        results.append(response)
+    return results
+
+
+def _participant_labels(run: Run) -> dict[str, str]:
+    if run.run_kind is RunKind.SINGLE_TASK:
+        return {run.team_id: run.requested_by}
+    summary = run.result_summary or {}
+    labels = {run.team_id: ""}
+    participants = summary.get("match_participants") or summary.get("participants")
+    if isinstance(participants, list):
+        for player in participants:
+            if isinstance(player, dict) and isinstance(player.get("team_id"), str):
+                name = player.get("display_name")
+                labels[player["team_id"]] = name if isinstance(name, str) else ""
+    # Legacy matches may only have a scoreboard.
+    scores = summary.get("scores") or summary.get("placements")
+    if isinstance(scores, dict):
+        for team_id in scores:
+            labels.setdefault(team_id, "")
+    return labels
 
 
 def _shadow_primary_run_id(run: Run) -> str | None:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canListLobby, studentLobbyAction, needsLobbyCode, internalNextPath, primaryNavigation, profileNavigation, roleLandingPath, ROUTE_ROLES } from './roleNavigation';
+import { canListLobby, studentLobbyAction, needsLobbyCode, internalNextPath, primaryNavigation, managementNavigation, roleLandingPath, ROUTE_ROLES } from './roleNavigation';
 
 describe('role-based user journeys', () => {
   it('starts each role at its main workflow', () => {
@@ -8,9 +8,9 @@ describe('role-based user journeys', () => {
     expect(roleLandingPath('admin')).toBe('/lobbies');
   });
 
-  it('lists every lobby on the staff landing page without a second profile link', () => {
+  it('lists every lobby on the staff landing page without a second management link', () => {
     for (const role of ['admin', 'teacher'] as const) {
-      expect(profileNavigation(role).some((item) => item.path.startsWith('/lobbies'))).toBe(false);
+      expect(managementNavigation(role).some((item) => item.path.startsWith('/lobbies'))).toBe(false);
       for (const status of ['open', 'draft', 'running', 'paused', 'stopped', 'updating', 'closed'] as const) {
         expect(canListLobby(role, { status, access: 'code' })).toBe(true);
         expect(canListLobby(role, { status, access: 'public' })).toBe(true);
@@ -45,20 +45,20 @@ describe('role-based user journeys', () => {
     expect(studentLobbyAction({ ...member, status: 'paused' })).toBe('return');
   });
 
-  it('keeps the game catalog in the admin profile, outside primary navigation', () => {
+  it('keeps the game catalog in the admin management menu, outside primary navigation', () => {
     for (const role of ['student', 'teacher', 'admin'] as const) {
       expect(primaryNavigation(role).some((item) => item.path === '/games')).toBe(false);
-      expect(profileNavigation(role).some((item) => item.path === '/games')).toBe(role === 'admin');
+      expect(managementNavigation(role).some((item) => item.path === '/games')).toBe(role === 'admin');
     }
     expect(ROUTE_ROLES.games).toEqual(['admin']);
   });
 
-  it('keeps infrastructure exclusively in the admin profile', () => {
+  it('keeps infrastructure exclusively in the admin management menu', () => {
     for (const role of ['student', 'teacher', 'admin'] as const) {
       expect(primaryNavigation(role).map((item) => item.path)).toEqual(role === 'student' ? ['/lobbies'] : ['/lobbies', '/tasks']);
-      expect(profileNavigation(role).some((item) => item.path === '/admin/game-sources')).toBe(role === 'admin');
+      expect(managementNavigation(role).some((item) => item.path === '/admin/game-sources')).toBe(role === 'admin');
     }
-    expect(profileNavigation('student')).toEqual([]);
+    expect(managementNavigation('student')).toEqual([]);
     expect(ROUTE_ROLES['admin-game-sources']).toEqual(['admin']);
     expect(ROUTE_ROLES['admin-catalog']).toContain('teacher');
   });

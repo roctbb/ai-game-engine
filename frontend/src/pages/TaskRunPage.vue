@@ -8,7 +8,11 @@
   >
     <header class="arena-workbar">
       <RouterLink :to="taskBackTarget" class="agp-back-link" :aria-label="reviewBackLabel" @click="onReviewBack"><AppIcon name="back" /></RouterLink>
-      <h1 :title="isReviewMode ? reviewTitle : game?.title">{{ isReviewMode ? reviewTitle : game?.title || 'Задача' }}</h1>
+      <h1 :title="workspaceTitle">
+        <button v-if="isMobile" type="button" class="workspace-title" :aria-expanded="titleOpen"
+          @click="titleOpen = !titleOpen">{{ workspaceTitle }}</button>
+        <template v-else>{{ workspaceTitle }}</template>
+      </h1>
       <span class="arena-save-time" role="status">{{ isReviewMode ? formatTime(currentRun?.created_at) : draftStateLabel }}</span>
       <template v-if="isReviewMode">
         <div v-if="canUseDemoStrategy" class="arena-review-navigation">
@@ -22,13 +26,15 @@
         <SnakeLoader v-if="!isBootstrapping && (isRunActive || isLaunching)" :label="runStatusLabel" />
         <button class="btn btn-outline-secondary" :aria-pressed="conditionPanelOpen" :disabled="isBootstrapping" @click="toggleConditionPanel">Условие</button>
         <button v-if="isRunActive" class="btn btn-outline-danger" :disabled="!canStop" @click="stopRun"><AppIcon name="stop" />Стоп</button>
-        <button v-else class="btn btn-primary" :disabled="!canLaunch || isSaving" title="⌘ / Ctrl + Enter" @click="launchRun()"><AppIcon name="play" />Запустить</button>
+        <button v-else class="btn btn-primary" :disabled="!canLaunch || isSaving" aria-label="Запустить на новом поле" title="Запустить на новом поле (⌘ / Ctrl + Enter)" @click="launchRun()">
+          <AppIcon name="play" />Запустить<span v-if="!isMobile"> на новом поле</span>
+        </button>
       </template>
     </header>
     <p v-if="errorMessage" class="text-danger mb-0" role="alert">
       {{ errorMessage }}
     </p>
-    <nav v-if="isMobile" class="arena-mobile-panes" aria-label="Рабочая панель">
+    <nav v-show="isMobile" class="arena-mobile-panes" aria-label="Рабочая панель">
       <button
         :aria-pressed="mobilePanel === 'code' && !conditionPanelOpen"
         @click="
@@ -43,6 +49,7 @@
       >
         Поле
       </button>
+      <div id="task-file-tools" v-show="inlineFile" />
     </nav>
     <LoadingSkeleton
       v-if="isBootstrapping"
@@ -63,6 +70,7 @@
       }"
     >
       <article class="arena-code-pane agp-card">
+        <Teleport to="#task-file-tools" :disabled="!inlineFile">
         <header class="arena-pane-head">
           <strong>strategy.py<span v-if="isReviewMode && diagnostic" class="arena-review-file-error" role="img" :aria-label="'Ошибка кода' + (diagnostic.line ? ', строка ' + diagnostic.line : '')">×</span></strong>
           <ArenaTutor v-if="game && !isInspecting" :game-id="game.game_id" :slot="isReviewMode ? reviewSlot : selectedSlotKey"
@@ -98,6 +106,7 @@
             </div>
           </details>
         </header>
+        </Teleport>
         <CodeEditor
           v-if="isReviewMode" ref="tutorEditor"
           :model-value="reviewCode"
@@ -146,10 +155,11 @@
         />
         <template v-if="!conditionPanelOpen">
           <header v-if="!isReviewMode || !diagnostic" class="arena-pane-head">
-            <strong v-if="isReviewMode && currentRun" :class="'arena-review-outcome--' + attemptPresentation(currentRun).tone">{{ attemptPresentation(currentRun).icon }} {{ attemptPresentation(currentRun).label }} · {{ attemptPresentation(currentRun).score }}</strong>
-            <strong v-else>{{
-              isRunActive ? runStatusLabel : currentRun ? "Результат" : "Поле"
-            }}</strong
+            <strong v-if="currentRun && !isRunActive && !isLaunching" :class="'arena-review-outcome--' + attemptPresentation(currentRun).tone">
+              {{ attemptPresentation(currentRun).icon }} {{ attemptPresentation(currentRun).label }}
+              <template v-if="attemptPresentation(currentRun).score !== '—'"> · {{ attemptPresentation(currentRun).score }}</template>
+            </strong>
+            <strong v-else>{{ isLaunching ? 'Запускаем…' : isRunActive ? runStatusLabel : 'Пример до запуска' }}</strong
             ><span v-if="currentRun && !isReviewMode" class="small text-muted">{{
               formatTime(currentRun.created_at)
             }}</span
@@ -159,7 +169,7 @@
               :disabled="!canLaunch"
               @click="launchRun(currentRun.run_id)"
             >
-              Повторить поле
+              Запустить на том же поле
             </button>
             <button v-if="isReviewMode" class="agp-panel-toggle" @click="isViewerFullscreen ? closeViewerFullscreen() : openViewerFullscreen()">{{ isViewerFullscreen ? 'Вернуть код' : 'На весь экран' }}</button>
           </header>
@@ -173,6 +183,7 @@
             >
               Строка {{ diagnostic.line }}
             </button>
+            <span v-if="diagnostic.hint" class="diagnostic-hint">{{ diagnostic.hint }}</span>
             <button v-if="currentRun?.snapshot_id && ['learn', 'debug'].includes(tutorMode)" @click="askAboutError">Объяснить ошибку</button>
             <details v-if="!isReviewMode">
               <summary>Подробности</summary>
@@ -202,6 +213,9 @@
           </p>
         </div>
         <template v-if="!conditionPanelOpen">
+          <p v-if="!currentRun && !isReviewMode && !isLaunching" class="small text-muted first-run">
+            Запустите программу, чтобы увидеть её ходы и результат.
+          </p>
           <ReplayControls
             v-if="replayFrames.length"
             v-model:frame-index="replayFrameIndex"
@@ -260,12 +274,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import ActionMenu, { type ActionMenuItem } from '../components/ActionMenu.vue';
-import { attemptPresentation } from '../lib/attemptPresentation';
+import { attemptPresentation, codeErrorHint } from '../lib/attemptPresentation';
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import SnakeLoader from "../components/SnakeLoader.vue";
 import { formatTime } from "../lib/attemptPresentation";
-import { frameIndex } from '../lib/tutor';
+import { frameIndex, errorTick } from '../lib/tutor';
 import type { TutorMode } from '../lib/api';
 import ArenaTutor from '../components/ArenaTutor.vue';
 import CodeEditor from "../components/CodeEditor.vue";
@@ -405,6 +419,8 @@ const reviewTitle = computed(() => {
   const author = currentRun.value?.requested_by;
   return author ? 'Попытка · ' + author : 'Разбор запуска';
 });
+const titleOpen = ref(false);
+const workspaceTitle = computed(() => isReviewMode.value ? reviewTitle.value : game.value?.title || 'Задача');
 const reviewBackLabel = computed(() => reviewReturnToEditor.value && reviewingRunCode.value ? 'К редактору' : typeof route.query.back === 'string' && route.query.back.includes('/attempts') ? 'К истории попыток' : 'К задаче');
 function onReviewBack(event: MouseEvent): void {
   if (reviewReturnToEditor.value && reviewingRunCode.value) { event.preventDefault(); resumeDraft(); }
@@ -412,7 +428,7 @@ function onReviewBack(event: MouseEvent): void {
 const reviewMenuItems = computed<ActionMenuItem[]>(() => [
   { id: 'condition', label: 'Условие и API', disabled: isBootstrapping.value },
   { id: 'draft', label: 'Мой редактор', disabled: isBootstrapping.value || isInspecting.value },
-  { id: 'repeat', label: 'Повторить поле с моим кодом', disabled: !canLaunch.value || isInspecting.value || !reviewingRunCode.value || !currentRun.value },
+  { id: 'repeat', label: 'Запустить на том же поле с моим кодом', disabled: !canLaunch.value || isInspecting.value || !reviewingRunCode.value || !currentRun.value },
 ]);
 async function handleReviewAction(action: string): Promise<void> {
   if (action === 'condition') toggleConditionPanel();
@@ -517,14 +533,19 @@ const replayPlaybackClock = createReplayClock(
 );
 const isMobile = ref(window.matchMedia("(max-width: 900px)").matches);
 const mobilePanel = ref<
-  "code" | "viewer" | "console" | "analysis" | "reference"
+  "code" | "viewer" | "reference"
 >("code");
 const mobileMedia = window.matchMedia("(max-width: 900px)");
+const fileMedia = window.matchMedia("(min-width: 375px)");
+const fitsFile = ref(fileMedia.matches);
+const inlineFile = computed(() => isMobile.value && fitsFile.value && !isReviewMode.value &&
+  mobilePanel.value === "code" && !conditionPanelOpen.value);
 watch(mobilePanel, (panel) => {
   conditionPanelOpen.value = panel === "reference";
 });
 function updateMobileMode(): void {
   isMobile.value = mobileMedia.matches;
+  fitsFile.value = fileMedia.matches;
 }
 let isPollingRun = false;
 let pendingRunPoll = false;
@@ -677,6 +698,7 @@ const diagnostic = computed(() => {
     line,
     role: error?.role,
     tick: error?.tick,
+    hint: codeErrorHint(message),
     title: message.split("\n").filter(Boolean).at(-1) || "Ошибка выполнения",
   };
 });
@@ -1179,7 +1201,8 @@ function seekTutorTick(tick: number) {
   const index = frameIndex(replayFrames.value, tick);
   if (index >= 0) {
     seekReplay(index);
-    if (isMobile.value) mobilePanel.value = 'analysis';
+    analysisOpen.value = true;
+    if (isMobile.value) mobilePanel.value = 'viewer';
   }
 }
 async function askAboutError() {
@@ -1205,7 +1228,7 @@ function seekProblem(frame: number): void {
   analysisOpen.value = true;
   closeConditionPanel();
   seekReplay(frame);
-  if (isMobile.value) mobilePanel.value = "analysis";
+  if (isMobile.value) mobilePanel.value = "viewer";
 }
 async function inspectRunLine(
   location: { line: number; role?: string },
@@ -1235,7 +1258,8 @@ async function inspectRunLine(
       Object.values(snapshot.codes_by_slot)[0] ??
       "";
     reviewCapturedAt.value = snapshot.captured_at;
-    reviewLine.value = location.line;
+    reviewLine.value = diagnostic.value?.line && location.line === 1 ? diagnostic.value.line : location.line;
+    if (diagnostic.value) pauseAtProblem();
     reviewingRunCode.value = true;
     const relatedAttempts = await listSingleTaskAttempts({
       game_id: inspectedRun.game_id,
@@ -1512,6 +1536,14 @@ function stopRunPolling(): void {
   pollingHandle = null;
 }
 
+function pauseAtProblem() {
+  const tick = diagnostic.value?.tick ?? 0;
+  const frames = replayFrames.value;
+  const target = errorTick(game.value?.slug ?? '', tick, frames);
+  const position = frames.findIndex(frame => frame.tick >= target);
+  seekReplay(position < 0 ? frames.length - 1 : position);
+}
+
 async function loadReplay(runId: string): Promise<void> {
   if (
     currentRun.value?.run_id === runId &&
@@ -1525,13 +1557,13 @@ async function loadReplay(runId: string): Promise<void> {
   isReplayLoading.value = true;
   replayError.value = "";
   try {
-    replay.value = await getRunReplay(runId);
+    const loadedReplay = await getRunReplay(runId);
+    if (currentRun.value?.run_id !== runId) return;
+    replay.value = loadedReplay;
     replayFrameIndex.value = 0;
+    if (diagnostic.value) pauseAtProblem();
+    else if (replayFrames.value.length > 1) startReplayPlayback();
     sendRendererState();
-    if (replayFrames.value.length > 1) {
-      startReplayPlayback();
-    } else {
-    }
   } catch (error) {
     replayError.value =
       error instanceof Error ? error.message : "Повтор пока недоступен";
@@ -1771,6 +1803,7 @@ onMounted(async () => {
   window.addEventListener("pointerup", stopSplitResize);
   window.addEventListener("pointercancel", stopSplitResize);
   mobileMedia.addEventListener("change", updateMobileMode);
+  fileMedia.addEventListener("change", updateMobileMode);
   updateHeaderCondensed();
   await loadPage();
 });
@@ -1779,6 +1812,7 @@ onUnmounted(() => {
   inspectionToken += 1;
   clearInterval(statusTimer);
   mobileMedia.removeEventListener("change", updateMobileMode);
+  fileMedia.removeEventListener("change", updateMobileMode);
   window.removeEventListener("keydown", handlePageKeydown);
   window.removeEventListener("message", onRendererMessage);
   window.removeEventListener("pointermove", handleSplitPointerMove);
@@ -1806,6 +1840,10 @@ onUnmounted(() => {
   gap: 8px;
   min-height: 44px;
 }
+.first-run { margin: 0; padding: .5rem .85rem; text-align: center; }
+.diagnostic-hint { flex-basis: 100%; }
+.arena-field-pane > .arena-pane-head { flex-wrap: wrap; flex-shrink: 0; }
+.arena-field-pane .agp-panel-toggle { font-size: .79rem; }
 .arena-workbar h1 {
   font-size: 16px;
   line-height: 24px;
@@ -1947,6 +1985,26 @@ onUnmounted(() => {
   .arena-workbar h1 {
     flex: 1;
   }
+  .arena-workbar:has(.workspace-title[aria-expanded=true]) h1 { flex-basis: calc(100% - 60px); }
+  .workspace-title {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    width: 100%;
+    font: inherit;
+    min-height: 44px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .workspace-title[aria-expanded=true] { white-space: normal; overflow-wrap: anywhere; }
+  #task-file-tools { order: -1; }
+  #task-file-tools .arena-pane-head { padding: 0; border: 0; }
+  #task-file-tools summary { min-width: 44px; line-height: 44px; text-align: center; }
+  #task-file-tools .arena-file-menu > div { left: -5rem; right: auto; }
   .arena-save-time {
     display: none;
   }
@@ -1960,7 +2018,7 @@ onUnmounted(() => {
     display: flex;
     gap: 8px;
   }
-  .arena-mobile-panes button {
+  .arena-mobile-panes > button {
     flex: 1;
     min-height: 44px;
     border: 1px solid var(--agp-border);
@@ -1968,13 +2026,32 @@ onUnmounted(() => {
     color: var(--agp-text);
     border-radius: 6px;
   }
-  .arena-mobile-panes button[aria-pressed="true"] {
+  .arena-mobile-panes > button[aria-pressed="true"] {
     background: var(--agp-primary-soft);
     color: var(--agp-primary);
   }
-  .arena-field-pane {
-    display: none;
+  .arena-field-pane > .arena-pane-head:has(.agp-panel-toggle) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 4px;
+    padding: 4px 8px;
   }
+  .arena-field-pane > .arena-pane-head:has(.small) .agp-panel-toggle { grid-area: 1 / 2 / 3 / 3; }
+  .arena-field-pane .agp-panel-toggle { max-width: 46vw; white-space: normal; padding: 4px 8px; line-height: 1.25; }
+  .arena-field-pane :deep(.agp-replay-player) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .35rem;
+    padding: .35rem .7rem;
+    flex-shrink: 0;
+  }
+  .arena-field-pane :deep(.agp-replay-track) { grid-row: 1; grid-column: 1; }
+  .arena-field-pane :deep(.agp-replay-position) { grid-row: 1; grid-column: 2; margin: 0; }
+  .arena-field-pane :deep(.agp-replay-transport) { grid-row: 2; grid-column: 1; }
+  .arena-field-pane :deep(.agp-speed-control) { grid-row: 2; grid-column: 2; }
+  .arena-field-pane :deep(.agp-icon-button) { width: 44px; height: 44px; }
+  .arena-field-pane { display: none; }
   .arena-workspace--field .arena-code-pane {
     display: none;
   }

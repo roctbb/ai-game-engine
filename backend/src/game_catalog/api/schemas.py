@@ -68,6 +68,7 @@ class GameTopicsResponse(BaseModel):
 
 class GameSlotTemplateResponse(BaseModel):
     slot_key: str
+    title: str
     language: str
     code: str
 
@@ -83,6 +84,7 @@ class GameDemoStrategyResponse(BaseModel):
 
 class GameTemplatesResponse(BaseModel):
     game_id: str
+    game_title: str
     game_slug: str
     code_api_mode: str
     player_instruction: str | None = None

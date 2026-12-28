@@ -274,7 +274,7 @@
         font-weight: 500;
         line-height: 1.6;
       }
-      .inventory:first-of-type {
+      .team-score + .inventory {
         margin-top: 0.6cqh;
         border-top: 1px solid #ffffff24;
         padding-top: 0.45cqh;
@@ -327,24 +327,22 @@
       height: calc(100dvh - 57px);
       padding-top: max(0px, 60px - 6dvh);
     }
-    body[data-controls='overlay'] header {
-      width: min(100%, 100vw - 476px);
-      justify-self: center;
-    }
-    body[data-controls='compact'] header {
-      width: min(100%, 100vw - 100px);
-      justify-self: center;
-    }
-    @media (max-width: 960px) {
-      body[data-controls='overlay'] header {
-        width: min(100%, 100vw - 300px);
+    /* Keep the scoreboard between the actual toolbars, accounting for the
+       margins of a centred board on wide displays. */
+    @media (min-width: 721px) {
+      body:is([data-controls='overlay'], [data-controls='compact']) header {
+        --left: max(0px, 50% - 50vw + var(--hud-left, 238px));
+        --right: max(0px, 50% - 50vw + var(--hud-right, 294px));
+        width: calc(100% - var(--left) - var(--right));
+        margin-left: var(--left);
         justify-self: start;
-        margin-left: max(0px, 50% - 50vw + 66px);
-        font-size: min(2.4cqh, 1.65vw);
+        container-type: inline-size;
+        text-align: center;
       }
-      body[data-controls='overlay'] #event {
-        font-size: min(2.6cqh, 1.75vw);
-      }
+    }
+    @media (min-width: 721px) and (min-height: 641px) and (min-aspect-ratio: 23/20) {
+      body[data-controls] header :is(#bell, #turn) { font-size: min(2.65cqh, 3cqw); }
+      body[data-controls] #event { font-size: min(2.8vmin, 3.2cqw); }
     }
     @media (max-width: 720px), (max-height: 640px), (aspect-ratio < 23/20) {
       body[data-controls='overlay'] {
@@ -392,16 +390,62 @@
     }
     .inventory.bot-off[data-bot]::after { color: #fff; background: #b62037; }
     .inventory.bot-off canvas { filter: grayscale(1); }
+    @media (min-aspect-ratio: 7/5) and (min-height: 480px) {
+      body[data-controls='external'] #teams { gap: 1.5cqh; }
+      body[data-controls='external'] article { padding-block: 1.15cqh; }
+      body[data-controls='external'] :is(strong, b) { font-size: 3.2cqh; }
+      body[data-controls='external'] small { font-size: 2.55cqh; font-weight: 600; }
+      body[data-controls='external'] .inventory { font-size: 2.4cqh; line-height: 1.5; }
+      body[data-controls='external'] .inventory canvas { width: 3.8cqh; height: 3.8cqh; }
+    }
+    #board-viewport { display: contents; }
+    body[data-zoom] #board-viewport {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+      align-self: center;
+      overflow: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-x pan-y;
+      border-radius: 2%;
+    }
+    body[data-zoom] #board { width: 190%; }
+    .team-score {
+      display: block;
+      border: none;
+      padding: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      width: 100%;
+      cursor: pointer;
+    }
+    .team-score:disabled { cursor: default; opacity: 1; }
+    .team-score:enabled:is(:hover, :focus-visible) { background: #ffffff19; border-radius: .4em; }
+    @media (max-width: 720px) {
+      body[data-controls='overlay'], body[data-controls='compact'] {
+        margin-top: 0;
+        padding-top: 0;
+        height: 100dvh;
+      }
+      body[data-controls='compact'] header { width: 100%; }
+      .team-score:enabled { min-height: 44px; }
+      body[data-controls='overlay'] header { font-size: clamp(11px, 3.2vw, 14px); }
+      body[data-controls='overlay'] #teams article { font-size: clamp(11px, 3.4vw, 15px); }
+    }
   </style>
   <canvas id="sky"></canvas>
   <main>
     <header><span id="bell"></span><span id="event" aria-live="polite"></span><span id="turn"></span></header>
+    <div id="board-viewport">
     <canvas
       id="board"
       width="1624"
       height="1624"
       aria-label="Поле игры с домиками и новогодней ёлкой"
     ></canvas>
+    </div>
     <section id="teams"></section>
   </main>
   <canvas id="weather"></canvas>
@@ -1045,7 +1089,7 @@
     // Each frame describes the path since the previous tick, including one-cell hits.
     // One simultaneous volley. Run the step once and keep every shooter on the
     // field until the last close-up, even if the first shot hit that shooter.
-    const frameMs = 400;
+    const frameMs = 457;
     const stepAt = 0.21,
       impactAt = 0.49;
     const freezeAt = new Map();
@@ -1980,7 +2024,14 @@
             line = document.createElement('small');
           light.className = 'card-light';
           title.dataset.sign = teamSigns[palette.indexOf(colors[id])];
-          article.append(light, score, title, line);
+          const heading = document.createElement('button');
+          heading.type = 'button';
+          heading.className = 'team-score';
+          heading.disabled = !document.body.hasAttribute('data-roster');
+          heading.setAttribute('aria-label', 'Состав команды ' + f.teams[id].name);
+          heading.onclick = () => parent.postMessage({ type: 'agp.renderer.team', payload: { team_id: id } }, '*');
+          heading.append(score, title, line);
+          article.append(light, heading);
           const members = f.players.filter((p) => p.team_id === id);
           for (const p of members) article.append(makeRow(p, colors[id]));
           cards.set(id, { article, light, title, score, line });
@@ -2096,7 +2147,8 @@
         : f.finish_reason === 'turn_limit' ? 'Итоги по очкам' : 'Итоги матча';
       if ($('#event').textContent !== caption) $('#event').textContent = caption;
       $('#event').style.color = warning || f.finish_reason === 'star' ? '#ffe393' : '';
-      $('#turn').textContent = 'Ход ' + f.tick + ' / ' + (f.turn_limit ?? f.tick + f.turns_left);
+      const turnLimit = f.turn_limit ?? f.tick + f.turns_left;
+      $('#turn').textContent = 'Ход ' + f.tick + (Number.isFinite(turnLimit) ? ' · Лимит ходов ' + turnLimit : '');
       if (lastBell !== f.bell) {
         lastBell = f.bell;
         if (!reduced)
@@ -2406,7 +2458,7 @@
     if (!reduced) requestAnimationFrame(effects);
     function ready() {
       parent.postMessage(
-        { type: 'agp.renderer.ready', payload: { version: '1.0.0', overlayControls: true } },
+        { type: 'agp.renderer.ready', payload: { version: '1.0.0', overlayControls: true, boardZoom: true } },
         '*',
       );
     }
@@ -2433,7 +2485,22 @@
       const m = e.data || {},
         p = m.payload || m;
       if (m.type === 'agp.renderer.init') playerNames = p.playerNames || {};
-      if (m.type === 'agp.renderer.layout') document.body.dataset.controls = p.controls;
+      if (m.type === 'agp.renderer.layout') {
+        document.body.dataset.controls = p.controls;
+        for (const edge of ['left', 'right']) {
+          const inset = p[edge + 'Inset'];
+          if (Number.isFinite(inset)) document.body.style.setProperty('--hud-' + edge, inset + 'px');
+        }
+        document.body.toggleAttribute('data-roster', !!p.roster);
+        for (const header of document.querySelectorAll('.team-score')) header.disabled = !p.roster;
+        const center = p.zoom && !document.body.hasAttribute('data-zoom');
+        document.body.toggleAttribute('data-zoom', !!p.zoom);
+        if (center) {
+          const viewport = $('#board-viewport');
+          viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+          viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2;
+        }
+      }
       if (m.type === 'agp.renderer.state') present(p);
     });
     if (parent === window)

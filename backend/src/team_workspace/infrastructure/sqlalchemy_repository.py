@@ -23,6 +23,11 @@ class SqlAlchemyTeamRepository:
             row = session.get(WorkspaceTeamOrm, team_id)
             return None if row is None else _map_team_from_orm(row)
 
+    def team_names(self, ids: set[str]) -> dict[str, str]:
+        query = select(WorkspaceTeamOrm.team_id, WorkspaceTeamOrm.name).where(WorkspaceTeamOrm.team_id.in_(ids))
+        with self._session_factory() as session:
+            return {key: name for key, name in session.execute(query)}
+
     def by_ids(self, team_ids: list[str]) -> dict[str, Team]:
         if not team_ids:
             return {}

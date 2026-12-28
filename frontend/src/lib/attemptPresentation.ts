@@ -11,7 +11,7 @@ export function attemptPresentation(run: RunDto): {
   const score = metrics.score ?? run.result_payload?.score;
   const scoreText =
     typeof score === "number" ? String(Math.round(score * 100) / 100) : "—";
-  if (metrics.compile_error || Number(metrics.bot_errors) > 0)
+  if (metrics.compile_error || Number(metrics.bot_errors) > 0 || run.result_payload?.code_error)
     return { icon: "×", tone: "error", label: "Ошибка кода", score: scoreText };
   if (run.status === "failed")
     return {
@@ -47,6 +47,7 @@ export function attemptPresentation(run: RunDto): {
     "passed",
     "escaped",
     "reached_goal",
+    "reached_exit",
     "completed",
   ].find((key) => typeof metrics[key] === "boolean");
   const solved = objective ? metrics[objective] === true : false;
@@ -56,6 +57,24 @@ export function attemptPresentation(run: RunDto): {
     label: solved ? "Решено" : "Завершено",
     score: scoreText,
   };
+}
+
+export function attemptReason(run: RunDto): string {
+  const diagnostic = record(run.result_payload?.code_error);
+  const metrics = record(run.result_payload?.metrics);
+  if (typeof diagnostic.message === "string") {
+    return diagnostic.message + (typeof diagnostic.line === "number" ? " · строка " + diagnostic.line : "");
+  }
+  if (run.error_message) return run.error_message;
+  if (typeof metrics.compile_error === "string") return metrics.compile_error;
+  if (metrics.compile_error) return "Не удалось запустить программу";
+  if (Number(metrics.bot_errors)) return "Ошибка при выполнении хода";
+  return "";
+}
+
+export function codeErrorHint(message: string) {
+  return /IndexError: list (?:assignment )?index out of range/.test(message)
+    ? "В списке нет элемента с таким индексом." : "";
 }
 
 export function formatTime(value?: string | null): string {

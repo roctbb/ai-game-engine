@@ -1,4 +1,7 @@
 <template>
+  <button v-if="!compact && lobby.team_play" class="btn room-action" type="button" @click="select('copy')">
+    Пригласить
+  </button>
   <ActionMenu
     :label="compact ? 'Действия лобби «' + lobby.title + '»' : 'Действия лобби'"
     :compact="compact"

@@ -13,6 +13,9 @@ class InMemoryTeamRepository:
     def get(self, team_id: str) -> Team | None:
         return self._items.get(team_id)
 
+    def team_names(self, ids: set[str]) -> dict[str, str]:
+        return {key: item.name for key in ids if (item := self._items.get(key))}
+
     def by_ids(self, team_ids: list[str]) -> dict[str, Team]:
         return {key: self._items[key] for key in team_ids}
 

@@ -24,6 +24,64 @@ def step(game, *moves):
     game.step(list(moves) + ["stay"] * (len(game.players) - len(moves)))
 
 
+@pytest.mark.parametrize("count", [2, 3, 4])
+@pytest.mark.parametrize("tick", [0, 120, 230])
+def test_bot_inputs_share_a_top_left_home_and_replay_stays_in_world_coordinates(count, tick):
+    game = forest.Match([dict(team_id=t, codes_by_slot={}) for t in "ABCD"[:count]], "view")
+    game.tick = tick
+    game.gifts = {(9, 2)}
+    game.teams["B"]["loose"] = 1
+    game.place_drift((5, 6), "B", layers=2, turns=17)
+    before = game.replay_state()
+    seen = []
+
+    def observe(tick, x, y, field, state):
+        me = state["players"][x, y]
+        team = me["team_id"]
+        corner = game.corners[ord(team) - ord("A")]
+        seen.append((team, me["slot"]))
+        assert (x, y) == {"p1": (3, 2), "p2": (2, 3), "p3": (3, 3)}[me["slot"]]
+        assert state["teams"][team]["home"] == (2, 2)
+        assert field[2][2] == "H" and field[16][16] == "T"
+        assert isinstance(field, list) and all(isinstance(col, list) for col in field)
+        world, players = game.map_view(team)
+        for u, v in forest.ALL:
+            i, j = forest.rotate((u, v), corner)
+            assert field[u][v] == world[i][j]
+        for key, info in state["teams"].items():
+            assert forest.rotate(info["home"], corner) == before["teams"][key]["home"]
+        assert {forest.rotate(q, corner): p for q, p in state["players"].items()} == players
+        assert {forest.rotate(q, corner): t for q, t in state["bases"].items()} == game.bases_for(team)
+        assert {forest.rotate(q, corner): n for q, n in state["drift_turns"].items()} == {(5, 6): 17}
+        return "right"
+
+    for bot in game.bots:
+        bot.choose = observe
+    commands = game.actions()
+    assert seen == [(p["team_id"], p["slot"]) for p in game.players]
+    assert game.replay_state() == before
+    assert commands == [("right", "down", "left", "up")[c] for c in game.corners for _ in range(3)]
+    game.step(commands)
+    assert [p["pos"] for p in game.players[::3]] == [forest.rotate((4, 2), c) for c in game.corners]
+
+
+def test_all_bot_commands_rotate_their_target_back_to_the_world():
+    game = forest.Match([dict(team_id=t, codes_by_slot={}) for t in "ABCD"], "directions")
+    for bot in game.bots:
+        bot.choose = lambda *args: command
+    for command in sorted(forest.COMMANDS):
+        moves = game.actions()
+        if command in ("collect", "stay"):
+            assert moves == [command] * 12
+            continue
+        prefix = next((p for p in ("shoot_", "dig_", "build_") if command.startswith(p)), "")
+        local = forest.offset((3, 2), forest.DIRECTIONS[command.removeprefix(prefix)])
+        for corner, (player, move) in enumerate(zip(game.players[::3], moves[::3])):
+            assert move.startswith(prefix)
+            delta = forest.DIRECTIONS[move.removeprefix(prefix)]
+            assert forest.offset(player["pos"], delta) == forest.rotate(local, corner)
+
+
 def test_connected_and_rotationally_symmetric(game):
     assert forest.N == 33 and forest.CENTER == (16, 16)
     borders, layouts = set(), set()
@@ -254,8 +312,10 @@ def test_drift_timer_for_a_bot_is_a_copy_and_rebuilding_uses_a_new_deadline():
     bot = """def make_move(x, y, field, state):
     timer = state["drift_turns"]
     if timer:
-        assert field[5][2] == ("." if state["players"][x, y]["team_id"] == "A" else "3")
-        assert timer[(5, 2)] == 44 and "drift_owners" not in state
+        own = state["players"][x, y]["team_id"] == "A"
+        u, v = (5, 2) if own else (27, 30)
+        assert field[u][v] == ("." if own else "3")
+        assert timer[(u, v)] == 44 and "drift_owners" not in state
         timer.clear()
         return "right"
     return "stay" """
@@ -267,12 +327,12 @@ def test_drift_timer_for_a_bot_is_a_copy_and_rebuilding_uses_a_new_deadline():
     elf["pos"] = (4, 2)
     builder.update(pos=(5, 3), snow=3)
     step(game, "stay", "stay", "build_up")
-    assert game.actions()[::3] == ["right", "right"]
+    assert game.actions()[::3] == ["right", "left"]
     for _ in range(3):
         step(game, "stay", "dig_right")
     builder["snow"] = 3
     step(game, "stay", "stay", "build_up")
-    assert game.actions()[::3] == ["right", "right"]
+    assert game.actions()[::3] == ["right", "left"]
     assert not game.events and game.thaw_at == {(5, 2): 49}
     for _ in range(40):
         step(game)
@@ -525,7 +585,7 @@ def test_ice_countdown_stops_exactly_the_skipped_bot_calls(initiative, skipped):
         assert not calls and victim["pos"] == home
     assert game.replay_state()["players"][3]["frozen"] == 0
     game.step(game.actions())
-    assert calls == [skipped] and victim["pos"] == (home[0], home[1] - 1)
+    assert calls == [skipped] and victim["pos"] == (home[0], home[1] + 1)
 
 
 def test_initiative_shortens_only_the_teams_first_freeze_and_keeps_two_shield_turns():
@@ -577,6 +637,16 @@ def test_two_grinches_keep_individual_hit_totals_on_a_shared_target(game):
     game.players[4].update(pos=(10, 3))
     step(game, "stay", "shoot_down", "shoot_right")
     assert [p["hits"] for p in game.replay_state()["players"][1:3]] == [1, 2]
+
+
+def test_forest_timing_matches_the_lobby_and_local_replay():
+    from game_catalog.infrastructure.manifest_loader import load_game_manifest
+
+    manifest = load_game_manifest(root / "manifest.yaml")
+    assert manifest.team_play.frame_ms == forest.FRAME_MS == 457
+    assert forest.volley_hold_ms([{"impact": "hit"}]) == 943
+    renderer = (root / manifest.renderer_entrypoint).read_text(encoding="utf-8")
+    assert f"const frameMs = {forest.FRAME_MS};" in renderer
 
 
 @pytest.mark.parametrize(
@@ -644,7 +714,8 @@ def test_weather_in_player_records_matches_the_action_this_turn(game, tick):
     captured = []
 
     def observe(tick, x, y, field, state):
-        heroes = [state["players"][p["pos"]] for p in game.players]
+        by_slot = {(p["team_id"], p["slot"]): p for p in state["players"].values()}
+        heroes = [by_slot[p["team_id"], p["slot"]] for p in game.players]
         captured.append([(p["reach"], p["collect_gain"]) for p in heroes])
         return "collect"
 
@@ -1087,9 +1158,53 @@ def test_each_program_receives_independent_columns_players_and_base_cells():
     return "left" """,
     }
     game = forest.Match([dict(team_id=t, codes_by_slot=codes) for t in "AB"], "guide-15")
-    assert game.actions() == ["right", "collect", "left"] * 2
+    assert game.actions() == ["right", "collect", "left", "left", "collect", "right"]
     assert not game.events and not game.players[0]["gifts"]
     assert len(game.bases_for("A")) == len(game.bases_for("B")) == 16
+
+
+def test_dataclass_coordinates_and_memory_are_private_to_each_program():
+    code = '''import dataclasses as dc
+import typing
+from dataclasses import dataclass, field
+from typing import ClassVar, Optional, Set, TypedDict
+
+class Player(TypedDict):
+    team_id: str
+
+@dataclass(frozen=True, slots=True)
+class Point:
+    size: ClassVar[int] = 33
+    x: int
+    y: int
+
+@dc.dataclass
+class Route:
+    start: Optional["Point"]
+    visited: Set[Point] = field(default_factory=set)
+
+route = Route(Point(2, 2))
+
+def make_move(x: int, y: int, field: typing.List[typing.List[str]], state: dict) -> str:
+    p = Point(x, y)
+    me: Player = state["players"][x, y]
+    assert me["team_id"] in state["teams"]
+    assert dc.astuple(p) == (x, y)
+    assert dc.asdict(route.start) == {"x": 2, "y": 2}
+    assert dc.replace(p, x=2, y=2) == route.start
+    assert not Route(p).visited
+    if p in route.visited:
+        return "right"
+    route.visited.add(p)
+    return "stay"
+'''
+    codes = dict.fromkeys(("p1", "p2", "p3"), code)
+    game = forest.Match([dict(team_id=t, codes_by_slot=codes) for t in "AB"], "dataclasses")
+    moves = game.actions()
+    assert not game.events and moves == ["stay"] * 6
+    game.step(moves)
+    assert game.actions() == ["right"] * 3 + ["left"] * 3
+    assert not game.events
 
 
 def test_player_type_error_is_not_a_signal_to_repeat_the_move():
@@ -1377,11 +1492,14 @@ def test_only_the_owner_sees_the_extension_and_can_use_it_for_deliveries(game, t
     assert game.teams["A"]["loose"] == 3 and not courier["gifts"] and not raider["gifts"]
     for key, (field, state) in views.items():
         tile = "b" if key == "A" else "."
-        assert field[a][b] == "D" and field[a - 2][b] == tile
-        assert state["players"][delivery]["under"] == state["players"][adjacent]["under"] == tile
-        assert (delivery in state["bases"]) == (key == "A")
+        turns = 0 if key == "A" else 2
+        u, v = forest.rotate(delivery, turns)
+        i, j = forest.rotate((a - 2, b), turns)
+        assert field[u][v] == "D" and field[i][j] == tile
+        assert state["players"][u, v]["under"] == state["players"][forest.rotate(adjacent, turns)]["under"] == tile
+        assert ((u, v) in state["bases"]) == (key == "A")
         assert "base" not in state["teams"]["A"] and "base_zones" not in state["teams"]["A"]
-        assert state["bases"][3, 1] == "A"
+        assert state["bases"][forest.rotate((3, 1), turns)] == "A"
     raider["pos"] = (4, 1)
     step(game, "stay", "stay", "stay", "left")
     assert game.teams["A"]["loose"] == 1 and raider["gifts"] == 2

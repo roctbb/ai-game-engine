@@ -58,7 +58,7 @@ button, select { border: 0; border-radius: .5rem; background: var(--agp-surface-
 button { width: 2rem; display: grid; place-items: center; }
 button:disabled { opacity: .4; }
 button:not(:disabled):hover { background: var(--agp-primary-soft); color: var(--agp-primary); }
-.toggle { background: var(--agp-primary); color: white; }
+.toggle { background: var(--agp-primary); color: var(--arena-on-primary); }
 button svg { width: 1.15rem; height: 1.15rem; }
 strong { margin: 0 auto; font-variant-numeric: tabular-nums; }
 input { flex-basis: 100%; width: 100%; cursor: pointer; accent-color: var(--agp-primary); }

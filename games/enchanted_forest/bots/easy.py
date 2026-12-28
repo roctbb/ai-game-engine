@@ -16,10 +16,13 @@ def make_move(x, y, field, state):
             if (x + dx, y + dy) in goals:
                 return "shoot_" + step
     elif me["gifts"]:
+        # Домик всегда в (2, 2). Клетки сдачи вокруг него меняются на ярмарке.
         goals = {pos for pos, owner in bases.items() if owner == team}
     else:
-        goals = {(a, b) for a, col in enumerate(field) for b, c in enumerate(col)
-                 if c == "*" and (a, b) not in bases}
+        goals = {
+            (a, b) for a, column in enumerate(field) for b, cell in enumerate(column)
+            if cell == "*" and (a, b) not in bases
+        }
     if not goals:
         return "stay"
     a, b = min(goals, key=lambda p: abs(x - p[0]) + abs(y - p[1]))

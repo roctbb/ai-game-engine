@@ -58,8 +58,9 @@ async function asset(url: string, signal: AbortSignal) {
 }
 
 export type Plan = { single: number } | { scenario: number; layout?: Layout };
+export type CheckPlan = Plan | { title: string };
 export async function runChecks(game: CheckGame, code: string, role: string, signal: AbortSignal,
-  receive: (turn: Turn) => void, progress: (turn: Turn) => void, catalog: (names: string[]) => void, plan?: Plan) {
+  receive: (turn: Turn) => void, progress: (turn: Turn) => void, catalog: (names: string[]) => void, plan?: CheckPlan) {
   if (!Object.hasOwn(games, game)) throw new Error('Для этой игры нет локальных проверок.');
   const { engine, checks, scenarios } = games[game];
   // Vite transforms .js requests in development. The classic worker needs
@@ -92,7 +93,12 @@ export async function runChecks(game: CheckGame, code: string, role: string, sig
       signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       port1.onmessage = ({ data }) => {
         if (signal.aborted) return;
-        if (data.names) catalog(data.names);
+        if (data.names) {
+          catalog(data.names);
+          if (plan && 'title' in plan && !data.names.includes(plan.title)) {
+            reject(new Error('В текущей версии игры нет этого сценария.'));
+          }
+        }
         else if (data.running) {
           progress(data.running);
           window.clearTimeout(timer);

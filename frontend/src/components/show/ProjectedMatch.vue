@@ -12,7 +12,7 @@
     <div v-if="!url || failed || !frame" class="show-field-message">
       <h2>{{ view.match.team_ids.map(view.name).join(' · ') }}</h2>
       <p>{{ failed ? 'Не удалось загрузить игровое поле' : 'Идёт матч' }}</p>
-      <p v-if="view.show.frame_count > 1">Ход {{ index + 1 }} из {{ view.show.frame_count }}</p>
+      <p v-if="view.show.frame_count > 1">Кадр {{ index + 1 }} из {{ view.show.frame_count }}</p>
     </div>
   </div>
 </template>

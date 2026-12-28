@@ -4,6 +4,11 @@ export const same = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1];
 export const coords = (p: Point) => '(' + p.join(', ') + ')';
 const move = /^(up|down|left|right|(?:up|down)_(?:left|right))$/;
 
+// A single replay is always at position 0, even when it came from case 4.
+export function casePosition(cases: readonly Turn[], caseId: number) {
+  return Math.max(0, cases.findIndex(turn => (turn.scenario?.index ?? turn.single) === caseId));
+}
+
 export function route(turns: Turn[]): Point[] {
   const points = turns.length ? [turns[0].start] : [];
   for (const { end } of turns) {

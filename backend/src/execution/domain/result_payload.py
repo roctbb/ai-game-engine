@@ -24,6 +24,7 @@ COMPACT_RESULT_PAYLOAD_KEYS = frozenset(
         "participants",
         "replay_frame_count",
         "replay_holds",
+        "code_error",
         "error",
     }
 )
@@ -35,11 +36,36 @@ def compact_result_payload(payload: dict[str, object] | None) -> dict[str, objec
     return {key: value for key, value in payload.items() if key in COMPACT_RESULT_PAYLOAD_KEYS}
 
 
-def result_summary_from_payload(payload: dict[str, object] | None) -> dict[str, object] | None:
+def _first_code_error(events: object) -> dict[str, object] | None:
+    """One line for the attempt list. The full traceback stays in the replay."""
+    if not isinstance(events, list):
+        return None
+    for event in events:
+        if not isinstance(event, dict) or event.get("type") not in ("bot_error", "compile_error", "runtime_error"):
+            continue
+        message = event.get("message")
+        if not isinstance(message, str) or not message.strip():
+            continue
+        line = event.get("line")
+        return {
+            "message": message.strip().splitlines()[-1][:240],
+            "line": line if type(line) is int and line > 0 else None,
+        }
+    return None
+
+
+def result_summary_from_payload(
+    payload: dict[str, object] | None, *, single_task: bool = False
+) -> dict[str, object] | None:
+    if payload is None:
+        return None
     compact = compact_result_payload(payload)
     if compact is None:
         return None
-    frames = payload.get("frames") if isinstance(payload, dict) else None
+    compact.pop("code_error", None)
+    if single_task and (error := _first_code_error(payload.get("events"))):
+        compact["code_error"] = error
+    frames = payload.get("frames")
     if isinstance(frames, list) and frames:
         compact["replay_frame_count"] = len(frames)
         compact.pop("replay_holds", None)

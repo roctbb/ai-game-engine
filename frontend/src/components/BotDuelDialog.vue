@@ -1,5 +1,6 @@
 <template>
   <LobbyDialog :title="practice ? 'Проверить с ботами' : 'Дуэль с ботами'" :busy="busy" @close="emit('close')">
+    <p v-if="practice && hero" class="mb-1"><strong>{{ hero }} · черновик</strong></p>
     <p v-if="!practice">За вашу команду сыграют три опубликованные программы.</p>
     <p v-else-if="training">За вашу команду сыграют три черновика. Для пустых мест возьмём стартовые шаблоны.</p>
     <p v-else>В матче участвуют ваш открытый черновик и два союзника-бота. Сложность меняет только стратегию соперников.</p>
@@ -18,7 +19,7 @@
       <p v-if="error" role="alert" class="small text-danger">{{ error }}</p>
       <footer class="d-flex justify-content-end gap-2">
         <button type="button" class="btn btn-outline-secondary" :disabled="busy" @click="emit('close')">Отмена</button>
-        <button class="btn btn-primary" :disabled="busy">{{ busy ? 'Запускаем…' : 'Начать матч' }}</button>
+        <button class="btn btn-primary" :disabled="busy">{{ busy ? 'Запускаем…' : practice ? 'Начать пробу' : 'Начать дуэль' }}</button>
       </footer>
     </form>
   </LobbyDialog>
@@ -29,7 +30,7 @@ import { ref } from 'vue';
 import type { BotDifficulty } from '../lib/api';
 import LobbyDialog from './LobbyDialog.vue';
 
-defineProps<{ game: string; practice: boolean; training?: boolean; busy: boolean; error: string }>();
+defineProps<{ game: string; hero?: string; practice: boolean; training?: boolean; busy: boolean; error: string }>();
 const emit = defineEmits<{ close: []; start: [level: BotDifficulty] }>();
 const level = ref<BotDifficulty>('medium');
 const options = [

@@ -84,7 +84,7 @@
               <span role="timer" :class="{ urgent: timeLeft <= 5 }">{{ show.paused_at ? 'Пауза' : timeLeft + ' с' }}</span>
             </h1>
             <h1 v-else>{{ view.title }}{{ revealed ? ' · Составы открыты' : '' }}</h1>
-            <div class="show-pairs" :class="{ 'selecting-pairs': choosing || revealed }">
+            <div class="show-pairs" :class="{ 'selecting-pairs': choosing || revealed, 'show-trio': view.match.team_ids.length === 3 && !choosing && !revealed }">
               <div
                 v-for="(id, i) in view.match.team_ids"
                 :key="id"
@@ -161,7 +161,7 @@
                 failed
                   ? 'Сбой при расчёте матча. Результат не засчитан.'
                   : staff
-                    ? 'Ничья. Отметьте тех, кто пройдёт дальше.'
+                    ? tieLimit === 1 ? 'Ничья. Выберите одного участника.' : 'Ничья. Выбрано ' + selected.length + ' из ' + tieLimit
                     : 'Ничья. Ждём решения ведущего.'
               }}
             </p>
@@ -172,7 +172,11 @@
                 class="show-flag"
                 :style="{ '--seat': view.color(id), '--i': 0 }"
               >
-                <input v-if="staff && !failed" type="checkbox" v-model="selected" :value="id" />
+                <template v-if="staff && !failed">
+                  <input v-if="tieLimit === 1" type="radio" name="winner" v-model="chosenWinner" :value="id" />
+                  <input v-else type="checkbox" v-model="selected" :value="id"
+                    :disabled="selected.length >= tieLimit && !selected.includes(id)" />
+                </template>
                 <TeamBadge :symbol="view.crest(id)" :index="view.badge(id)" />
                 <strong>{{ view.name(id) }}</strong>
                 <b v-if="!failed" class="show-score">{{ numberLabel(view.match.scores_by_team[id]) }}</b>
@@ -188,9 +192,12 @@
 
       <footer v-if="view && show" class="show-tools" aria-label="Управление показом">
         <template v-if="staff && live">
-          <button v-if="phase === 'intro'" class="show-cta" :disabled="busy" @click="act('begin')">
-            <AppIcon name="viewer" />Начать показ
-          </button>
+          <template v-if="phase === 'intro'">
+            <button class="show-cta" :disabled="busy" @click="act('begin')" aria-describedby="next-scene">
+              <AppIcon name="viewer" />Начать показ
+            </button>
+            <span class="show-wait" id="next-scene">Дальше — представление {{ view.series ? 'команд' : 'участников' }}</span>
+          </template>
           <template v-else-if="phase === 'lineup'">
             <button v-if="view.played" :disabled="busy" @click="act('table')">
               <AppIcon name="tasks" />Таблица
@@ -220,7 +227,7 @@
             <button
               v-else
               class="show-cta"
-              :disabled="busy || !selected.length"
+              :disabled="busy || selected.length !== tieLimit"
               @click="act('resolve', undefined, selected)"
             >
               Подтвердить выбор
@@ -244,6 +251,9 @@
         <span v-if="show.duration_ms" class="show-clock" aria-hidden="true"
           ><i :style="{ transform: 'scaleX(' + fraction + ')' }"></i
         ></span>
+        <span v-if="playing && show.duration_ms" class="show-remaining" role="timer">
+          <span>Осталось </span>{{ remainingTime(show.duration_ms, elapsed) }}
+        </span>
         <template v-if="staff && live">
           <button v-if="phase === 'result' || phase === 'standings'" :disabled="busy" @click="act('next')">
             {{ nextLabel }} <AppIcon name="next" />
@@ -278,7 +288,8 @@ import ProjectedMatch from '../components/show/ProjectedMatch.vue';
 import StageBackdrop from '../components/show/StageBackdrop.vue';
 import ShowResults from '../components/show/ShowResults.vue';
 import TeamBadge from '../components/show/TeamBadge.vue';
-import { numberLabel } from '../lib/competitionShow';
+import { numberLabel, remainingTime } from '../lib/competitionShow';
+import { leadingTeams } from '../lib/competitionPresentation';
 import { useCompetitionShow } from '../lib/useCompetitionShow';
 import '../styles/competitionShow.css';
 
@@ -300,6 +311,11 @@ const ready = (id: string) => selection.value?.ready_counts[id] ?? 0;
 const live = computed(() => view.value?.competition.status !== 'finished');
 const failed = computed(() => view.value?.match.tie_break_reason?.startsWith('Сбой'));
 const selected = ref<string[]>([]);
+const tieLimit = computed(() => Math.min(view.value?.competition.advancement_top_k ?? 1, view.value?.match.team_ids.length ?? 0));
+const chosenWinner = computed({
+  get: () => selected.value[0],
+  set: (id: string) => { selected.value = [id]; },
+});
 const sound = ref<InstanceType<typeof MatchSound>>();
 const screen = ref<HTMLElement>();
 const main = ref<HTMLElement>();
@@ -327,7 +343,7 @@ const waiting = computed(() => {
   if (show.value?.paused_at) return 'Показ на паузе';
   switch (phase.value) {
     case 'intro':
-      return 'Ждём начала показа';
+      return 'Показ начнёт ведущий, экран обновится сам';
     case 'lineup':
       if (rules.value && !revealed.value) return 'Ждём открытия выбора';
       return show.value?.frame_count ? 'Ждём начала показа матча' : 'Идёт расчёт матча';
@@ -362,7 +378,8 @@ async function toggleFullscreen() {
   }
 }
 watch(phase, () => {
-  selected.value = [];
+  selected.value = phase.value === 'issue' && view.value && !failed.value
+    ? leadingTeams(view.value.match, tieLimit.value) : [];
   main.value?.scrollTo(0, 0);
 });
 onMounted(() => document.addEventListener('fullscreenchange', syncFullscreen));

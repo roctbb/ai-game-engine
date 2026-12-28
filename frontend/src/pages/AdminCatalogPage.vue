@@ -20,23 +20,39 @@
       <LoadingSkeleton v-if="isLoading" :count="2" layout="list" label="Загрузка задач" />
       <p v-else-if="!rows.length" class="text-muted">{{ focusedGameId ? 'Задача не найдена.' : 'Задачи не найдены.' }}</p>
       <div v-else class="admin-catalog-list">
+        <div v-if="!focusedGameId" class="admin-catalog-item-head column-names">
+          <span>Задача</span><span>Раздел</span><span>Сложность</span>
+        </div>
+        <datalist id="catalog-sections">
+          <option v-for="name in sectionNames" :key="name" :value="name" />
+        </datalist>
         <article v-for="game in rows" :key="game.game_id" class="agp-card admin-catalog-item">
           <header v-if="!focusedGameId" class="admin-catalog-item-head">
-            <div class="admin-catalog-item-title">
-              <h2>{{ game.title }}</h2>
-              <span class="text-muted">{{ [game.learning_section, difficultyLabel(game.difficulty) !== '—' ? difficultyLabel(game.difficulty) : ''].filter(Boolean).join(' · ') }}</span>
-            </div>
-            <div class="admin-catalog-row-actions">
-              <RouterLink class="btn btn-outline-secondary" :to="`/tasks/${game.game_id}`">Открыть</RouterLink>
-              <button class="btn btn-outline-secondary" :aria-expanded="isExpanded(game.game_id)" @click="toggleExpanded(game.game_id)">{{ isExpanded(game.game_id) ? 'Свернуть' : 'Изменить' }}</button>
-            </div>
+            <h2><RouterLink :to="{ name: 'task', params: { gameId: game.game_id } }">{{ game.title }}</RouterLink></h2>
+            <span class="text-muted">{{ game.learning_section || 'Другое' }}</span>
+            <span class="text-muted">{{ difficultyLabel(game.difficulty) || '—' }}</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" :aria-expanded="isExpanded(game.game_id)"
+              @click="toggleExpanded(game.game_id)">{{ isExpanded(game.game_id) ? 'Свернуть' : 'Изменить' }}</button>
           </header>
           <form v-if="isExpanded(game.game_id)" class="admin-catalog-editor" :class="{ 'admin-catalog-editor--nested': !focusedGameId }" @submit.prevent="saveCatalogMetadata(game.game_id)">
             <div class="admin-catalog-editor-grid">
               <label class="admin-catalog-description">Описание<textarea v-model="editorByGameId[game.game_id].description" class="form-control" rows="5" /></label>
               <label class="admin-catalog-difficulty">Сложность<select v-model="editorByGameId[game.game_id].difficulty" class="form-select"><option value="">Не указана</option><option value="easy">Лёгкая</option><option value="medium">Средняя</option><option value="hard">Сложная</option></select></label>
-              <label>Раздел<input v-model="editorByGameId[game.game_id].learningSection" class="form-control" /></label>
-              <label class="admin-catalog-topics">Темы через запятую<input v-model="editorByGameId[game.game_id].topicsCsv" class="form-control" /></label>
+              <label>Раздел<input v-model="editorByGameId[game.game_id].learningSection" list="catalog-sections"
+                placeholder="Выберите или введите новый" class="form-control" /></label>
+              <div class="admin-catalog-topics">
+                <label>Темы
+                  <input v-model="editorByGameId[game.game_id].newTopic" class="form-control"
+                    placeholder="Введите тему или вставьте список через запятую"
+                    @keydown.enter.prevent="addTopics(game.game_id)" @keydown.,.prevent="addTopics(game.game_id)"
+                    @paste="pasteTopics($event, game.game_id)" @blur="addTopics(game.game_id)" />
+                </label>
+                <div class="d-flex gap-2 flex-wrap mt-2">
+                  <button v-for="(topic, index) in editorByGameId[game.game_id].topics" :key="topic"
+                    type="button" class="agp-topic-chip" :aria-label="'Удалить тему «' + topic + '»'"
+                    @click="editorByGameId[game.game_id].topics.splice(index, 1)">{{ topic }} ×</button>
+                </div>
+              </div>
             </div>
             <p v-if="editorByGameId[game.game_id].error" role="alert" class="text-danger">{{ editorByGameId[game.game_id].error }}</p>
             <footer class="admin-catalog-editor-footer">
@@ -56,13 +72,15 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { listGames, type GameDto, updateGameCatalogMetadata } from '../lib/api';
+import { difficultyLabel, parseTopics, matchesCatalog } from '../lib/taskCatalog';
 import { useSessionStore } from '../stores/session';
 
 interface CatalogEditorState {
   description: string;
   difficulty: '' | 'easy' | 'medium' | 'hard';
   learningSection: string;
-  topicsCsv: string;
+  topics: string[];
+  newTopic: string;
   isSaving: boolean;
   error: string;
 }
@@ -76,13 +94,16 @@ const route = useRoute();
 const focusedGameId = computed(() => typeof route.query.game_id === 'string' ? route.query.game_id : '');
 const focusedGame = computed(() => games.value.find(game => game.game_id === focusedGameId.value));
 const games = ref<GameDto[]>([]);
+const sectionNames = computed(() => [...new Set(games.value.flatMap(game =>
+  game.mode === 'single_task' && game.learning_section ? [game.learning_section] : []
+))].sort((a, b) => a.localeCompare(b, 'ru')));
 const expandedGameIds = ref<Set<string>>(new Set());
 const editorByGameId = ref<Record<string, CatalogEditorState>>({});
 const savedGameIds = ref(new Set<string>());
 
 function isDirty(game: GameDto): boolean {
   const editor = editorByGameId.value[game.game_id];
-  return Boolean(editor && (editor.description.trim() !== (game.description ?? '') || editor.difficulty !== (game.difficulty ?? '') || editor.learningSection.trim() !== (game.learning_section ?? '') || JSON.stringify(parseTopics(editor.topicsCsv)) !== JSON.stringify(game.topics)));
+  return Boolean(editor && (editor.newTopic.trim() || editor.description.trim() !== (game.description ?? '') || editor.difficulty !== (game.difficulty ?? '') || editor.learningSection.trim() !== (game.learning_section ?? '') || JSON.stringify(editor.topics) !== JSON.stringify(game.topics)));
 }
 
 const searchQuery = ref('');
@@ -94,19 +115,12 @@ const rows = computed(() => {
     .filter((game) => !focusedGameId.value || game.game_id === focusedGameId.value)
     .filter((game) => {
       if (!query) return true;
-      return game.title.toLowerCase().includes(query) || game.slug.toLowerCase().includes(query);
+      return matchesCatalog(game, query);
     })
     .sort((left, right) => left.title.localeCompare(right.title, 'ru'));
 });
 
 const totalTaskCount = computed(() => games.value.filter((game) => game.mode === 'single_task').length);
-function difficultyLabel(difficulty: GameDto['difficulty']): string {
-  if (difficulty === 'easy') return 'легкая';
-  if (difficulty === 'medium') return 'средняя';
-  if (difficulty === 'hard') return 'сложная';
-  return '—';
-}
-
 function isExpanded(gameId: string): boolean {
   return focusedGameId.value === gameId || expandedGameIds.value.has(gameId);
 }
@@ -128,7 +142,8 @@ function ensureEditor(gameId: string): CatalogEditorState {
     description: game?.description ?? '',
     difficulty: ((game?.difficulty ?? '') as CatalogEditorState['difficulty']),
     learningSection: game?.learning_section ?? '',
-    topicsCsv: (game?.topics ?? []).join(', '),
+    topics: [...(game?.topics ?? [])],
+    newTopic: '',
     isSaving: false,
     error: '',
   };
@@ -136,11 +151,20 @@ function ensureEditor(gameId: string): CatalogEditorState {
   return created;
 }
 
-function parseTopics(topicsCsv: string): string[] {
-  return topicsCsv
-    .split(',')
-    .map((topic) => topic.trim())
-    .filter((topic) => topic.length > 0);
+function addTopics(gameId: string) {
+  const editor = editorByGameId.value[gameId];
+  editor.topics = [...new Set([...editor.topics, ...parseTopics(editor.newTopic)])];
+  editor.newTopic = '';
+}
+
+function pasteTopics(event: ClipboardEvent, gameId: string) {
+  const text = event.clipboardData?.getData('text');
+  if (!text || !/[,\n]/.test(text)) return;
+  event.preventDefault();
+  const input = event.target as HTMLInputElement;
+  input.setRangeText(text, input.selectionStart ?? 0, input.selectionEnd ?? 0);
+  editorByGameId.value[gameId].newTopic = input.value;
+  addTopics(gameId);
 }
 
 async function loadGames(): Promise<void> {
@@ -160,7 +184,8 @@ async function loadGames(): Promise<void> {
         description: existing?.description ?? game.description ?? '',
         difficulty: (existing?.difficulty ?? (game.difficulty ?? '')) as CatalogEditorState['difficulty'],
         learningSection: existing?.learningSection ?? game.learning_section ?? '',
-        topicsCsv: existing?.topicsCsv ?? game.topics.join(', '),
+        topics: existing?.topics ?? [...game.topics],
+        newTopic: existing?.newTopic ?? '',
         isSaving: false,
         error: '',
       };
@@ -177,6 +202,7 @@ async function loadGames(): Promise<void> {
 async function saveCatalogMetadata(gameId: string): Promise<void> {
   if (!canManage.value) return;
   const editor = ensureEditor(gameId);
+  addTopics(gameId);
   editor.error = '';
   editor.isSaving = true;
   try {
@@ -185,7 +211,7 @@ async function saveCatalogMetadata(gameId: string): Promise<void> {
       description: editor.description.trim() ? editor.description.trim() : null,
       difficulty: editor.difficulty || null,
       learning_section: editor.learningSection.trim() ? editor.learningSection.trim() : null,
-      topics: parseTopics(editor.topicsCsv),
+      topics: editor.topics,
     };
 
     const updated = await updateGameCatalogMetadata(payload);
@@ -196,7 +222,7 @@ async function saveCatalogMetadata(gameId: string): Promise<void> {
     editor.description = updated.description ?? '';
     editor.difficulty = ((updated.difficulty ?? '') as CatalogEditorState['difficulty']);
     editor.learningSection = updated.learning_section ?? '';
-    editor.topicsCsv = updated.topics.join(', ');
+    editor.topics = [...updated.topics];
     savedGameIds.value.add(gameId);
   } catch (error) {
     editor.error = error instanceof Error ? error.message : 'Не удалось сохранить метаданные';
@@ -227,16 +253,25 @@ watch(
 .admin-catalog-heading { min-width: 0; }
 .admin-catalog-heading h1 { margin: 0; overflow-wrap: anywhere; }
 .admin-catalog-heading p { margin: 0 0 4px; color: var(--agp-text-muted); font-size: 12px; line-height: 16px; }
-.admin-catalog-header .btn, .admin-catalog-row-actions .btn { white-space: nowrap; }
+.admin-catalog-header .btn, .admin-catalog-item-head .btn { white-space: nowrap; }
 .admin-catalog-filters { display: grid; grid-template-columns: minmax(180px, 1fr) auto; gap: 16px; align-items: end; padding: 16px; }
 .admin-catalog-filters label, .admin-catalog-editor-grid label { display: grid; align-content: start; gap: 8px; min-width: 0; font-size: 13px; font-weight: 500; }
 .admin-catalog-count { color: var(--agp-text-muted); padding-block: 8px; white-space: nowrap; }
-.admin-catalog-list { display: grid; gap: 12px; }
-.admin-catalog-item-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; padding: 16px; }
-.admin-catalog-item-title { flex: 1 1 240px; min-width: 0; }
-.admin-catalog-item-title h2 { margin: 0 0 4px; }
-.admin-catalog-item-title > span { font-size: 12px; }
-.admin-catalog-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-catalog-list { display: grid; gap: 5px; }
+.admin-catalog-item-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(7rem, .45fr) 7rem;
+  align-items: center;
+  gap: 8px 16px;
+  padding: .5rem 1rem;
+  font-size: .88rem;
+  overflow-wrap: anywhere;
+}
+.admin-catalog-item-head h2 { margin: 0; font-size: .95rem; }
+.admin-catalog-item-head h2 a { text-decoration: none; }
+.admin-catalog-item-head h2 a:hover { text-decoration: underline; }
+.column-names { color: var(--agp-text-muted); font-weight: 600; }
+.admin-catalog-topics button:hover { color: var(--agp-danger); border-color: currentColor; }
 .admin-catalog-editor { display: grid; gap: 20px; padding: 24px; }
 .admin-catalog-editor--nested { border-top: 1px solid var(--agp-border); }
 .admin-catalog-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
@@ -253,8 +288,9 @@ watch(
   .admin-catalog-filters { gap: 12px; }
   .admin-catalog-editor { gap: 16px; padding: 16px; }
   .admin-catalog-editor-grid { gap: 16px; grid-template-columns: 1fr; }
-  .admin-catalog-item-title { flex-basis: 100%; }
-  .admin-catalog-item-head { gap: 12px; }
-  .admin-catalog-row-actions { margin-left: auto; }
+  .admin-catalog-item-head { grid-template-columns: minmax(0, 1fr) auto; gap: 0 .4rem; padding: .65rem; }
+  .admin-catalog-item-head .btn { grid-area: 1 / 2 / 4; }
+  .column-names { display: none; }
+  .admin-catalog-filters { grid-template-columns: minmax(0, 1fr) auto; }
 }
 </style>

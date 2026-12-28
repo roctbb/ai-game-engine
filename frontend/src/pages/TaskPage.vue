@@ -4,29 +4,21 @@
     <LoadingSkeleton v-if="loading && !game" :count="2" label="Загрузка задачи" />
     <p v-if="error && !game" role="alert" class="text-danger">{{ error }}</p>
     <template v-if="game">
+      <header class="task-heading">
+        <h1>{{ game.title }}</h1>
+        <div v-if="canManage" class="arena-task-tools">
+          <RouterLink class="btn btn-outline-secondary" :to="{ name: 'admin-catalog', query: { game_id: game.game_id } }">
+            Настройки
+          </RouterLink>
+          <CopyLinkButton primary :to="{ name: 'task', params: { gameId: game.game_id } }" />
+        </div>
+      </header>
       <article class="agp-card arena-task-statement">
-        <header>
-          <h1>{{ game.title }}</h1>
-          <div v-if="canManage" class="arena-task-tools">
-          <RouterLink
-            class="btn btn-outline-secondary"
-            :to="{ name: 'admin-catalog', query: { game_id: game.game_id } }"
-            >Настройки</RouterLink
-          >
-          <button
-            class="btn btn-outline-secondary"
-            @click="copyLink"
-          >
-            {{ copied ? "Скопировано" : "Ссылка на задачу" }}
-          </button>
-          </div>
-        </header>
         <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-        <MarkdownContent v-if="game.description" :source="game.description" />
-        <MarkdownContent
-          v-if="docs?.player_instruction"
-          :source="docs.player_instruction"
-        />
+        <template v-if="!hasGuide">
+          <MarkdownContent v-if="game.description" :source="game.description" />
+          <MarkdownContent v-if="docs?.player_instruction" :source="docs.player_instruction" />
+        </template>
         <template v-for="link in docs?.links" :key="link.path"
           ><MarkdownContent
             v-if="link.content"
@@ -34,18 +26,23 @@
             :game-slug="docs?.slug"
             :source="link.content.replace(/^# [^\n]+\n+/, '')"
         /></template>
+        <details v-if="hasGuide && (game.description || docs?.player_instruction)" class="mt-3 small">
+          <summary>Описание из каталога</summary>
+          <MarkdownContent v-if="game.description" :source="game.description" />
+          <MarkdownContent v-if="docs?.player_instruction" :source="docs.player_instruction" />
+        </details>
       </article>
       <aside class="arena-task-results">
         <article class="agp-card arena-task-action">
           <RouterLink
-            class="btn btn-primary w-100"
+            class="btn w-100" :class="canManage ? 'btn-outline-primary' : 'btn-primary'"
             :to="{
               name: 'task-run',
               params: { gameId: game.game_id },
               query: route.query,
             }"
             >{{
-              hasDraft || myEntry ? "Продолжить решение" : "Решать"
+              canManage ? "Открыть редактор для показа" : hasDraft || myEntry ? "Продолжить решение" : "Решать"
             }}</RouterLink
           >
           <div v-if="myEntry" class="arena-task-personal">
@@ -157,6 +154,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import CopyLinkButton from '../components/CopyLinkButton.vue';
 import ArenaTutor from '../components/ArenaTutor.vue';
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -190,7 +188,8 @@ const error = ref("");
 const selectedUser = ref(
   typeof route.query.requested_by === "string" ? route.query.requested_by : "",
 );
-const copied = ref(false);
+// A complete guide already introduces the function. Keep the catalog text available below it.
+const hasGuide = computed(() => docs.value?.links.some(link => /^def \w+\s*\(/m.test(link.content ?? "")));
 const hasDraft = ref(false);
 const canManage = computed(() => session.role !== "student");
 const myEntry = computed(() =>
@@ -229,16 +228,6 @@ async function filterUser(user: string): Promise<void> {
   });
   attemptsLoading.value = true;
   await refreshResults();
-}
-async function copyLink(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(
-      `${location.origin}/tasks/${game.value!.game_id}`,
-    );
-    copied.value = true;
-  } catch {
-    error.value = "Не удалось скопировать ссылку";
-  }
 }
 onMounted(async () => {
   try {
@@ -296,22 +285,19 @@ onUnmounted(() => clearInterval(refreshTimer));
   line-height: 22px;
 }
 .arena-task-page > .agp-skeleton-region { grid-column: 1 / -1; }
-.arena-task-statement header,
-.arena-task-section header {
+.task-heading, .arena-task-section header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
 }
-.arena-task-statement h1,
+.task-heading h1,
 .arena-task-section h2 {
   margin: 0;
 }
-.arena-task-statement header {
-  flex-wrap: wrap;
-}
-.arena-task-statement h1 {
+.task-heading { grid-column: 1 / -1; flex-wrap: wrap; margin-bottom: 0; }
+.task-heading h1 {
   flex: 1 1 240px;
   min-width: 0;
 }
@@ -326,7 +312,7 @@ onUnmounted(() => clearInterval(refreshTimer));
 .arena-task-tools .btn {
   white-space: nowrap;
 }
-.arena-task-tools button { min-width: 145px; }
+
 .arena-task-results {
   display: grid;
   gap: 16px;
@@ -365,40 +351,41 @@ onUnmounted(() => clearInterval(refreshTimer));
   display: inline-block;
   margin-top: 12px;
 }
-.arena-my-row {
+.arena-my-row td {
   background: var(--agp-primary-soft);
 }
 @media (max-width: 850px) {
   .arena-task-page {
-    grid-template-columns: 1fr;
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .75rem;
   }
+  .task-heading h1 { font-size: 1.25rem; }
   .arena-task-statement {
-    padding: 16px;
+    grid-row: 3;
+    padding: 1rem;
+    --docs-sticky-offset: 7.9rem;
   }
+  .arena-task-results { display: contents; }
   .arena-task-action {
-    position: static;
-  }
-  .arena-task-results {
-    display: contents;
-  }
-  .arena-task-action {
-    grid-row: 1;
-  }
-  .arena-task-statement {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     grid-row: 2;
+    gap: .5rem;
+    position: sticky;
+    top: var(--docs-sticky-offset, 0px);
+    z-index: 4;
+    padding: .35rem;
   }
-  .arena-task-statement header {
-    align-items: flex-start;
-  }
+  .arena-task-action .btn { flex: 1; font-size: .85rem; }
+  .arena-task-personal { padding: .25rem .4rem; gap: .3rem; flex-wrap: wrap; font-size: .78rem; }
+  .arena-task-tools { flex: 1 1 100%; margin-left: 0; }
+  .arena-task-tools .btn { flex: 1; }
+  .arena-task-statement:has(+ .arena-task-results .arena-task-personal) { --docs-sticky-offset: 8.2rem; }
 }
-@media (max-width: 480px) {
-  .arena-task-tools {
-    flex: 1 1 100%;
-    margin-left: 0;
-  }
-  .arena-task-tools .btn {
-    flex: 1;
-  }
+@media (max-width: 420px) {
+  .arena-task-action .btn { flex-basis: 100%; }
+  .arena-task-personal { width: 100%; padding-block: 0 .1rem; }
+  .arena-task-statement:has(+ .arena-task-results .arena-task-personal) { --docs-sticky-offset: 9.7rem; }
 }
 </style>

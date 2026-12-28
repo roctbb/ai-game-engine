@@ -30,6 +30,7 @@ from game_catalog.application.single_task_progress import SingleTaskProgressServ
 from game_catalog.application.service import RegisterGameInput
 from game_catalog.domain.model import Game, SlotDefinition
 from game_catalog.infrastructure.manifest_loader import find_game_manifest_path, load_game_manifest
+from game_catalog.infrastructure.slot_templates import build_slot_template_code
 from identity.domain.model import AppSession, UserRole
 from shared.kernel import ConflictError, InvariantViolationError, NotFoundError
 
@@ -228,8 +229,9 @@ def get_game_templates(
     templates = [
         GameSlotTemplateResponse(
             slot_key=slot.key,
+            title=slot.title,
             language="python",
-            code=_build_slot_template_code(
+            code=build_slot_template_code(
                 slot_key=slot.key,
                 code_api_mode=code_api_mode,
                 game_slug=game.slug,
@@ -240,6 +242,7 @@ def get_game_templates(
     ]
     return GameTemplatesResponse(
         game_id=game.game_id,
+        game_title=game.title,
         game_slug=game.slug,
         code_api_mode=code_api_mode,
         player_instruction=player_instruction,
@@ -450,71 +453,3 @@ def get_single_task_leaderboard(
             for entry in leaderboard.entries
         ],
     )
-
-
-def _build_slot_template_code(
-    *,
-    slot_key: str,
-    code_api_mode: str,
-    game_slug: str | None = None,
-    package_root: object | None = None,
-) -> str:
-    if package_root is not None:
-        from pathlib import Path
-
-        template_path = Path(package_root) / "templates" / f"{slot_key}.py"
-        if template_path.is_file():
-            return template_path.read_text(encoding="utf-8")
-    if game_slug == "maze_escape_v1" and slot_key == "agent":
-        return (
-            "def make_move(x, y, maze):\n"
-            f"    \"\"\"Starter template for slot '{slot_key}'.\"\"\"\n"
-            "    # Проверьте соседние клетки и верните up/down/left/right\n"
-            "    return \"right\"\n"
-        )
-    if game_slug == "coins_right_down_v1" and slot_key == "agent":
-        return (
-            "def make_move(x, y, board):\n"
-            f"    \"\"\"Starter template for slot '{slot_key}'.\"\"\"\n"
-            "    # Верните right или down\n"
-            "    return \"right\"\n"
-        )
-    if game_slug == "ttt_connect5_v1" and slot_key == "bot":
-        return (
-            "def make_choice(field, role):\n"
-            "    # field[x][y]: 0 — свободно, 1 — крестик, -1 — нолик.\n"
-            "    # role — ваш знак (1 или -1), знак соперника — -role.\n"
-            "    # Верните координаты свободной клетки: x, y\n"
-            "    return 0, 0\n"
-        )
-    if game_slug == "tanks_ctf_v1" and slot_key == "driver":
-        return (
-            "def make_choice(x, y, map_state):\n"
-            f"    \"\"\"Starter template for slot '{slot_key}'.\"\"\"\n"
-            "    # Верните go_up/go_down/go_left/go_right или fire_up/fire_down/fire_left/fire_right\n"
-            "    return \"go_right\"\n"
-        )
-    function_name = _resolve_template_function_name(slot_key=slot_key, code_api_mode=code_api_mode)
-    if function_name == "place_tower":
-        default_return = "0"
-    elif function_name == "make_support":
-        default_return = '"none"'
-    else:
-        default_return = '"stay"'
-    return (
-        f"def {function_name}(state):\n"
-        f"    \"\"\"Starter template for slot '{slot_key}'.\"\"\"\n"
-        "    # Добавьте вашу стратегию принятия решения\n"
-        f"    return {default_return}\n"
-    )
-
-
-def _resolve_template_function_name(*, slot_key: str, code_api_mode: str) -> str:
-    normalized = slot_key.strip().lower()
-    if normalized == "defender":
-        return "place_tower"
-    if normalized == "support":
-        return "make_support"
-    if code_api_mode == "script_based":
-        return "make_move"
-    return "make_choice"

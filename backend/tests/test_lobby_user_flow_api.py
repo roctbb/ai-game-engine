@@ -781,6 +781,7 @@ def test_start_finish_lobby_competition_and_archive(client, teacher_headers) -> 
         item for item in archive.json()["items"] if item["competition_id"] == competition_id
     )
     assert archived_item["winner_team_ids"]
+    assert archived_item["rounds_played"] >= 1
 
 
 def test_allowed_between_matches_allows_draft_updates_after_match_result(

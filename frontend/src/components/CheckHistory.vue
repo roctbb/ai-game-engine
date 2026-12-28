@@ -63,7 +63,9 @@
         :step="step"
         @change="step = $event"
       />
-      <small v-if="choices.length === 1">Для сравнения повторите эту задачу ещё раз.</small>
+      <button v-if="choices.length === 1" type="button" class="btn btn-sm btn-outline-primary" @click="emit('repeat', title)">
+        Повторить для сравнения
+      </button>
       <small v-else>Ползунок управляет обеими картами. Короткий повтор останется на последнем кадре.</small>
     </template>
   </div>
@@ -73,7 +75,7 @@ import { computed, ref, watch } from 'vue';
 import type { Attempt } from '../lib/turnChecks/history';
 import TurnPlayback from './TurnPlayback.vue';
 const props = defineProps<{ attempts: Attempt[]; shape: [number, number]; zoom: boolean; initial?: string }>();
-const emit = defineEmits<{ clear: [] }>();
+const emit = defineEmits<{ clear: []; repeat: [title: string] }>();
 const [width, height] = props.shape;
 const confirm = ref(false),
   step = ref(0);

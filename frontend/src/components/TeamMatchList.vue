@@ -7,18 +7,23 @@
     <CardLink v-for="match in matches" :key="match.id" :to="matchTarget(match)" class="match-line">
       <div>
         <small class="text-muted">{{ match.title }}<template v-if="match.playedAt"> · <MatchTime :value="match.playedAt" /></template>{{ match.finished ? '' : ' · ' + match.status }}</small>
-        <div class="participants">
+        <div class="participants" :class="{ pair: match.teams.length === 2 }">
           <span v-for="team in match.teams" :key="team.id">
-            <strong v-if="team.id === highlight">{{ team.name }}</strong>
-            <template v-else>{{ team.name }}</template>
-            <b v-if="team.score != null"> {{ team.score }}</b>
+            <strong v-if="team.id === highlight || team.id === match.ownTeamId">{{ team.name }}</strong>
+            <span v-else>{{ team.name }}</span>
+            <small v-if="team.id === match.ownTeamId" class="text-muted">вы</small>
+            <b v-if="team.score != null">{{ team.score }}</b>
           </span>
         </div>
       </div>
+      <strong v-if="match.outcome" class="small"
+        :class="match.outcome === 'Победа' ? 'text-success' : match.outcome === 'Поражение' ? 'text-danger' : 'text-muted'">
+        {{ match.outcome }}
+      </strong>
       <span v-if="match.showId || match.runId" class="match-hint small">
         <AppIcon :name="match.showId || !match.finished ? 'play' : 'next'" />
         <template v-if="match.showId">Смотреть показ</template>
-        <span v-else class="visually-hidden">{{ match.finished ? 'Повтор' : 'Смотреть матч' }}</span>
+        <span v-else>{{ match.finished ? 'Повтор' : 'Смотреть' }}</span>
       </span>
     </CardLink>
   </section>
@@ -61,8 +66,22 @@ function matchTarget(match: MatchRow) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.participants {
-  margin-top: 4px;
+.participants { margin-top: 4px; }
+.participants > span { display: flex; align-items: baseline; gap: .35rem; min-width: 0; }
+.participants.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 46rem;
+  gap: 0;
+}
+.pair > span + span { padding-left: .75rem; border-left: 1px solid var(--agp-border); }
+.pair b { margin-inline: auto .75rem; }
+.team-matches { container-type: inline-size; }
+@container (max-width: 560px) {
+  .match-line > div { flex-basis: 100%; }
+  .participants.pair { grid-template-columns: 1fr; row-gap: .3rem; }
+  .pair > span + span { padding-left: 0; border: 0; }
+  .match-hint { margin-left: auto; min-height: 36px; }
 }
 .participants b {
   margin-left: 4px;

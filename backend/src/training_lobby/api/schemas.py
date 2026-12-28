@@ -173,6 +173,7 @@ class LobbyCurrentRunResponse(BaseModel):
 class LobbyCompetitionResponse(BaseModel):
     created_at: datetime | None = None
     participant_count: int = 0
+    rounds_played: int = 0
     competition_id: str
     title: str
     status: str

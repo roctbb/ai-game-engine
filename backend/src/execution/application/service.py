@@ -312,14 +312,18 @@ class ExecutionService:
             merged_payload = _merge_finished_payload(run.result_payload, payload)
             if merged_payload != run.result_payload:
                 run.result_payload = merged_payload
-                run.result_summary = result_summary_from_payload(merged_payload)
+                run.result_summary = result_summary_from_payload(
+                    merged_payload, single_task=run.run_kind is RunKind.SINGLE_TASK
+                )
                 self._run_repository.save(run)
                 self._merge_primary_match_payload(run=run, payload=payload)
         else:
             run.require_active_lease(worker_id=None, lease_id=lease_id)
             validate_result_payload(run_kind=run.run_kind, payload=payload)
             run.mark_finished(payload=payload)
-            run.result_summary = result_summary_from_payload(payload)
+            run.result_summary = result_summary_from_payload(
+                payload, single_task=run.run_kind is RunKind.SINGLE_TASK
+            )
             run.dispatch_pending = False
             run.completion_pending = True
             self._run_repository.save(run)

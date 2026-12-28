@@ -2,13 +2,14 @@
   <div class="detail">
     <div class="detail-head">
       <RouterLink :to="{ path: route.path }" class="all-teams"><AppIcon name="back" />Все команды</RouterLink>
-      <button v-if="canDuel" class="btn btn-primary" :disabled="busy" @click="emit('duel')">
+      <button v-if="duelAvailable" class="btn btn-primary" :disabled="busy" @click="emit('duel')">
         Вызвать на дуэль
       </button>
       <small v-else-if="own && own !== team && !data.locked" class="text-muted">
         <template v-if="!captain">На дуэль вызывает капитан вашей команды.</template>
         <template v-else-if="!own.ready">Для дуэли опубликуйте все программы своей команды.</template>
-        <template v-else>Соперник ещё не опубликовал все программы.</template>
+        <template v-else-if="!team.ready">Соперник ещё не опубликовал все программы.</template>
+        <template v-else>Дуэль доступна в открытой тренировке, когда обе команды свободны.</template>
       </small>
     </div>
     <div class="layout">
@@ -25,6 +26,7 @@
         <p v-else-if="team.bot" class="small text-muted mt-2 mb-0">
           Демонстрационная команда для пробных матчей и дуэлей.
         </p>
+        <p v-if="data.staff" class="small text-muted mt-2 mb-0">Выберите участника, чтобы посмотреть доступные версии его программы.</p>
         <section v-for="(player, index) in players" :key="player.slot" class="player">
           <div class="detail-head">
             <div>
@@ -48,10 +50,10 @@
                 :aria-pressed="preview === player"
                 class="btn btn-sm"
                 :class="preview === player ? 'btn-primary' : 'btn-outline-primary'"
-                :aria-label="'Код · ' + player.name + ' · ' + roleName(player.character)"
+                :aria-label="'Смотреть код · ' + player.name + ' · ' + roleName(player.character)"
                 @click="toggleSource(player.slot)"
               >
-                <AppIcon name="code" /> Код
+                <AppIcon name="code" /> Смотреть код
               </button>
               <button
                 v-if="player.uid === data.me"
@@ -64,7 +66,7 @@
               <ActionMenu
                 v-if="canManage && !team.training_only && player.uid && player.uid !== team.captain"
                 compact
-                :label="'Действия · ' + player.name"
+                :label="'Состав команды · ' + player.name"
                 :items="[
                   { id: 'transfer', label: 'Сделать капитаном', disabled: busy },
                   { id: 'remove', label: 'Исключить', danger: true, disabled: busy },
@@ -79,55 +81,11 @@
           «Без команды». <template v-if="data.captain_fills_vacancies">Пока место свободно, программу для него пишет капитан.</template>
         </p>
         <footer v-if="canManage || (own === team && !data.locked)" class="player">
-          <form v-if="canManage && !team.bot && renaming" class="actions mb-2" @submit.prevent="rename">
-            <input
-              v-model.trim="newName"
-              class="form-control form-control-sm"
-              maxlength="48"
-              aria-label="Новое название команды"
-            />
-            <button
-              class="btn btn-sm btn-outline-secondary"
-              :disabled="!newName || newName === team.name || busy"
-            >
-              Переименовать
-            </button>
-          </form>
           <div class="actions">
-            <button
-              v-if="canManage && !team.bot"
-              class="btn btn-sm btn-outline-secondary"
-              :disabled="busy"
-              @click="
-                renaming = !renaming;
-                newName = team.name;
-              "
-            >
-              {{ renaming ? 'Отмена' : 'Изменить название' }}
-            </button>
-            <TeamCrestPicker
-              v-if="canManage && !team.bot"
-              :value="team.crest"
-              :teams="data.teams"
-              :own-id="team.id"
-              :disabled="busy"
-              @select="act('crest', { crest: $event })"
-            />
-            <template v-if="team.bot && canManage">
-              <button
-                class="btn btn-sm btn-outline-primary"
-                :disabled="busy"
-                @click="act(team.queued ? 'stop' : 'queue')"
-              >
-                {{ team.queued ? 'Убрать из очереди' : 'В очередь' }}
-              </button>
-              <button class="btn btn-sm btn-outline-secondary" :disabled="busy" @click="refreshDemo">
-                Обновить программы бота
-              </button>
-            </template>
-            <button v-if="canManage" class="btn btn-sm btn-outline-danger" :disabled="busy" @click="emit('disband')">
-              {{ team.bot ? 'Убрать бота' : 'Распустить команду' }}
-            </button>
+            <ActionMenu v-if="canManage" class="team-settings" label="Настройки команды"
+              :items="settings" @select="manage">
+              <AppIcon name="settings" /> Настройки команды ▾
+            </ActionMenu>
             <button
               v-if="own === team && !captain"
               class="btn btn-sm btn-outline-secondary"
@@ -156,15 +114,17 @@
           :matches="current"
           :highlight="team.id"
         />
+        <p v-if="!current.length && !history.length && !tournaments.length" class="agp-card p-3 text-muted mb-0">
+          {{ team.training_only || team.bot ? 'У команды пока нет тренировочных матчей.' : 'Здесь появятся тренировки, дуэли и турниры команды.' }}
+        </p>
         <TeamMatchList
-          v-if="!tournaments.length || history.length"
+          v-if="history.length"
           heading="Тренировки и дуэли"
           :matches="history"
           :highlight="team.id"
-          empty="У команды пока нет сохранённых тренировок."
         />
         <TeamTournaments
-          v-if="(!team.training_only && !team.bot) || tournaments.length"
+          v-if="tournaments.length"
           :tournaments="tournaments"
           :team-id="team.id"
         />
@@ -174,7 +134,7 @@
 </template>
 <script setup lang="ts">
 import TeamCrest from '../components/TeamCrest.vue';
-import TeamCrestPicker from '../components/TeamCrestPicker.vue';
+import { teamActions } from '../lib/lobbyActions';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import type { Roster, Player, Team, MatchRow, TeamTournament } from '../lib/teamLobby';
@@ -190,6 +150,7 @@ const props = defineProps<{
   players: Player[];
   own?: Team;
   captain: boolean;
+  duelAvailable: boolean;
   busy: boolean;
   path: string;
   current: MatchRow[];
@@ -199,33 +160,22 @@ const props = defineProps<{
   roleName: (role?: string) => string;
   version: (p: Player) => string;
 }>();
-const emit = defineEmits<{ action: [action: string, extra: object]; disband: []; duel: []; edit: [slot: string] }>();
+const emit = defineEmits<{ action: [action: string, extra: object]; manage: [action: string]; preview: [open: boolean]; duel: []; edit: [slot: string] }>();
 const route = useRoute(),
-  newName = ref(props.team.name),
   slot = ref('');
-const renaming = ref(false);
 const viewer = ref<InstanceType<typeof TeamCodePreview>>();
 const vacancies = computed(() => props.data.size - props.players.filter(p => !p.covered).length);
 const preview = computed(() => props.players.find((p) => p.slot === slot.value && p.character));
 const canManage = computed(
   () => !props.data.locked && (props.data.staff || (props.own === props.team && props.captain)),
 );
-const canDuel = computed(
-  () =>
-    !props.data.locked &&
-    props.own &&
-    props.own !== props.team &&
-    props.captain &&
-    props.own.ready &&
-    props.team.ready,
-);
-watch(
-  () => props.team.name,
-  (value) => {
-    newName.value = value;
-    renaming.value = false;
-  },
-);
+const settings = computed(() => teamActions(props.team, props.busy)
+  .filter(action => props.team.bot || !['queue', 'stop'].includes(action.id)));
+function manage(action: string) {
+  if (action === 'refresh_demo') slot.value = '';
+  emit('manage', action);
+}
+watch(() => !!preview.value && props.data.staff, (open) => emit('preview', open));
 watch(
   () => preview.value?.uid,
   (uid, was) => {
@@ -251,15 +201,8 @@ function memberAction(action: string, player: Player) {
           : '');
   if (window.confirm(question)) act(action, { target: player.uid });
 }
-function refreshDemo() {
-  slot.value = '';
-  act('refresh_demo');
-}
 function leave() {
   if (window.confirm('Выйти из команды «' + props.team.name + '»? Ваши черновики сохранятся.')) act('leave');
-}
-function rename() {
-  if (newName.value && newName.value !== props.team.name) act('rename', { name: newName.value });
 }
 </script>
 <style scoped>
@@ -267,6 +210,12 @@ function rename() {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.actions :deep(.team-settings) {
+  width: auto;
+  margin-left: auto;
+  padding-inline: .8rem;
+  font-size: .85rem;
 }
 .detail-head,
 .actions,

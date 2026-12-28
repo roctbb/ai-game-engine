@@ -58,13 +58,15 @@
         <button class="btn btn-sm btn-outline-secondary" @click="zoom = !zoom">
           {{ zoom ? 'Вся карта' : 'Увеличить' }}
         </button>
-        <span>{{ cursor }}</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="!undoStack.length" @click="undo">Отменить изменение</button>
+        <span>{{ cursorLabel }}</span>
       </div>
       <div class="scroll">
         <div class="grid" :class="{ zoom }" :style="{ '--size': width }">
           <button
             v-for="cell in cells"
-            :key="cell.label"
+            :key="cell.p.join(',')"
+            :tabindex="same(activeCell, cell.p) ? 0 : -1"
             :title="cell.label"
             :aria-label="cell.label"
             :class="{
@@ -72,9 +74,10 @@
               enemy: map.players.slice(3).some((q) => same(q, cell.p)),
             }"
             :data-tile="cell.char"
-            @mouseenter="cursor = cell.label"
-            @focus="cursor = cell.label"
-            @click="message = paint(map, forest, tool, cell.p)"
+            @mouseenter="cursor = cell.p"
+            @focus="activeCell = cursor = cell.p"
+            @keydown="stepCell($event, cell.p)"
+            @click="draw(cell.p)"
           >
             {{ cell.char === '.' ? '' : cell.char }}
           </button>
@@ -88,7 +91,7 @@ import { computed, ref, watch } from 'vue';
 import { initial, land, marker, paint, roles, symbols, type Layout } from '../lib/turnChecks/layout';
 import { same } from '../lib/turnChecks/replay';
 import type { Point } from '../lib/turnChecks/runChecks';
-const props = defineProps<{ forest: boolean; role: string; layout: Layout }>();
+const props = defineProps<{ forest: boolean; role: string; layout: Layout; names?: Record<string, string> }>();
 const emit = defineEmits<{ play: [Layout]; edit: [Layout] }>();
 const labels = props.forest
   ? ['Олень', 'Эльф', 'Гринч', 'Олень', 'Эльф', 'Гринч']
@@ -100,12 +103,44 @@ const width = props.forest ? 33 : 21;
 const zoom = ref(false),
   tool = ref('hero' + own),
   message = ref(''),
-  cursor = ref('');
+  cursor = ref<Point>(map.value.players[own]);
+const activeCell = ref<Point>(cursor.value);
+const undoStack = ref<string[]>([]);
+let restoring = '';
+watch(() => JSON.stringify(map.value), (next, previous) => {
+  if (next !== restoring) undoStack.value = [...undoStack.value.slice(-23), previous];
+  restoring = '';
+  emit('edit', map.value);
+});
+function undo() {
+  const snapshot = undoStack.value.pop();
+  if (!snapshot) return;
+  restoring = snapshot;
+  map.value = JSON.parse(snapshot);
+  message.value = 'Изменение отменено.';
+}
+function draw(point: Point) {
+  cursor.value = activeCell.value = point;
+  message.value = paint(map.value, props.forest, tool.value, point);
+}
+function stepCell(event: KeyboardEvent, [x, y]: Point) {
+  const offset: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowUp: -width, ArrowDown: width };
+  if (!(event.key in offset)) return;
+  event.preventDefault();
+  if ((event.key === 'ArrowLeft' && !x) || (event.key === 'ArrowRight' && x === width - 1)) return;
+  const grid = (event.currentTarget as HTMLElement).parentElement;
+  (grid?.children[y * width + x + offset[event.key]] as HTMLElement | undefined)?.focus();
+}
+function cellName(p: Point, char: string) {
+  const hero = map.value.players.findIndex(q => same(p, q));
+  const name = hero < 0 ? props.names?.[char] ?? char : labels[hero] + (hero === own ? ' · ваш' : hero > 2 ? ' · соперник' : ' · союзник');
+  return '(' + p.join(', ') + ') · ' + name;
+}
+const cursorLabel = computed(() => cellName(cursor.value, marker(map.value, props.forest, cursor.value)));
 function reset() {
   map.value = initial(props.forest);
   message.value = '';
 }
-watch(map, (value) => emit('edit', value), { deep: true });
 const issue = computed(() => {
   const m = map.value;
   if (props.forest) return '';
@@ -119,7 +154,7 @@ const cells = computed(() =>
   Array.from({ length: width * (props.forest ? 33 : 17) }, (_, i) => {
     const p: Point = [i % width, Math.floor(i / width)];
     const char = marker(map.value, props.forest, p);
-    return { p, char, label: '(' + p.join(', ') + ') · ' + char };
+    return { p, char, label: cellName(p, char) };
   })
 );
 </script>
@@ -143,8 +178,9 @@ section button {
 }
 .controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: .45rem;
   margin-bottom: 0.5rem;
 }
 .scroll {

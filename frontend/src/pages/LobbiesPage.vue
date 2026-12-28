@@ -7,13 +7,19 @@
         </div>
         <div class="lobbies-controls">
           <div class="lobbies-filter-wrap">
-            <label class="form-label small mb-1" for="lobby-game-filter">Игра</label>
+            <label class="visually-hidden" for="lobby-game-filter">Игра</label>
             <select id="lobby-game-filter" v-model="selectedGameId" class="form-select">
               <option value="">Все игры</option>
               <option v-for="game in lobbyGames" :key="game.game_id" :value="game.game_id">
                 {{ game.title }}
               </option>
             </select>
+          </div>
+          <div class="btn-group" role="group" aria-label="Вид лобби">
+            <button type="button" class="btn" :class="listView ? 'btn-outline-secondary' : 'btn-primary'"
+              :aria-pressed="!listView" @click="setListView(false)">Карточки</button>
+            <button type="button" class="btn" :class="listView ? 'btn-primary' : 'btn-outline-secondary'"
+              :aria-pressed="listView" @click="setListView(true)">Список</button>
           </div>
           <RouterLink
             v-if="canManage"
@@ -34,7 +40,7 @@
 
     <article v-if="errorMessage" class="agp-card p-3 text-danger" role="alert">{{ errorMessage }}</article>
 
-    <section class="lobbies-card-grid">
+    <section class="lobbies-card-grid" :class="{ 'is-list': listView, 'is-staff': canManage }">
       <LoadingSkeleton v-if="isLoading && lobbies.length === 0" class="lobbies-empty-card" :count="4" label="Загрузка лобби…" />
       <article v-else-if="filteredLobbies.length === 0" class="agp-card p-4">
         <div class="agp-empty-state">
@@ -82,11 +88,8 @@
               >{{ lobby.title }}</RouterLink>
               <template v-else>{{ lobby.title }}</template>
             </h2>
-            <p class="small text-muted mb-0">{{ gameTitle(lobby.game_id) }}</p>
-            <div v-if="!canManage && needsLobbyCode(lobby)" class="small text-muted mt-2">
-              Для входа нужен код от преподавателя.
-            </div>
-            <div v-else class="small text-muted mt-2">Онлайн {{ lobby.teams.filter(t => t.online).length }} · в очереди {{ lobby.teams.filter(t => t.ready).length }}</div>
+            <p class="small text-muted mb-0 lobby-game">{{ gameTitle(lobby.game_id) }}</p>
+            <div v-if="canManage || !needsLobbyCode(lobby)" class="small text-muted mt-2 lobby-presence">Онлайн {{ lobby.teams.filter(t => t.online).length }} · в очереди {{ lobby.teams.filter(t => t.ready).length }}</div>
             <p v-if="cardError?.id === lobby.lobby_id" class="small text-danger mt-2 mb-0" role="alert">{{ cardError.message }}</p>
             <div v-if="canManage || !needsLobbyCode(lobby)" class="lobby-card-meter mt-auto pt-3">
               <div>
@@ -140,6 +143,22 @@ const router = useRouter();
 const route = useRoute();
 const sessionStore = useSessionStore();
 
+const compact = window.matchMedia('(max-width: 760px)');
+const listView = ref(false);
+function viewKey() { return compact.matches ? 'lobby-view-mobile' : 'lobby-view'; }
+function loadView() {
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(viewKey()); } catch { /* Optional display preference. */ }
+  listView.value = saved ? saved === 'list' : compact.matches;
+}
+function setListView(list: boolean) {
+  listView.value = list;
+  try { localStorage.setItem(viewKey(), list ? 'list' : 'cards'); } catch { /* In-memory only. */ }
+}
+loadView();
+onMounted(() => compact.addEventListener('change', loadView));
+onUnmounted(() => compact.removeEventListener('change', loadView));
+
 const isLoading = ref(false);
 const busyLobbyId = ref('');
 const cardError = ref<{ id: string; message: string } | null>(null);
@@ -177,7 +196,11 @@ const filteredLobbies = computed(() => {
   return lobbies.value
     .filter((lobby) => canListLobby(sessionStore.role, lobby))
     .filter((lobby) => !selectedGameId.value || lobby.game_id === selectedGameId.value)
-    .sort((a, b) => weight[a.status] - weight[b.status] || a.title.localeCompare(b.title));
+    .sort((a, b) => {
+      const returning = (item: LobbyDto) => !canManage.value && studentLobbyAction(item) === 'return';
+      return Number(returning(b)) - Number(returning(a)) ||
+        weight[a.status] - weight[b.status] || a.title.localeCompare(b.title, 'ru');
+    });
 });
 const selectedGameTitle = computed(() => selectedGameId.value ? gameTitle(selectedGameId.value) : '');
 
@@ -262,7 +285,13 @@ async function enterLobby(lobby: LobbyDto): Promise<void> {
     if (studentLobbyAction(lobby) === 'join') {
       await joinLobbyAsUser({ lobby_id: lobby.lobby_id });
     }
-    await router.push(`/lobbies/${lobby.lobby_id}`);
+    await router.push({
+      name: 'lobby', params: { lobbyId: lobby.lobby_id },
+      state: {
+        listedLobby: lobby.lobby_id, listedTitle: lobby.title,
+        listedGame: gamesById.value.get(lobby.game_id)?.slug ?? '',
+      },
+    });
   } catch (error) {
     cardError.value = {
       id: lobby.lobby_id,

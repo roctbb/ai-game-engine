@@ -6,27 +6,33 @@
       :run-id="tutorRun" :tick="currentReplayFrame?.tick" @pause="stopReplayPlayback()"
       :selection="tutorEditor?.selectedLines" @line="showTutorLine" />
     <header v-if="overlay" class="match-hud">
-      <div v-if="!fieldFullscreen" class="match-hud-group">
+      <div v-if="!fieldFullscreen" ref="leftHud" class="match-hud-group">
         <RouterLink :to="backTarget" :aria-label="backLabel" :title="backLabel"><AppIcon name="back" /></RouterLink>
         <button v-if="compactBotError" type="button" aria-label="Ошибка кода" title="Ошибка кода" :aria-expanded="panel === 'error'" @click="togglePanel('error')">
           <span class="match-error-icon" aria-hidden="true">!</span>
         </button>
+        <span v-if="compactHud && !compactBotError" class="mobile-panel-label">{{ panel === 'insights' ? 'Разбор' : panel === 'console' ? 'Консоль' : 'Поле' }}</span>
         <div class="match-hud-title" :title="run ? formatTime(run.created_at) : ''">
           <h1>{{ watchContext?.game_title }}</h1>
           <small :title="showWinnerBanner ? finalOutcomeLabel : runStatusLabel">{{ showWinnerBanner ? finalOutcomeLabel : runStatusLabel }}</small>
         </div>
       </div>
-      <div class="match-hud-group ms-auto">
+      <div ref="rightHud" class="match-hud-group ms-auto">
         <template v-if="!fieldFullscreen">
-          <button title="Игроки" aria-label="Игроки" @click="statsOpen = true"><AppIcon name="users" /></button>
+          <button v-if="!compactHud" title="Игроки" aria-label="Игроки" @click="openStats()"><AppIcon name="users" /></button>
           <button v-if="sourceParticipants.length" title="Код" aria-label="Код" @click="toggleSource"><AppIcon name="code" /></button>
-          <button v-if="canAskTurn" aria-label="Объяснить ход" title="Объяснить ход" @click="askAboutMatch(false)"><img src="/rostislop.webp" alt="" width="24" height="24" /></button>
+          <button v-if="canAskTurn && !compactHud" aria-label="Объяснить ход" title="Объяснить ход" @click="askAboutMatch(false)"><img src="/rostislop.webp" alt="" width="24" height="24" /></button>
           <button v-if="replayFrames.length" title="Разбор хода" aria-label="Разбор хода" :aria-expanded="panel === 'insights'" @click="togglePanel('insights')"><AppIcon name="history" /></button>
-          <button v-if="showBotConsole" title="Консоль и события" aria-label="Консоль и события" :aria-expanded="panel === 'console'" @click="togglePanel('console')"><AppIcon name="console" /></button>
-          <ActionMenu v-if="canSeeTechnicalDetails" label="Действия с визуализацией" :items="[{ id: 'restart', label: 'Перезапустить визуализацию', disabled: !canRestartRenderer }]" @select="restartRenderer" />
+          <button v-if="showBotConsole && !compactHud" title="Консоль и события" aria-label="Консоль и события" :aria-expanded="panel === 'console'" @click="togglePanel('console')"><AppIcon name="console" /></button>
+          <ActionMenu v-if="compactHud" label="Ещё действия матча" :items="hudActions" @select="handleHudAction" />
+          <ActionMenu v-else-if="canSeeTechnicalDetails" label="Действия с визуализацией" :items="[{ id: 'restart', label: 'Перезапустить визуализацию', disabled: !canRestartRenderer }]" @select="restartRenderer" />
         </template>
+        <button v-if="supportsBoardZoom" type="button" :aria-pressed="boardZoom"
+          :title="zoomLabel" :aria-label="zoomLabel" @click="boardZoom = !boardZoom">
+          <AppIcon :name="boardZoom ? 'zoomOut' : 'zoomIn'" />
+        </button>
         <MatchSound v-if="hasSound" ref="sound" :blizzard="blizzard" />
-        <button :title="fieldFullscreen ? 'Вернуть панели' : 'На весь экран'" :aria-label="fieldFullscreen ? 'Вернуть панели' : 'На весь экран'" @click="panel = null; fieldFullscreen = !fieldFullscreen">
+        <button v-if="fieldFullscreen || !compactHud || !compactBotError" :title="fieldFullscreen ? 'Вернуть панели' : 'На весь экран'" :aria-label="fieldFullscreen ? 'Вернуть панели' : 'На весь экран'" @click="panel = null; fieldFullscreen = !fieldFullscreen">
           <AppIcon :name="fieldFullscreen ? 'restore' : 'expand'" />
         </button>
       </div>
@@ -34,9 +40,9 @@
     <header v-else-if="!isEmbedded" class="arena-match-bar">
       <RouterLink :to="backTarget" class="agp-back-link" :aria-label="backLabel"><AppIcon name="back" /></RouterLink>
       <h1 :title="watchContext?.game_title">{{ watchContext?.game_title || 'Разбор запуска' }}</h1>
-      <time v-if="run">{{ formatTime(run.created_at) }}</time>
-      <button class="btn btn-outline-secondary arena-match-mobile-players" @click="statsOpen = true">Игроки</button>
-      <button v-if="sourceParticipants.length" class="btn btn-outline-secondary" :aria-pressed="sourceOpen" @click="toggleSource">{{ sourceOpen ? 'Скрыть код' : 'Код' }}</button>
+      <time v-if="run && !sourceOpen">{{ formatTime(run.created_at) }}</time>
+      <button class="btn btn-outline-secondary arena-match-mobile-players ms-auto" @click="openStats()">Игроки</button>
+      <button v-if="sourceParticipants.length" class="btn btn-outline-secondary" :class="{ 'source-toggle': sourceOpen }" :aria-pressed="sourceOpen" @click="toggleSource">{{ sourceOpen ? 'Скрыть код' : 'Код' }}</button>
       <ActionMenu v-if="canSeeTechnicalDetails" label="Действия с визуализацией" :items="[{ id: 'restart', label: 'Перезапустить визуализацию', disabled: !canRestartRenderer }]" @select="restartRenderer" />
       <button v-if="canAskTurn && !sourceOpen" class="btn btn-outline-primary" @click="askAboutMatch(false)">Объяснить ход</button>
     </header>
@@ -47,9 +53,18 @@
         <header class="arena-match-pane-head arena-match-source-head">
           <select v-if="sourceParticipants.length > 1" :value="sourceRunId" class="form-select form-select-sm" aria-label="Код участника" @change="loadSource(($event.target as HTMLSelectElement).value)"><option v-for="p in sourceParticipants" :key="p.run_id" :value="p.run_id">{{ p.display_name }}</option></select>
           <strong v-else>{{ sourceParticipants[0]?.display_name }}</strong>
-          <span class="arena-match-code-time">Код {{ formatTime(sourceCapturedAt) }} · только чтение</span>
+          <template v-if="!sourceError && sourceSlot">
+            <select v-if="sourceFiles.length > 1" v-model="sourceSlot" class="form-select form-select-sm" aria-label="Файл участника">
+              <option v-for="file in sourceFiles" :key="file.slot" :value="file.slot">{{ file.label }}</option>
+            </select>
+            <strong v-else-if="sourceFiles[0]">{{ sourceFiles[0].label }}</strong>
+            <span v-if="sourceRevisions[sourceSlot] != null" class="small text-muted">Версия {{ sourceRevisions[sourceSlot] }}</span>
+          </template>
+          <span class="arena-match-code-time">
+            <span class="agp-pill agp-pill--neutral">Только чтение</span>
+            <time v-if="sourceCapturedAt" :datetime="sourceCapturedAt">{{ formatTime(sourceCapturedAt) }}</time>
+          </span>
         </header>
-        <div v-if="Object.keys(sourceCodes).length > 1" class="arena-match-files"><label for="review-source-slot">Файл</label><select id="review-source-slot" v-model="sourceSlot" class="form-select form-select-sm"><option v-for="slot in Object.keys(sourceCodes)" :key="slot">{{ slot }}</option></select></div>
         <p v-if="sourceError" role="alert" class="text-danger p-3">{{ sourceError }}</p>
         <CodeEditor v-else ref="tutorEditor" :model-value="sourceCodes[sourceSlot] || ''" readonly :focus-line="sourceLine" :error-line="sourceRunId === errorSourceRunId ? currentBotError?.line : undefined" />
         <footer v-if="sourceParticipants.find(p => p.run_id === sourceRunId)?.captain_user_id === sessionStore.nickname" class="arena-match-source-foot"><RouterLink class="btn btn-primary" :to="{ name: 'player-code', params: { teamId: sourceParticipants.find(p => p.run_id === sourceRunId)?.team_id }, query: { from_run: sourceRunId, slot: sourceSlot, back: route.fullPath } }">Взять код в работу</RouterLink></footer>
@@ -72,11 +87,11 @@
           <iframe v-if="safeRendererUrl" ref="rendererFrameRef" :key="rendererKey" :src="safeRendererUrl" title="Визуализация игры" sandbox="allow-scripts" @load="onRendererLoad"></iframe>
           <p v-else class="text-muted m-3">Для этой игры визуализация не настроена.</p>
         </div>
-        <ReplayControls v-if="!isEmbedded && !isQueuedDuel && !(overlay && fieldFullscreen)" v-model:frame-index="replayFrameIndex" v-model:delay="replaySpeedMs" class="arena-match-playback" :frame-count="replayFrames.length" :playing="replayIsPlaying" :can-play="canPlayReplay" :can-step-backward="canStepBackward" :can-step-forward="canStepForward" :seek-disabled="firstReplayLockActive" :live="firstReplayLockActive" :live-label="firstShowWaiting ? 'Подготовка' : 'Первый показ'" :markers="watchMoments" @toggle="toggleReplayPlay" @step="stepReplay" />
+        <ReplayControls v-if="!isEmbedded && !isQueuedDuel && !(overlay && fieldFullscreen)" v-model:frame-index="replayFrameIndex" v-model:delay="replaySpeedMs" class="arena-match-playback" :frame-count="replayFrames.length" :playing="replayIsPlaying" :can-play="canPlayReplay" :can-step-backward="canStepBackward" :can-step-forward="canStepForward" :seek-disabled="firstReplayLockActive" :live="firstReplayLockActive" describe-frame :live-label="firstShowWaiting ? 'Подготовка' : 'Управление появится после показа'" :markers="watchMoments" @toggle="toggleReplayPlay" @step="stepReplay" />
         <p v-if="replayError && !isEmbedded" class="text-danger small m-2 replay-error" role="alert">{{ replayError }}</p>
         <div v-if="!overlay || panel === 'insights' || panel === 'console'" :class="overlay ? 'match-hud-panel' : 'match-panes'">
           <button v-if="overlay" class="btn btn-sm match-hud-close" aria-label="Закрыть панель" @click="panel = null"><AppIcon name="close"/></button>
-          <details v-if="!isEmbedded && replayFrames.length && (!overlay || panel === 'insights')" :open="overlay" class="arena-match-insights"><summary v-if="!overlay">Разбор хода</summary><strong v-else class="d-block p-2">Разбор хода</strong><ReplayInsights @pause="stopReplayPlayback()" :frames="replay?.frames ?? []" :events="replay?.events ?? []" :frame-index="replayFrameIndex" :locked="firstReplayLockActive" :actor-names="eventActorNames" @seek="seekMoment" @line="openRunLine" /></details>
+          <component :is="overlay ? 'section' : 'details'" v-if="!isEmbedded && replayFrames.length && (!overlay || panel === 'insights')" class="arena-match-insights"><summary v-if="!overlay">Разбор хода</summary><strong v-else class="match-panel-title">Разбор хода</strong><ReplayInsights @pause="stopReplayPlayback()" :frames="replay?.frames ?? []" :events="replay?.events ?? []" :frame-index="replayFrameIndex" :locked="firstReplayLockActive" :actor-names="eventActorNames" @seek="seekMoment" @line="openRunLine" /></component>
         <BotConsole v-if="showBotConsole && (!overlay || panel === 'console')" :expanded="overlay" initially-collapsed label="Консоль и события">
           <div v-if="!currentConsoleLines.length" class="agp-bot-console-empty">Вывод отсутствует</div>
           <div v-for="line in currentConsoleLines" :key="line.id" class="agp-bot-console-line"><span v-if="line.role" class="agp-bot-console-role">{{ line.role }}</span><span class="mono agp-bot-console-message">{{ line.message }}</span></div>
@@ -89,7 +104,30 @@
         <details v-if="canSeeTechnicalDetails" class="arena-match-technical"><summary>Технические детали</summary><dl><dt>Визуализация</dt><dd>{{ rendererStatusLabel }}</dd><dt>Тип</dt><dd>{{ runKindLabel }}</dd><dt>Обновления</dt><dd>{{ liveMode }}</dd></dl><RunReasonBadge v-if="run.error_message" :reason="run.error_message" :show-raw="false" /></details>
       </aside>
     </div>
-    <Teleport to="body"><div v-if="statsOpen" class="arena-modal-backdrop" @click.self="statsOpen = false"><section class="agp-card arena-match-dialog" role="dialog" aria-modal="true" aria-label="Участники матча" v-dialog-focus="() => statsOpen = false"><header><h2>Участники матча</h2><button class="btn btn-outline-secondary" aria-label="Закрыть участников" @click="statsOpen = false"><AppIcon name="close" /></button></header><LiveMatchScoreboard :players="reviewPlayers" /></section></div></Teleport>
+    <Teleport to="body">
+      <div v-if="statsOpen" class="arena-modal-backdrop" @click.self="statsOpen = false">
+        <section class="agp-card arena-match-dialog" role="dialog" aria-modal="true" aria-labelledby="stats-title" v-dialog-focus="() => statsOpen = false">
+          <header>
+            <h2 id="stats-title">{{ rosterTeam ? 'Состав · ' + rosterTeam.display_name : 'Участники матча' }}</h2>
+            <button class="btn btn-outline-secondary" aria-label="Закрыть участников" @click="statsOpen = false"><AppIcon name="close" /></button>
+          </header>
+          <template v-if="rosterTeam && rosterMembers.length">
+            <div class="d-flex justify-content-between gap-2 text-muted">
+              <span>Ход {{ currentReplayFrame?.tick ?? '—' }}</span>
+              <strong>Счёт {{ rosterScore ?? '—' }}</strong>
+            </div>
+            <dl class="match-members">
+              <div v-for="item in rosterMembers" :key="item.slot">
+                <dt>{{ item.author || item.slot }}</dt>
+                <dd>{{ item.hero }}</dd>
+              </div>
+            </dl>
+            <button class="btn btn-outline-secondary" @click="rosterId = ''">Все участники</button>
+          </template>
+          <LiveMatchScoreboard v-else :players="reviewPlayers" />
+        </section>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -99,8 +137,9 @@ import { type TutorMode } from '../lib/api';
 import { errorTick, frameIndex } from '../lib/tutor';
 import ArenaTutor from '../components/ArenaTutor.vue';
 import CodeEditor from '../components/CodeEditor.vue';
-import ActionMenu from '../components/ActionMenu.vue';
+import ActionMenu, { type ActionMenuItem } from '../components/ActionMenu.vue';
 import LiveMatchScoreboard from '../components/LiveMatchScoreboard.vue';
+import { matchMembers } from '../lib/matchReview';
 import { isMatchDraw, matchScoreLabel } from '../lib/matchOutcome';
 import { replayParticipant } from '../lib/replayParticipant';
 import { firstShowPosition, sampleFirstShow, type FirstShowSample } from '../lib/firstShowClock';
@@ -121,6 +160,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import RunReasonBadge from '../components/RunReasonBadge.vue';
 import {
+  getGame,
   getRun,
   getRunCode,
   getRunReplay,
@@ -229,6 +269,18 @@ const sourceOpen = ref(false);
 const statsOpen = ref(false);
 const fieldFullscreen = ref(false);
 const supportsOverlay = ref(false);
+const supportsBoardZoom = ref(false);
+const boardZoom = ref(false);
+const zoomLabel = computed(() => boardZoom.value ? 'Уменьшить поле' : 'Увеличить поле');
+const rosterId = ref('');
+const rosterTeam = computed(() => watchContext.value?.participants.find(item => item.team_id === rosterId.value));
+const rosterMembers = computed(() => rosterTeam.value
+  ? matchMembers(currentReplayFrame.value?.frame.players, rosterTeam.value, characterTitles.value) : []);
+const rosterScore = computed(() => reviewPlayers.value.find(player => player.team_id === rosterId.value)?.score);
+function openStats(teamId = '') {
+  rosterId.value = teamId;
+  statsOpen.value = true;
+}
 const overlay = computed(() => supportsOverlay.value && !isEmbedded.value && !sourceOpen.value && !errorMessage.value);
 // The public badge already identifies the disabled hero. Keep private details
 // accessible without covering the board or the bottom team's roster.
@@ -239,18 +291,52 @@ const compactBotError = computed(() => {
 });
 type MatchPanel = 'insights' | 'console' | 'error';
 const panel = ref<MatchPanel | null>(null);
+const hudMedia = window.matchMedia('(max-width: 470px)');
+const compactHud = ref(hudMedia.matches);
+function updateHud() { compactHud.value = hudMedia.matches; }
+const hudActions = computed(() => {
+  const actions: ActionMenuItem[] = [{ id: 'stats', label: 'Игроки' }];
+  if (showBotConsole.value) actions.push({ id: 'console', label: 'Консоль и события' });
+  if (canAskTurn.value) actions.push({ id: 'tutor', label: 'Объяснить ход' });
+  if (compactBotError.value) actions.push({ id: 'expand', label: 'На весь экран' });
+  if (canSeeTechnicalDetails.value) actions.push({ id: 'restart', label: 'Перезапустить визуализацию', disabled: !canRestartRenderer.value });
+  return actions;
+});
+function handleHudAction(action: string) {
+  if (action === 'stats') openStats();
+  if (action === 'console') togglePanel('console');
+  if (action === 'tutor') void askAboutMatch(false);
+  if (action === 'expand') fieldFullscreen.value = true;
+  if (action === 'restart') restartRenderer();
+}
 watch(compactBotError, visible => {
   if (!visible && panel.value === 'error') panel.value = null;
 });
 function togglePanel(name: MatchPanel) {
   panel.value = panel.value === name ? null : name;
 }
+// The game title and available tools vary by player, role and replay state.
+const leftHud = ref<HTMLElement>();
+const rightHud = ref<HTMLElement>();
+watch([leftHud, rightHud], ([left, right], _, onCleanup) => {
+  if (!right) return;
+  const observer = new ResizeObserver(sendLayout);
+  if (left) observer.observe(left);
+  observer.observe(right);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
 function sendLayout() {
   if (!supportsOverlay.value) return;
   sendToRenderer({ type: 'agp.renderer.layout', payload: {
     controls: overlay.value ? (fieldFullscreen.value ? 'compact' : 'overlay') : 'external',
+    roster: overlay.value,
+    leftInset: leftHud.value ? leftHud.value.offsetWidth + 12 : 0,
+    rightInset: rightHud.value ? rightHud.value.offsetWidth + 12 : 0,
+    zoom: overlay.value && boardZoom.value,
   }});
 }
+watch(boardZoom, sendLayout, { flush: 'post' });
 watch([overlay, fieldFullscreen], () => {
   panel.value = null;
   sendLayout();
@@ -266,16 +352,50 @@ const sourceCodes = ref<Record<string, string>>({});
 const sourceSlot = ref('');
 const sourceRunId = ref('');
 const sourceCapturedAt = ref('');
+const sourceRevisions = ref<Record<string, number>>({});
+const characterTitles = ref<Record<string, string>>({});
+watch(() => watchContext.value?.game_id, async (id) => {
+  characterTitles.value = {};
+  if (!id || !watchContext.value?.team_play || isEmbedded.value) return;
+  const game = await getGame(id).catch(() => null);
+  if (!game || watchContext.value?.game_id !== id) return;
+  const version = game.versions.find(item => item.version_id === (run.value?.target_version_id || game.active_version_id));
+  characterTitles.value = Object.fromEntries((version?.team_play?.character_types ?? []).map(item => [item.key, item.title]));
+});
+const sourceFiles = computed(() => {
+  const author = sourceParticipants.value.find(item => item.run_id === sourceRunId.value);
+  const members = author ? matchMembers(replayFrames.value[0]?.frame.players, author, characterTitles.value) : [];
+  return Object.keys(sourceCodes.value).map(slot => {
+    const member = members.find(item => item.slot === slot);
+    const label = member ? [member.author, member.hero].filter(Boolean).join(' · ') : slot;
+    return { slot, label: members.length > 1 && Object.keys(sourceCodes.value).length > 1 ? label + ' · ' + slot : label };
+  });
+});
 const sourceLine = ref(1);
 const sourceError = ref('');
 const isQueuedDuel = computed(() => run.value?.status === 'created' && Boolean(run.value.execution_options?.duel_id));
 const sourceParticipants = computed(() => (isQueuedDuel.value ? [] : watchContext.value?.participants ?? []).filter(p => sessionStore.role !== 'student' || (p.my_slots?.length || p.captain_user_id === sessionStore.nickname)));
+let sourceRequest = 0;
 async function loadSource(runId: string): Promise<void> {
+  const request = ++sourceRequest;
   sourceError.value = '';
-  try { const snapshot = await getRunCode(runId); sourceRunId.value = runId; sourceCodes.value = snapshot.codes_by_slot; sourceSlot.value = Object.keys(snapshot.codes_by_slot)[0] || ''; sourceCapturedAt.value = snapshot.captured_at; }
-  catch (e) { sourceError.value = e instanceof Error ? e.message : 'Не удалось открыть исходник'; }
+  sourceRunId.value = runId;
+  sourceCodes.value = {};
+  sourceSlot.value = '';
+  sourceCapturedAt.value = '';
+  sourceRevisions.value = {};
+  try {
+    const snapshot = await getRunCode(runId);
+    if (request !== sourceRequest) return;
+    sourceCodes.value = snapshot.codes_by_slot;
+    sourceSlot.value = Object.keys(snapshot.codes_by_slot)[0] || '';
+    sourceCapturedAt.value = snapshot.captured_at;
+    sourceRevisions.value = snapshot.revisions_by_slot;
+  } catch (e) {
+    if (request === sourceRequest) sourceError.value = e instanceof Error ? e.message : 'Не удалось открыть исходник';
+  }
 }
-async function toggleSource(): Promise<void> { sourceOpen.value = !sourceOpen.value; if (sourceOpen.value && !sourceRunId.value && sourceParticipants.value[0]) await loadSource(sourceParticipants.value[0].run_id); }
+async function toggleSource(): Promise<void> { sourceOpen.value = !sourceOpen.value; if (sourceOpen.value && (!sourceRunId.value || sourceError.value) && sourceParticipants.value[0]) await loadSource(sourceRunId.value || sourceParticipants.value[0].run_id); }
 
 const tutorPrompt = ref<{question: string}>();
 const tutorMode = ref<TutorMode>('off');
@@ -1445,6 +1565,11 @@ function onRendererMessage(event: MessageEvent): void {
   if (!type.startsWith('agp.renderer.')) {
     return;
   }
+  if (type === 'agp.renderer.team' && overlay.value) {
+    const id = data.payload?.team_id;
+    if (typeof id === 'string' && watchContext.value?.participants.some(player => player.team_id === id)) openStats(id);
+    return;
+  }
   if (type === 'agp.renderer.sound') {
     if (data.payload?.tick === rendererTick.value) sound.value?.play(data.payload.cue);
     return;
@@ -1462,6 +1587,7 @@ function onRendererMessage(event: MessageEvent): void {
   if (type === 'agp.renderer.ready') {
     syncFirstReplayFrame();
     supportsOverlay.value = data.payload?.overlayControls === true;
+    supportsBoardZoom.value = data.payload?.boardZoom === true;
     sendLayout();
     rendererReady.value = true;
     const version = (data as { payload?: { version?: string } }).payload?.version;
@@ -1713,8 +1839,14 @@ watch(replaySpeedMs, (delay) => {
 });
 
 function handlePlaybackKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') { fieldFullscreen.value = false; statsOpen.value = false; panel.value = null; return; }
-  if (isEmbedded.value || firstReplayLockActive.value || event.ctrlKey || event.metaKey || event.altKey || isShortcutInput(event.target)) return;
+  if (event.key === 'Escape') {
+    if (statsOpen.value) statsOpen.value = false;
+    else if (panel.value) panel.value = null;
+    else if (boardZoom.value && overlay.value) boardZoom.value = false;
+    else fieldFullscreen.value = false;
+    return;
+  }
+  if (statsOpen.value || isEmbedded.value || firstReplayLockActive.value || event.ctrlKey || event.metaKey || event.altKey || isShortcutInput(event.target)) return;
   if (event.code === 'Space') {
     event.preventDefault();
     toggleReplayPlay();
@@ -1725,6 +1857,7 @@ function handlePlaybackKeydown(event: KeyboardEvent): void {
 }
 
 onMounted(async () => {
+  hudMedia.addEventListener('change', updateHud);
   window.addEventListener('keydown', handlePlaybackKeydown);
   window.addEventListener('message', onRendererMessage);
   document.addEventListener('visibilitychange', onVisibilityChange);
@@ -1736,6 +1869,7 @@ onUnmounted(() => {
   disposed = true;
   document.removeEventListener('visibilitychange', onVisibilityChange);
   if (firstShowRefreshHandle) clearTimeout(firstShowRefreshHandle);
+  hudMedia.removeEventListener('change', updateHud);
   window.removeEventListener('keydown', handlePlaybackKeydown);
   window.removeEventListener('message', onRendererMessage);
   if (replayClockHandle) clearInterval(replayClockHandle);
@@ -1756,13 +1890,15 @@ onUnmounted(() => {
 .arena-match-source, .arena-match-field { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .arena-match-pane-head { display: flex; align-items: center; flex: none; gap: 8px; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--agp-border); font-size: 12px; }
 .arena-match-pane-head > .agp-panel-toggle { margin-left: auto; }
-.arena-match-source-head { flex-wrap: wrap; }
-.arena-match-source-head .form-select { width: auto; max-width: 50%; }
-.arena-match-code-time { color: var(--agp-text-muted); font-size: 11px; margin-left: auto; text-align: right; }
+.arena-match-source-head { flex-wrap: wrap; overflow-wrap: anywhere; }
+.arena-match-source-head .form-select { width: auto; max-width: 100%; }
+.arena-match-code-time { display: flex; align-items: center; gap: .6rem; color: var(--agp-text-muted); font-size: 11px; margin-left: auto; }
+@media (min-width: 901px) {
+  .arena-match-review:not(.arena-match-review--source, .arena-match-review--team) .arena-match-bar .arena-match-mobile-players { display: none; }
+  .arena-match-bar .arena-match-mobile-players + .source-toggle { margin-left: 0; }
+}
 .arena-match-source > .agp-code-editor { flex: 1; min-height: 0; overflow: hidden; }
 .arena-match-source :deep(.cm-editor) { height: 100%; min-height: 0 !important; border: 0 !important; border-radius: 0 !important; }
-.arena-match-files { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--agp-border); font-size: 12px; }
-.arena-match-files select { width: auto; }
 .arena-match-source-foot { padding: 8px 12px; border-top: 1px solid var(--agp-border); }
 .arena-match-view { position: relative; flex: 1; min-height: 0; background: var(--agp-surface-soft); }
 .arena-match-lock:has(+ .match-sound-floating) { right: 52px; }
@@ -1801,7 +1937,10 @@ onUnmounted(() => {
 .arena-match-dialog { width: min(100%, 560px); max-height: 80dvh; overflow: auto; padding: 16px; }
 .arena-modal-backdrop { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 16px; background: #10182766; }
 .arena-match-dialog > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.arena-match-dialog h2 { margin: 0; }
+.arena-match-dialog h2 { margin: 0; overflow-wrap: anywhere; }
+.match-members { margin-block: .6rem; }
+.match-members div { display: flex; justify-content: space-between; gap: .75rem; border-top: 1px solid var(--agp-border); padding: .65rem 0; overflow-wrap: anywhere; }
+.match-members dd { margin: 0; text-align: right; }
 @media(max-width:900px) {
   .arena-match-review:not(.arena-match-review--embedded) { height: calc(100dvh - 16px); }
   .arena-match-bar { flex-wrap: wrap; }
@@ -1861,7 +2000,7 @@ onUnmounted(() => {
   color: #f3fcff;
   background: transparent;
 }
-.match-hud-group :is(button,a):hover, .match-hud-group button[aria-expanded=true],
+.match-hud-group :is(button,a):hover, .match-hud-group button[aria-expanded=true], .match-hud-group button[aria-pressed=true],
 .match-hud-group :deep(.arena-menu-trigger:hover),
 .arena-match-review--overlay .arena-match-playback :deep(button.agp-icon-button:hover) { background: #68cfff38; }
 .match-error-icon {
@@ -1924,10 +2063,42 @@ onUnmounted(() => {
 @media (max-width: 960px) {
   .match-hud-title { display:none; }
 }
-@media (max-width: 520px) {
-  .arena-match-review--overlay .arena-match-playback { padding: 4px; gap: 4px; flex-wrap: nowrap; }
-  .arena-match-review--overlay .arena-match-playback :deep(.agp-replay-transport) { gap: 0; }
-  .arena-match-review--overlay .arena-match-playback :deep(.agp-replay-position) { min-width: 0; font-size: 10px; white-space: nowrap; }
-  .arena-match-review--overlay .arena-match-playback :deep(.agp-speed-select) { width: 60px; padding-left: 4px; background-position: right 4px center; }
+.arena-match-playback :deep(.agp-replay-position) { white-space: nowrap; font-size: .79rem; }
+.match-panel-title { display: block; padding: 10px 52px 6px 12px; }
+.mobile-panel-label { padding-inline: 0 8px; font-size: .79rem; font-weight: 600; }
+@media (max-width: 388px) { .mobile-panel-label { display: none; } }
+@media (max-width: 339px) { .arena-match-review--overlay .match-hud { gap: 2px; padding-inline: 2px; } }
+@media (max-width: 720px) {
+  .arena-match-review--overlay { background: #0b2541; gap: 0; }
+  .match-hud { position: static; align-items: flex-start; padding: 4px; gap: 4px; }
+  .match-hud-group { flex: none; padding: 0; }
+  .match-hud-group:last-child { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  .match-hud-group :is(button,a), .match-hud-group :deep(.arena-menu-trigger),
+  .arena-match-review--overlay .arena-match-playback :deep(button.agp-icon-button),
+  .match-hud-panel .match-hud-close { width: 44px; height: 44px; }
+  .match-panel-title { padding-block: 14px; }
+  .arena-match-review--overlay .arena-match-field { background: #0b2541; }
+  .arena-match-review--overlay .arena-match-playback {
+    position: static;
+    transform: none;
+    width: calc(100% - 8px);
+    margin: 4px;
+    background: #071d36;
+  }
+  .arena-match-playback {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 6px;
+    height: auto !important;
+    padding: 3px 6px;
+  }
+  .arena-match-playback :deep(.agp-replay-live) { grid-row: 1; grid-column: 1 / -1; line-height: 1.3; font-size: .8rem; }
+  .arena-match-playback :deep(.agp-replay-track) { grid-row: 2; grid-column: 1; min-height: 24px; }
+  .arena-match-playback :deep(.agp-replay-transport) { grid-row: 1; grid-column: 1; gap: 0; }
+  .arena-match-playback :deep(.agp-speed-control) { grid-row: 1; grid-column: 2; justify-self: end; }
+  .arena-match-review--overlay .arena-match-playback :deep(.agp-speed-select) { height: 44px; min-height: 44px; }
+  .arena-match-playback :deep(.agp-replay-position) { grid-row: 2; grid-column: 2; min-width: 0; margin: 0; font-size: .77rem; }
+  .match-hud-panel, .arena-match-review--overlay :is(.arena-match-code-error,.replay-error) { bottom: 92px; }
 }
 </style>

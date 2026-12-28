@@ -6,8 +6,8 @@
       <div class="show-line show-label" role="row">
         <span role="columnheader" aria-label="Место"></span>
         <span role="columnheader">{{ view.series ? 'Команда' : 'Участник' }}</span>
-        <span role="columnheader">Счёт</span>
-        <span role="columnheader">{{ view.series ? 'Очки' : 'Итог' }}</span>
+        <span role="columnheader">Счёт в игре</span>
+        <span role="columnheader">{{ view.series ? 'Очки за матч' : 'Итог' }}</span>
       </div>
       <div
         v-for="(id, i) in view.order"
@@ -60,7 +60,7 @@
       </div>
     </div>
     <div v-if="view.tieNote || view.winners.length > 1" class="show-note show-late">
-      {{ view.tieNote || 'Первое место разделили несколько участников' }}
+      {{ view.tieNote || sharedVictory(view.winners.length, view.series) }}
     </div>
   </template>
   <template v-else>
@@ -70,7 +70,7 @@
       <div class="show-line show-label" role="row">
         <span role="columnheader" aria-label="Место"></span>
         <span role="columnheader">Команда</span><span role="columnheader">Матчи</span>
-        <span role="columnheader">{{ totals ? 'Счёт' : 'За игру' }}</span>
+        <span role="columnheader">{{ totals ? 'Сумма за матчи' : 'За игру' }}</span>
         <span role="columnheader">Очки</span>
       </div>
       <div
@@ -130,7 +130,7 @@
 import { computed } from 'vue';
 import AppIcon from '../AppIcon.vue';
 import TeamBadge from './TeamBadge.vue';
-import { numberLabel, pointsLabel, type ShowView } from '../../lib/competitionShow';
+import { numberLabel, pointsLabel, scoreGap, sharedVictory, type ShowView } from '../../lib/competitionShow';
 const props = defineProps<{ view: ShowView }>();
 const phase = computed(() => props.view.show.phase);
 const final = computed(() => phase.value === 'final');
@@ -175,6 +175,8 @@ const note = computed(() => {
   if (v.leaders.length > 1)
     return 'Каждая команда на первом месте получает ' + pointsLabel(v.show.points_by_team[v.leaders[0]]);
   const [a, b] = v.order;
-  return 'Отрыв от второго места · ' + numberLabel(v.match.scores_by_team[a] - v.match.scores_by_team[b]);
+  if (!a || !b || v.match.scores_by_team[a] == null || v.match.scores_by_team[b] == null) return '';
+  const gap = v.match.scores_by_team[a] - v.match.scores_by_team[b];
+  return gap > 0 ? 'Отрыв от второго места · ' + scoreGap(gap) : '';
 });
 </script>

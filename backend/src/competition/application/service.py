@@ -152,6 +152,9 @@ class CompetitionService:
         self._repository.save(competition)
         return competition
 
+    def competition_labels(self, ids: set[str]) -> dict[str, tuple[str, str | None]]:
+        return self._repository.competition_labels(ids) if ids else {}
+
     def list_competitions(self, lobby_id: str | None = None) -> list[Competition]:
         if lobby_id is not None:
             return self._repository.list_by_lobby(lobby_id)

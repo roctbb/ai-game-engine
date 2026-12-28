@@ -6,10 +6,21 @@
         >Управление задачами</RouterLink
       >
     </header>
+    <input v-model="query" type="search" class="form-control material-search"
+      placeholder="Найти задачу по названию, разделу или теме" aria-label="Поиск по материалам" />
     <LoadingSkeleton v-if="isLoading" :count="6" label="Загрузка материалов" />
     <p v-else-if="errorMessage" role="alert" class="text-danger">
       {{ errorMessage }}
     </p>
+    <div v-else-if="query.trim()" class="d-grid gap-2">
+      <span class="text-muted" role="status">{{ matches.length ? taskCount(matches.length) : 'Задачи не найдены' }}</span>
+      <RouterLink v-for="task in matches" :key="task.game_id"
+        class="agp-card p-3 arena-material-section"
+        :to="{ name: 'task', params: { gameId: task.game_id } }">
+        <h2>{{ task.title }}</h2>
+        <p>{{ task.learning_section || 'Другое' }} · {{ task.topics.join(', ') }}</p>
+      </RouterLink>
+    </div>
     <div v-else class="section-card-grid">
       <RouterLink
         v-for="section in sections"
@@ -18,7 +29,7 @@
         :to="{ name: 'tasks-section', params: { section: section.name } }"
         ><h2>{{ section.name }}</h2>
         <p>{{ sectionDescription(section.name) }}</p>
-        <span>{{ section.total }} задач →</span></RouterLink
+        <span>{{ taskCount(section.total) }} →</span></RouterLink
       >
     </div>
   </section>
@@ -31,8 +42,10 @@ import {
   listSingleTaskCatalog,
   type SingleTaskCatalogItemDto,
 } from "../lib/api";
-import { sectionDescription, sectionOrder } from "../lib/taskCatalog";
+import { matchesCatalog, taskCount, sectionDescription, sectionOrder } from "../lib/taskCatalog";
 const tasks = ref<SingleTaskCatalogItemDto[]>([]);
+const query = ref("");
+const matches = computed(() => tasks.value.filter(task => matchesCatalog(task, query.value)));
 const isLoading = ref(true);
 const errorMessage = ref("");
 const sections = computed(() => {
@@ -59,7 +72,9 @@ onMounted(async () => {
 });
 </script>
 <style scoped>
+.material-search { max-width: 36rem; }
 .arena-materials-head {
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   align-items: center;

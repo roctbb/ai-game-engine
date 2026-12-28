@@ -1,5 +1,5 @@
 <template>
-  <CardLink :to="$slots.actions || expandable ? undefined : target">
+  <CardLink :to="canDecide || expandable ? undefined : target">
     <div class="match-heading">
       <div class="match-title">
         <span class="fw-semibold">
@@ -9,14 +9,17 @@
       </div>
       <div class="match-actions">
         <span v-if="status" class="badge match-status">{{ status }}</span>
-        <RouterLink v-if="target && ($slots.actions || expandable)" class="btn btn-sm btn-outline-secondary" :to="target">
+        <RouterLink v-if="target && (canDecide || expandable)" class="btn btn-sm btn-outline-secondary" :to="target">
           Открыть матч
         </RouterLink>
         <template v-else-if="target">
           <span class="visually-hidden">Открыть матч</span>
           <AppIcon name="next" class="text-muted" />
         </template>
-        <slot name="actions" />
+        <button v-if="canDecide && requiresTieDecision(match)" type="button" class="btn btn-sm btn-outline-dark"
+          :disabled="isAdvancing" @click="emit('resolve', match)">Решить ничью</button>
+        <button v-else-if="canDecide" type="button" class="btn btn-sm btn-primary"
+          :disabled="isAdvancing" @click="emit('retry', match.match_id)">Повторить матч</button>
       </div>
     </div>
     <slot />
@@ -27,6 +30,7 @@
 import { computed } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import type { CompetitionMatchDto } from '../lib/api';
+import { requiresTieDecision } from '../lib/competitionPresentation';
 import AppIcon from './AppIcon.vue';
 import CardLink from './CardLink.vue';
 import MatchTime from './MatchTime.vue';
@@ -36,7 +40,14 @@ const props = defineProps<{
   match: CompetitionMatchDto;
   number: number;
   status?: string;
+  canModerate: boolean;
+  isAdvancing: boolean;
 }>();
+const emit = defineEmits<{
+  resolve: [match: CompetitionMatchDto];
+  retry: [matchId: string];
+}>();
+const canDecide = computed(() => props.canModerate && props.match.status === 'awaiting_tiebreak');
 const route = useRoute();
 const expandable = computed(() => props.match.team_ids.length > INLINE_ROSTER_LIMIT);
 const target = computed(() => {

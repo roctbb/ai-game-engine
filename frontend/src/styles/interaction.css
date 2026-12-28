@@ -3,8 +3,6 @@
 button:disabled { cursor: not-allowed; }
 .btn-sm { padding: .4rem .75rem; font-size: .8rem; }
 .agp-mobile-nav, .agp-workspace-tabs { display: none; }
-.agp-profile-link { display: flex; align-items: center; gap: .6rem; border-radius: .5rem; padding: .6rem .65rem; font-size: .85rem; color: var(--agp-text); text-decoration: none; transition: background var(--agp-motion-fast), color var(--agp-motion-fast); }
-.agp-profile-link:hover, .agp-profile-link.router-link-active { background: var(--agp-primary-soft); color: var(--agp-primary); }
 .agp-page-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .agp-run-result { display: flex; align-items: center; gap: .5rem 1.25rem; flex-wrap: wrap; padding: .5rem 1rem; border-bottom: 1px solid var(--agp-border); background: var(--agp-surface); font-size: .75rem; color: var(--agp-text-muted); }
 .agp-run-result strong { color: var(--agp-text); font-weight: 500; }

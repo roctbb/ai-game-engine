@@ -4,12 +4,12 @@
       <div
         v-for="id in teamIds"
         :key="id"
-        :class="{ 'arena-roster-self': id === myTeamId }"
+        :class="{ 'arena-roster-self': id === myTeamId, 'arena-roster-advanced': advanced?.includes(id) }"
       >
         <span><TeamCrest v-if="crests?.[id]" :symbol="crests[id]" />{{ nameFor(id) }}<small v-if="id === myTeamId"> · вы</small></span
         ><strong
           >{{ scoreLabel(scores?.[id])
-          }}<span v-if="advanced?.includes(id)" class="text-success">
+          }}<span v-if="advanced?.includes(id)" class="text-success" aria-label="Проходит дальше">
             ✓</span
           ></strong
         >
@@ -26,12 +26,12 @@
         <summary>{{ teamIds.length }} игроков · состав и результаты</summary>
         <ol>
           <li v-for="id in teamIds" :key="id">
-            <div class="arena-roster-result">
+            <div class="arena-roster-result" :class="{ 'arena-roster-advanced': advanced?.includes(id) }">
               <span><TeamCrest v-if="crests?.[id]" :symbol="crests[id]" />{{ nameFor(id)
                 }}<small v-if="id === myTeamId"> · вы</small></span
               ><strong
                 >{{ scoreLabel(scores?.[id])
-                }}<span v-if="advanced?.includes(id)" class="text-success">
+                }}<span v-if="advanced?.includes(id)" class="text-success" aria-label="Проходит дальше">
                   ✓</span
                 ></strong
               >
@@ -80,6 +80,11 @@ function scoreLabel(value: number | undefined): string {
 }
 .arena-roster-self {
   background: var(--agp-primary-soft);
+}
+.arena-roster-advanced {
+  background: var(--arena-success-soft);
+  color: var(--agp-success);
+  font-weight: 600;
 }
 .arena-roster strong {
   font-family: "JetBrains Mono", monospace;
