@@ -11,7 +11,7 @@ import time
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1] / "games" / "sleigh_chase"
-FRAME_MS = 400
+FRAME_MS = 457
 ROLES = ("elf", "gunner", "snowman")
 # Caution, lead the sleigh, target guns, break walls, rescue drops, repair.
 ROSTERS = {

@@ -300,8 +300,8 @@ def test_same_version_can_enable_closed_lineups_for_an_existing_catalog(containe
     assert current.team_play["closed_lineups"]["initiative"] == manifest.team_play.closed_lineups.initiative
 
 
-@pytest.mark.parametrize("slug, previous, frame_ms", [("enchanted_forest", 180, 457), ("sleigh_chase", 220, 400)])
-def test_existing_winter_lobby_follows_manifest_team_settings(container, slug, previous, frame_ms):
+@pytest.mark.parametrize("slug, previous", [("enchanted_forest", 180), ("sleigh_chase", 220)])
+def test_existing_winter_lobby_follows_manifest_team_settings(container, slug, previous):
     from training_lobby.application.service import CreateLobbyInput
     from training_lobby.domain.model import LobbyAccess, LobbyKind
 
@@ -320,8 +320,8 @@ def test_existing_winter_lobby_follows_manifest_team_settings(container, slug, p
     catalog.sync_metadata_from_manifest(game.game_id, manifest.to_register_input())
     version = catalog.get_version(game.game_id, lobby.game_version_id)
     assert version.team_play["captain_fills_vacancies"] is True
-    assert version.frame_ms == frame_ms
-    assert service.get_live_view(lobby.lobby_id, "viewer").cycle_frame_ms == frame_ms
+    assert version.frame_ms == 457
+    assert service.get_live_view(lobby.lobby_id, "viewer").cycle_frame_ms == 457
 
 
 def test_manifest_checks_the_documented_call_even_when_demo_has_defaults(tmp_path):

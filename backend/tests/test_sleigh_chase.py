@@ -1169,6 +1169,12 @@ def test_builder_cannot_block_landings_or_build_over_elf(game):
 
 
 def test_replay_time_and_slots_for_simultaneous_hits(game):
+    manifest = load_game_manifest(ROOT / "manifest.yaml")
+    assert manifest.team_play.frame_ms == chase.FRAME_MS == 457
+    renderer = (ROOT / manifest.renderer_entrypoint).read_text(encoding="utf-8")
+    assert f"const frameMs = {chase.FRAME_MS};" in renderer
+    practice = (ROOT / "renderer/practice.html").read_text(encoding="utf-8")
+    assert f"duration_ms: {chase.FRAME_MS} + match.frame.replay_hold_ms" in practice
     assert not game.snapshot()["replay_hold_ms"]
     step(game, g="shoot", fire="shoot")
     frame = game.snapshot()

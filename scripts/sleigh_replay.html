@@ -255,7 +255,7 @@
       seek.value = tick;
       const row = match.frames[tick];
       // Older tournaments may have shorter close-ups or no scoring pause.
-      const frameMs = 400;
+      const frameMs = 457;
       const delivery = row.frame.effects.some((e) => e.kind === 'deliver');
       const volley = row.frame.effects
         .filter((e) => e.kind === 'shot')
