@@ -3,7 +3,7 @@
     <header class="agp-page-heading lobbies-simple-head">
       <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start gap-3">
         <div>
-          <h1 class="h3 mb-0">{{ canManage ? 'Все лобби' : 'Открытые лобби' }}</h1>
+          <h1 class="h3 mb-0">{{ canManage ? 'Все лобби' : 'Доступные лобби' }}</h1>
         </div>
         <div class="lobbies-controls">
           <div class="lobbies-filter-wrap">
@@ -43,7 +43,7 @@
             <p class="small mb-0">
               <template v-if="selectedGameId">Смените игру в фильтре или выберите «Все игры».</template>
               <template v-else-if="canManage">Создайте лобби, чтобы пригласить участников.</template>
-              <template v-else>Открытые лобби появятся здесь. Для входа по коду откройте ссылку от преподавателя.</template>
+              <template v-else>Когда преподаватель откроет лобби, оно появится здесь.</template>
             </p>
           </div>
         </div>
@@ -83,9 +83,12 @@
               <template v-else>{{ lobby.title }}</template>
             </h2>
             <p class="small text-muted mb-0">{{ gameTitle(lobby.game_id) }}</p>
-            <div class="small text-muted mt-2">Онлайн {{ lobby.teams.filter(t => t.online).length }} · в очереди {{ lobby.teams.filter(t => t.ready).length }}</div>
+            <div v-if="!canManage && needsLobbyCode(lobby)" class="small text-muted mt-2">
+              Для входа нужен код от преподавателя.
+            </div>
+            <div v-else class="small text-muted mt-2">Онлайн {{ lobby.teams.filter(t => t.online).length }} · в очереди {{ lobby.teams.filter(t => t.ready).length }}</div>
             <p v-if="cardError?.id === lobby.lobby_id" class="small text-danger mt-2 mb-0" role="alert">{{ cardError.message }}</p>
-            <div class="lobby-card-meter mt-auto pt-3">
+            <div v-if="canManage || !needsLobbyCode(lobby)" class="lobby-card-meter mt-auto pt-3">
               <div>
                 <span>{{ lobby.team_play ? 'Команды' : 'Игроки' }}</span>
                 <strong class="mono">{{ lobbyPlayersLabel(lobby) }}</strong>
@@ -130,7 +133,7 @@ import {
   type StreamEnvelopeDto,
 } from '../lib/api';
 import { createResilientSSE } from '../lib/resilientSSE';
-import { canListLobby, canManageLobbies } from '../lib/roleNavigation';
+import { canListLobby, canManageLobbies, needsLobbyCode, studentLobbyAction } from '../lib/roleNavigation';
 import { useSessionStore } from '../stores/session';
 
 const router = useRouter();
@@ -202,16 +205,22 @@ function isLobbyCatalogGame(game: GameDto): boolean {
 }
 
 function canEnterLobby(lobby: LobbyDto): boolean {
-  if (!canListLobby('student', lobby) || lobby.status === 'updating') return false;
-  if (lobby.status === 'paused') return lobby.my_status === 'joined' || Boolean(lobby.my_team_id) || !lobby.team_play;
-  return Boolean(lobby.team_play) || lobby.teams.length < lobby.max_teams || Boolean(lobby.my_team_id);
+  const action = studentLobbyAction(lobby);
+  return action !== 'unavailable' && action !== 'full';
 }
+
+const entryLabels = {
+  code: 'Войти по коду',
+  join: 'Войти',
+  return: 'Вернуться',
+  watch: 'Смотреть',
+  unavailable: 'Вход недоступен',
+  full: 'Нет мест',
+};
 
 function enterButtonText(lobby: LobbyDto): string {
   if (busyLobbyId.value === lobby.lobby_id) return 'Входим…';
-  if (lobby.my_team_id || lobby.my_status === 'joined') return 'Вернуться';
-  if (lobby.status === 'paused' && lobby.access === 'public') return 'Смотреть';
-  return 'Войти';
+  return entryLabels[studentLobbyAction(lobby)];
 }
 
 function lobbyPlayersLabel(lobby: LobbyDto): string {
@@ -250,7 +259,7 @@ async function enterLobby(lobby: LobbyDto): Promise<void> {
   busyLobbyId.value = lobby.lobby_id;
   cardError.value = null;
   try {
-    if (!lobby.my_team_id && lobby.my_status !== 'joined' && lobby.status !== 'paused') {
+    if (studentLobbyAction(lobby) === 'join') {
       await joinLobbyAsUser({ lobby_id: lobby.lobby_id });
     }
     await router.push(`/lobbies/${lobby.lobby_id}`);

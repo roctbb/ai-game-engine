@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canListLobby, internalNextPath, primaryNavigation, profileNavigation, roleLandingPath, ROUTE_ROLES } from './roleNavigation';
+import { canListLobby, studentLobbyAction, needsLobbyCode, internalNextPath, primaryNavigation, profileNavigation, roleLandingPath, ROUTE_ROLES } from './roleNavigation';
 
 describe('role-based user journeys', () => {
   it('starts each role at its main workflow', () => {
@@ -18,13 +18,31 @@ describe('role-based user journeys', () => {
     }
   });
 
-  it('keeps code-only and inactive lobbies out of the student list', () => {
+  it('lists active public and code-protected lobbies for students', () => {
     for (const status of ['open', 'draft', 'running', 'paused', 'stopped', 'updating', 'closed'] as const) {
-      expect(canListLobby('student', { status, access: 'code' })).toBe(false);
-      expect(canListLobby('student', { status, access: 'public' })).toBe(
-        ['open', 'running', 'paused', 'updating'].includes(status)
-      );
+      for (const access of ['public', 'code'] as const) {
+        expect(canListLobby('student', { status, access })).toBe(
+          ['open', 'running', 'paused', 'updating'].includes(status)
+        );
+      }
     }
+  });
+
+  it.each([true, false])('opens the code form before joining (team play: %s)', (team_play) => {
+    const card = {
+      access: 'code' as const, status: 'open' as const, team_play,
+      my_team_id: null, my_status: 'not_in_lobby', teams: [], max_teams: 4,
+    };
+    expect(needsLobbyCode(card)).toBe(true);
+    expect(studentLobbyAction(card)).toBe('code');
+    expect(studentLobbyAction({ ...card, status: 'running' })).toBe('code');
+    expect(studentLobbyAction({ ...card, access: 'public' })).toBe('join');
+    expect(studentLobbyAction({ ...card, status: 'paused' })).toBe('unavailable');
+    expect(studentLobbyAction({ ...card, status: 'updating' })).toBe('unavailable');
+    const member = { ...card, my_team_id: team_play ? null : 'team-1', my_status: team_play ? 'joined' : 'preparing' };
+    expect(needsLobbyCode(member)).toBe(false);
+    expect(studentLobbyAction(member)).toBe('return');
+    expect(studentLobbyAction({ ...member, status: 'paused' })).toBe('return');
   });
 
   it('keeps the game catalog in the admin profile, outside primary navigation', () => {

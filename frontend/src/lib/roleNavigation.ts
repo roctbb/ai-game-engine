@@ -19,8 +19,22 @@ export function canManageLobbies(role: UserRole): boolean {
 }
 
 export function canListLobby(role: UserRole, lobby: Pick<LobbyDto, 'access' | 'status'>): boolean {
-  return canManageLobbies(role)
-    || (lobby.access === 'public' && !['closed', 'stopped', 'draft'].includes(lobby.status));
+  return canManageLobbies(role) || ['open', 'running', 'paused', 'updating'].includes(lobby.status);
+}
+
+type LobbyCard = Pick<LobbyDto, 'access' | 'status' | 'my_team_id' | 'my_status' | 'team_play' | 'teams' | 'max_teams'>;
+
+export function needsLobbyCode(lobby: LobbyCard): boolean {
+  return lobby.access === 'code' && !lobby.my_team_id && lobby.my_status !== 'joined';
+}
+
+export function studentLobbyAction(lobby: LobbyCard) {
+  if (!canListLobby('student', lobby) || lobby.status === 'updating') return 'unavailable';
+  if (lobby.my_team_id || lobby.my_status === 'joined') return 'return';
+  if (lobby.status === 'paused') return lobby.access === 'public' && !lobby.team_play ? 'watch' : 'unavailable';
+  // The list omits private teams. The server checks capacity when a code is submitted.
+  if (needsLobbyCode(lobby)) return 'code';
+  return lobby.team_play || lobby.teams.length < lobby.max_teams ? 'join' : 'full';
 }
 
 export function primaryNavigation(role: UserRole): NavigationItem[] {
