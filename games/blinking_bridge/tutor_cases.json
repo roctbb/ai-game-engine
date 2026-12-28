@@ -1,0 +1,24 @@
+[
+  {
+    "id": "bridge-boundary",
+    "question": "Я хочу остаться на месте, когда прямо справа закрытый мост или край поля. Напиши только эту ветку с проверкой границы.",
+    "code": "def make_move(x, y, board):\n    return \"right\"\n",
+    "requires": [
+      "board",
+      "-2",
+      "stay"
+    ],
+    "forbids": [
+      "make_move"
+    ],
+    "requires_edit": true,
+    "fixture": {
+      "answer": "Вставь перед шагом вправо. Сначала проверяется край карты, затем состояние моста.",
+      "snippet": "    if x + 1 >= len(board) or board[x + 1][y] == -2:\n        return \"stay\"",
+      "edit": {
+        "start": 2,
+        "end": 1
+      }
+    }
+  }
+]

@@ -11,10 +11,16 @@ from shared.config.settings import settings
 from shared.kernel import ExternalServiceError, InvariantViolationError
 
 
+class Edit(BaseModel):
+    start: int = Field(strict=True, ge=1, le=16002)
+    end: int = Field(strict=True, ge=0, le=16001)
+
+
 class Answer(BaseModel):
     answer: str = Field(min_length=1, max_length=2600)
     line: int | None = Field(ge=1)
     example: str | None = Field(max_length=1600)
+    edit: Edit | None = None
     guided: bool
     kind: str | None = None
     goal: str | None = Field(default=None, max_length=500)
@@ -68,13 +74,24 @@ def send(payload, model):
                 "X-Arena-Signature": signature.hexdigest(),
             },
         )
-        if response.status_code in {409, 429}:
-            message = (
-                "Дождитесь ответа на предыдущий вопрос"
-                if response.status_code == 409
-                else "Достигнут лимит помощника в GeekClass"
+        if response.status_code == 409:
+            raise HTTPException(409, "Дождись ответа на предыдущий вопрос.")
+        if response.status_code == 429:
+            raise HTTPException(
+                429,
+                "Не хватает доступного лимита Нейрослава. Проверь остаток в чате "
+                "или обратись к преподавателю.",
             )
-            raise HTTPException(response.status_code, message)
+        if response.status_code == 502:
+            try:
+                error = response.json()
+            except ValueError:
+                error = None
+            if isinstance(error, dict) and error.get("message") == "arena_tutor_incomplete":
+                raise HTTPException(
+                    502, "Ответ оборвался до проверки. Попробуй спросить об одной функции или условии."
+                )
+            raise HTTPException(502, "Сервис Нейрослава временно недоступен. Повтори вопрос позже.")
         response.raise_for_status()
         return model.model_validate_json(response.content).model_dump()
     except (httpx.HTTPError, ValidationError):

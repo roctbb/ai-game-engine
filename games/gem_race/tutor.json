@@ -1,0 +1,7 @@
+{
+  "replay": {
+    "view": "alias",
+    "aliases": ["red", "blue"],
+    "alias_fields": {"position": "positions", "invalid_moves": "invalid_moves"}
+  }
+}

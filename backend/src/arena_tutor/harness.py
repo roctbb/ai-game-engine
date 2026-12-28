@@ -1,0 +1,102 @@
+"""Common preparation and final checks for all Arena games, including the test runner."""
+
+import re
+
+from arena_tutor.edits import inspect_draft, inspect_edit
+from arena_tutor.inspection import inspect_python
+from arena_tutor.retrieval import select_evidence
+from arena_tutor.rules import Guide
+
+# Compatibility with older clients and saved questions from before structured reviews.
+_RESULT = re.compile(
+    r"(?P<title>.{1,80}) — (?P<status>пройдено|цель не достигнута|ошибка)"
+    r"(?: за \d+ ход\.|, ходов \d+(?: \(раньше (?P<old>пройдено|не пройдено|ошибка), ходов \d+\))?)"
+)
+
+
+def _legacy_scenarios(question: str) -> list[dict]:
+    if not question.startswith("Кратко прокомментируй проверки моего черновика."):
+        return []
+    return [
+        {
+            "title": item["title"],
+            "passed": item["status"] == "пройдено",
+            "previous": item["old"] == "пройдено" if item["old"] else None,
+        }
+        for line in question.splitlines()[2:]
+        if (item := _RESULT.fullmatch(line))
+    ]
+
+
+def _review(scenarios: list[dict]) -> dict:
+    if not scenarios:
+        return {}
+    review = {"passed": 0, "total": len(scenarios)}
+    for item in scenarios:
+        passed = item["passed"]
+        review["passed"] += int(passed)
+        if item.get("previous") is not None and item["previous"] != passed:
+            review.setdefault("now_pass" if passed else "now_fail", []).append(item["title"])
+    return review
+
+
+def prepare_request(guide: Guide, payload: dict) -> dict:
+    """Build a fresh envelope from participant-visible data only. Do not change saved history."""
+    data = payload.copy()
+    turn = (payload.get("turn") or {}).copy()
+    code = payload.get("code") or ""
+    if turn.get("source") == "local_check":
+        scenarios = turn.pop("scenarios", None)
+        if scenarios is None:
+            scenarios = _legacy_scenarios(payload["question"])
+        if review := _review(scenarios):
+            turn["review"] = review
+        spec = guide.profile.local_check
+        move = turn.get("move") or {}
+        if spec and spec.steps_field and move:
+            steps = turn["state"].get(spec.steps_field) or {}
+            if move["command"] in steps:
+                turn["step"] = steps[move["command"]]
+    if turn and code and payload["mode"] != "reference":
+        issue = inspect_draft(code, guide, payload.get("character"))
+        if issue and (not turn.get("error") or issue.line == turn["error"].get("line")):
+            turn["inspection"] = {"line": issue.line, "issue": issue.message}
+    if turn:
+        data["turn"] = turn
+    data["chapters"], checks = select_evidence(guide, data)
+    if checks and turn and payload["mode"] == "learn":
+        turn["rule_checks"] = list(checks)
+    # Signed, server-built metadata for validation and FAQ caching. Never sent to a model.
+    spec = guide.profile.local_check
+    data["controls"] = {
+        "entrypoints": list(guide.entrypoints),
+        "public_faq": payload["question"].strip().casefold()
+        in {text.casefold() for text in guide.profile.faq},
+        "steps_field": spec.steps_field if spec else None,
+    }
+    if spec and guide.profile.grid and guide.profile.grid.empty != ".":
+        data["controls"]["empty_cell"] = guide.profile.grid.empty
+    return data
+
+
+def check_reply(guide: Guide, payload: dict, reply: dict) -> dict:
+    """An approved fragment can still fail a deterministic check. Never expose a broken patch."""
+    if reply.get("kind") != "snippet":
+        return {key: value for key, value in reply.items() if key != "edit"}
+    example = reply.get("example") or ""
+    issue = inspect_python(example, guide, payload.get("character"), snippet=True)
+    if not issue and reply.get("edit") is not None:
+        issue = inspect_edit(guide, payload, example, reply["edit"])
+    if not issue:
+        return reply
+    return {
+        **reply,
+        "guided": True,
+        "kind": "hint",
+        "line": None,
+        "example": None,
+        "edit": None,
+        "goal": None,
+        "sources": [],
+        "answer": "Я не смог подтвердить исправление и убрал фрагмент. " + issue.message,
+    }

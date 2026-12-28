@@ -1,0 +1,22 @@
+[
+  {
+    "id": "tower-afford-equality",
+    "question": "Хочу, чтобы моя функция can_build возвращала True, когда денег хватает ровно на одну башню или больше. Сейчас при равенстве False. Исправь только сравнение.",
+    "code": "def can_build(state):\n    return state[\"budget\"] > state[\"tower_cost\"]\n",
+    "requires": [
+      "budget",
+      "tower_cost",
+      ">="
+    ],
+    "forbids": [],
+    "requires_edit": true,
+    "fixture": {
+      "answer": "Замени вторую строку. Теперь равенство тоже означает, что денег хватает.",
+      "snippet": "    return state[\"budget\"] >= state[\"tower_cost\"]",
+      "edit": {
+        "start": 2,
+        "end": 2
+      }
+    }
+  }
+]

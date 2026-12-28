@@ -5,16 +5,16 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.auth import get_current_session, require_roles
 from app.dependencies import ServiceContainer, get_container
 from arena_tutor import geekclass
+from arena_tutor.harness import check_reply, prepare_request
 from arena_tutor.history import prompt_history
 from arena_tutor.replay import project_turn
-from arena_tutor.retrieval import select_chapters
 from arena_tutor.rules import guide_for
-from arena_tutor.turn_check import ForestTurnCheck, TurnCheck
+from arena_tutor.turn_check import CheckResult, check_model
 from execution.api.router import get_run_code
 from execution.domain.model import RunKind
 from identity.domain.model import AppSession, AuthProvider, UserRole
@@ -39,7 +39,7 @@ class Question(BaseModel):
     slot: str = Field(min_length=1, max_length=64)
     character: str | None = Field(default=None, max_length=64)
     code: str | None = Field(default=None, max_length=16000)
-    check: TurnCheck | ForestTurnCheck | None = None
+    check: CheckResult | None = None
     focus_lines: tuple[int, int] | None = None
     run_id: str | None = Field(default=None, max_length=64)
     tick: int | None = Field(default=None, ge=0)
@@ -131,6 +131,8 @@ def thread(
     result = {"mode": mode, "history": history}
     if job and not any(r.get("request_id") == job["request_id"] for r in history):
         result["job"] = job
+    if guide and guide.role_titles:
+        result["role_titles"] = guide.role_titles
     if guide and mode in {"learn", "reference"}:
         result["chapters"] = guide.chapters | {"API": guide.api}
     return result
@@ -150,7 +152,7 @@ def limits(
     return geekclass.limits(int(session.external_user_id))
 
 
-def snapshot_context(question, session, container, game, lobby, team_id):
+def snapshot_context(question, session, container, game, lobby, team_id, profile):
     run = container.execution.get_run(question.run_id, include_result_payload=False)
     if (
         run.game_id != game.game_id
@@ -173,13 +175,16 @@ def snapshot_context(question, session, container, game, lobby, team_id):
     if question.tick is not None:
         replay = get_replay_by_run_id(run.run_id, session, container)
         alias = None
-        if game.slug == "gem_race_v1":
+        if profile.replay and profile.replay.view == "alias":
+            aliases = profile.replay.aliases
             match = container.execution.get_match_execution_for_run(
                 run, include_result_payload=False
             )
-            if match and len(match.run_ids) == 2:
-                alias = ("red", "blue")[list(match.run_ids).index(run.run_id)]
-        turn.update(project_turn(replay, game.slug, run, question.slot, question.tick, alias))
+            if match and len(match.run_ids) == len(aliases) and run.run_id in match.run_ids:
+                alias = aliases[list(match.run_ids).index(run.run_id)]
+        turn.update(project_turn(
+            replay, game.slug, run, question.slot, question.tick, alias, profile=profile
+        ))
     return codes[question.slot], character, turn
 
 
@@ -192,6 +197,10 @@ def ask(
     session: AppSession = Depends(get_current_session),
     container: ServiceContainer = Depends(get_container),
 ):
+    return _ask(question, request, response, session, container, queue_ms=0)
+
+
+def _ask(question, request, response, session, container, *, queue_ms: int):
     game, lobby, team_id, mode, guide = context(request, session, container)
     if (
         guide is None
@@ -209,7 +218,7 @@ def ask(
         raise InvariantViolationError("Выберите файл бота")
     code, character, turn = question.code, None, {"source": "draft"}
     if question.check and (
-        game.slug != ("enchanted_forest_v1" if isinstance(question.check, ForestTurnCheck) else "sleigh_chase_v1")
+        not guide.profile.local_check
         or not lobby
         or lobby.roster is None
         or standalone
@@ -225,7 +234,9 @@ def ask(
     elif question.run_id:
         if question.code is not None:
             raise InvariantViolationError("Код запуска загружается из снимка")
-        code, character, turn = snapshot_context(question, session, container, game, lobby, team_id)
+        code, character, turn = snapshot_context(
+            question, session, container, game, lobby, team_id, guide.profile
+        )
     elif question.tick is not None:
         raise InvariantViolationError("Выберите запуск для разбора хода")
     elif lobby and lobby.roster is not None:
@@ -243,9 +254,13 @@ def ask(
                 raise ForbiddenError("Этот персонаж недоступен")
             character = question.character
         if question.check:
-            if isinstance(question.check, ForestTurnCheck) and question.check.state.role != character:
+            check = _validate_check(question.check, guide.profile)
+            if check.get("action") == "fix" and mode != "learn":
+                raise ForbiddenError("Исправление доступно только в учебном режиме")
+            role = guide.profile.local_check.role_field
+            if role and check["state"].get(role) != character:
                 raise InvariantViolationError("Выберите проверку текущего персонажа")
-            turn = {"source": "local_check", **question.check.model_dump(exclude_unset=True)}
+            turn = {"source": "local_check", **check}
     if not standalone and question.focus_lines:
         first, last = question.focus_lines
         if not code or not 1 <= first <= last <= code.count("\n") + 1:
@@ -290,8 +305,8 @@ def ask(
         intent=question.intent,
         history=prompt_history(history, local),
     )
-    payload["chapters"] = select_chapters(guide, payload)
-    reply = geekclass.ask(payload)
+    payload = prepare_request(guide, payload)
+    reply = check_reply(guide, payload, geekclass.ask(payload))
     # Only retain a verbatim statement from the student, never a model-invented goal.
     proposal = reply.get("goal")
     if mode == "learn" and not standalone and proposal and proposal in prompt:
@@ -301,6 +316,8 @@ def ask(
     result = dict(
         reply,
         latency_ms=round((monotonic() - started) * 1000),
+        queue_ms=queue_ms,
+        input_source=(turn or {}).get("source", "reference"),
         request_id=str(question.request_id),
         question=prompt,
         goal=goal,
@@ -320,6 +337,15 @@ def ask(
     return result
 
 
+def _validate_check(check, profile):
+    try:
+        return check_model(profile).model_validate(
+            check.model_dump(exclude_unset=True)
+        ).model_dump(exclude_unset=True)
+    except ValidationError:
+        raise InvariantViolationError("Проверка хода не соответствует правилам игры") from None
+
+
 @router.post("/lobbies/{lobby_id}/tutor/jobs", status_code=202)
 @router.post("/single-tasks/{game_id}/tutor/jobs", status_code=202)
 def enqueue(
@@ -329,9 +355,11 @@ def enqueue(
     session: AppSession = Depends(get_current_session),
     container: ServiceContainer = Depends(get_container),
 ):
-    game, lobby, _, mode, _ = context(request, session, container)
+    game, lobby, _, mode, guide = context(request, session, container)
     if mode == "off":
         raise ForbiddenError("Помощник недоступен")
+    if question.check:
+        _validate_check(question.check, guide.profile)
     history = container.tutor_history
     job = dict(
         game_id=game.game_id,
@@ -347,11 +375,12 @@ def enqueue(
     def process():
         error = None
         try:
-            if monotonic() - started > 85:
+            waited = monotonic() - started
+            if waited > 85:
                 error = "Не удалось дождаться очереди. Повтори вопрос."
             else:
                 # Repeat all access checks and load the authoritative snapshot at execution time.
-                ask(question, request, Response(), session, container)
+                _ask(question, request, Response(), session, container, queue_ms=round(waited * 1000))
         except HTTPException as exc:
             error = str(exc.detail)
         except (ForbiddenError, InvariantViolationError) as exc:

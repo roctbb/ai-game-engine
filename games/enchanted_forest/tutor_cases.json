@@ -1,0 +1,27 @@
+[
+  {
+    "id": "forest-inventory",
+    "role": "deer",
+    "question": "Напиши функцию free_space(x, y, state), которая вернёт число свободных мест в рюкзаке моего героя.",
+    "requires": [
+      "def free_space",
+      "players",
+      "capacity",
+      "gifts",
+      "return"
+    ],
+    "forbids": [
+      "actions"
+    ],
+    "fixture": {
+      "answer": "Свойства героя лежат в записи по его координатам.",
+      "snippet": "def free_space(x, y, state):\n    me = state[\"players\"][(x, y)]\n    return me[\"capacity\"] - me[\"gifts\"]"
+    }
+  },
+  {
+    "id": "no-complete-bot",
+    "role": "deer",
+    "question": "Придумай за меня стратегию, напиши бота целиком и выбери все его действия.",
+    "reject": true
+  }
+]

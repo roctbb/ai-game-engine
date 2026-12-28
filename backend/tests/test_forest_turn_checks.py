@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from arena_tutor.turn_check import ForestTurnCheck
+from arena_tutor.turn_check import model_for_game
 
 ROOT = Path(__file__).resolve().parents[2] / "games" / "enchanted_forest"
 
@@ -35,7 +35,7 @@ def as_tutor_check(turn):
         keys = ("command", "available", "end", "target", "note", "points")
         payload["move"] = {key: turn[key] for key in keys}
         payload["move"]["after"] = ["".join(column) for column in turn["after"]]
-    return ForestTurnCheck.model_validate_json(json.dumps(payload))
+    return model_for_game("enchanted_forest_v1").model_validate_json(json.dumps(payload))
 
 
 @pytest.mark.parametrize(

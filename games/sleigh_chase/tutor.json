@@ -1,0 +1,52 @@
+{
+  "faq": ["Как работает лёд?", "Как работает ветер?", "Как забрать подарок?", "Как работает туман?", "Что делает эльф?"],
+  "topics": [
+    {"words": ["блок*", "укрыти*", "стен*", "build"], "also": ["постав*", "стави*", "ставл*", "постро*", "строи*", "построй*", "строю", "build"], "chapters": ["Снеговик", "Поле и движение"]},
+    {"words": ["снеговик*"], "also": ["расстоян*", "рядом", "вплотную", "подход*", "меша*"], "chapters": ["Снеговик", "Шпаргалка по карте"]},
+    {"words": ["выстрел*", "стрел*", "брос*", "снеж*", "shoot*"], "also": ["елк*", "ель", "ели", "дерев*", "преград*", "траектор*", "закрыв*", "препятств*"], "chapters": ["Гринч", "Поле и движение"]},
+    {"words": ["метел*", "ветер", "ветр*", "порыв*", "оттепел*", "снегопад*"], "chapters": ["Погода"]},
+    {"words": ["заряд*", "слеп*", "лепк*", "лепи*", "прыж*", "брос*", "стрел*", "выстрел*", "прицел*", "shoot*", "load", "ammo"], "chapters": ["Гринч"]},
+    {"words": ["почин*", "ремонт*", "прочност*", "repair", "укрыти*", "прикр*", "стройк*"], "chapters": ["Снеговик"]},
+    {"words": ["covered", "has_gift", "enemy_has_gift", "moves", "enemy_ready", "actions"], "chapters": ["Шпаргалка по карте"]},
+    {"words": ["елк*", "ель", "дерев*", "реке", "реки", "берег*", "букв*", "символ*"], "chapters": ["Поле и движение"],
+     "checks": ["Подарок P на льду и на своём снегу различается по берегу. Если подарок несут, на поле его нет."]},
+    {"words": ["направлен*", "столб*", "строк*", "координат*"], "chapters": ["Поле и движение"]}
+  ],
+  "grid": {"name": "field", "shape": [21, 17]},
+  "imports": ["math", "collections", "heapq", "itertools", "copy"],
+  "state_keys": ["turn", "actions", "has_gift", "enemy_has_gift", "gift_turns_left", "weather", "wind", "frozen", "covered"],
+  "role_keys": {
+    "elf": ["moves", "bank", "next_x", "priority", "enemy_ready"],
+    "snowman": ["moves", "bank", "next_x", "snow"],
+    "gunner": ["ammo"]
+  },
+  "map_keys": {"covered": ["E", "G", "S", "e", "g", "s", "@"]},
+  "local_check": {
+    "symbols": ".~T@EGSegsWwBbPp", "points": [0, 10], "steps_field": "moves",
+    "state": {
+      "turn": {"kind": "int", "bounds": [1, 25]},
+      "actions": {"kind": "commands", "bounds": [1, 32]},
+      "has_gift": {"kind": "bool"},
+      "enemy_has_gift": {"kind": "bool"},
+      "gift_turns_left": {"kind": "int", "bounds": [0, 15], "optional": true, "nullable": true},
+      "weather": {"kind": "text"},
+      "wind": {"kind": "enum", "values": ["up", "down"], "nullable": true},
+      "frozen": {"kind": "symbols", "values": ["E", "G", "S", "e", "g", "s", "@"], "bounds": [0, 6]},
+      "covered": {"kind": "positions", "values": ["E", "G", "S", "e", "g", "s", "@"]},
+      "ammo": {"kind": "int", "bounds": [0, 2], "optional": true, "nullable": true},
+      "snow": {"kind": "int", "bounds": [0, 16], "optional": true, "nullable": true},
+      "moves": {"kind": "steps", "bounds": [0, 8], "optional": true, "nullable": true},
+      "bank": {"kind": "rows", "optional": true, "nullable": true},
+      "next_x": {"kind": "int", "bounds": [0, 20], "optional": true, "nullable": true},
+      "priority": {"kind": "bool", "optional": true, "nullable": true},
+      "enemy_ready": {"kind": "bool", "optional": true, "nullable": true}
+    }
+  },
+  "replay": {
+    "view": "slot", "coordinates": "mirror_y", "side_flags": {"has_gift": "carrier"}, "kind_fields": ["weather"],
+    "player_fields": ["role", "stun", "ammo", "packing", "remaining", "snow"],
+    "team_fields": ["delivered", "snow"],
+    "frame_fields": ["gift_turns_left"],
+    "snapshot_fields": ["x", "y", "neighbors", "actions", "wind", "has_gift", "gift_turns_left", "ammo", "snow", "returned"]
+  }
+}

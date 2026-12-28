@@ -1,0 +1,25 @@
+[
+  {
+    "id": "transport-order",
+    "question": "Я уже выбрал откуда и куда лететь. Напиши только функцию order(a, b, n), которая возвращает один словарь приказа для этих id. Без выбора целей.",
+    "code": "def order(a, b, n):\n    pass\n",
+    "requires": [
+      "from",
+      "to",
+      "ships",
+      "return"
+    ],
+    "forbids": [
+      "make_move"
+    ],
+    "requires_edit": true,
+    "fixture": {
+      "answer": "Замени заготовку order. Она вернёт один приказ. Из основной функции верни список приказов.",
+      "snippet": "def order(a, b, n):\n    return {\"from\": a, \"to\": b, \"ships\": n}",
+      "edit": {
+        "start": 1,
+        "end": 2
+      }
+    }
+  }
+]

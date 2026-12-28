@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from arena_tutor.turn_check import ForestTurnCheck, TurnCheck
+from arena_tutor.turn_check import model_for_game
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -97,7 +97,7 @@ def make_move(x, y, field, state):
 
 
 def check_schema(game, frame):
-    model = ForestTurnCheck if game == "enchanted_forest" else TurnCheck
+    model = model_for_game(f"{game}_v1")
     data = {key: frame[key] for key in ("title", "prompt", "start", "state", "logs")}
     data["before"] = ["".join(col) for col in frame["before"]]
     move = {key: frame[key] for key in ("command", "available", "end", "target", "note", "points")}

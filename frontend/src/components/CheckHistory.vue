@@ -72,10 +72,9 @@
 import { computed, ref, watch } from 'vue';
 import type { Attempt } from '../lib/turnChecks/history';
 import TurnPlayback from './TurnPlayback.vue';
-const props = defineProps<{ attempts: Attempt[]; forest: boolean; initial?: string }>();
+const props = defineProps<{ attempts: Attempt[]; shape: [number, number]; zoom: boolean; initial?: string }>();
 const emit = defineEmits<{ clear: [] }>();
-const width = props.forest ? 33 : 21,
-  height = props.forest ? 33 : 17;
+const [width, height] = props.shape;
 const confirm = ref(false),
   step = ref(0);
 const titles = computed(() => [...new Set(props.attempts.flatMap((a) => a.records.map((r) => r.title)))]);
@@ -85,7 +84,7 @@ const choices = computed(() =>
 );
 const chosen = ref<number[]>([]);
 const bounds = computed(() => {
-  if (!props.forest) return '0 0 ' + width + ' ' + height;
+  if (!props.zoom || width !== height) return '0 0 ' + width + ' ' + height;
   const points = chosen.value.flatMap(
     (i) => choices.value[i]?.r.frames.flatMap((f) => [...f.start, ...f.end]) ?? []
   );

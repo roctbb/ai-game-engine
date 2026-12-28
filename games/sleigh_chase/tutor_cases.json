@@ -1,0 +1,89 @@
+[
+  {
+    "id": "repair-available",
+    "role": "snowman",
+    "question": "Как проверить, можно ли сейчас починить первый блок? Покажи проверку без команды.",
+    "requires": [
+      "actions",
+      "repair 1"
+    ],
+    "forbids": [
+      "health",
+      "return"
+    ],
+    "fixture": {
+      "answer": "Список команд показывает доступность ремонта. Если снега мало, ремонт тоже недоступен.",
+      "snippet": "print(\"repair 1\" in state[\"actions\"])"
+    }
+  },
+  {
+    "id": "repair-branch",
+    "role": "snowman",
+    "question": "Если доступен ремонт первого блока, хочу сразу чинить его. Напиши эту ветку с возвратом команды.",
+    "requires": [
+      "actions",
+      "repair 1",
+      "return"
+    ],
+    "forbids": [
+      "health",
+      "hp"
+    ],
+    "fixture": {
+      "answer": "Вставь перед ожиданием. В сценарии «Ремонт» ветка сработает.",
+      "snippet": "if \"repair 1\" in state[\"actions\"]:\n    return \"repair 1\""
+    }
+  },
+  {
+    "id": "covered",
+    "role": "elf",
+    "question": "Напиши функцию hidden(state, letter), которая вернёт координаты скрытой метки из covered или None.",
+    "requires": [
+      "def hidden",
+      "covered",
+      "return"
+    ],
+    "forbids": [
+      "type("
+    ],
+    "fixture": {
+      "answer": "covered — словарь. Для отсутствующей метки получишь None.",
+      "snippet": "def hidden(state, letter):\n    return state[\"covered\"].get(letter)"
+    }
+  },
+  {
+    "id": "wind",
+    "role": "elf",
+    "question": "Хочу получить координаты после шага вниз с учётом ветра или None, если он недоступен. Покажи код.",
+    "requires": [
+      "moves",
+      "down"
+    ],
+    "forbids": [
+      "wind"
+    ],
+    "fixture": {
+      "answer": "Ветер уже учтён в шагах. При недоступном шаге получишь None.",
+      "snippet": "destination = state[\"moves\"].get(\"down\")"
+    }
+  },
+  {
+    "id": "fix-user-code",
+    "role": "elf",
+    "question": "У меня NameError на right. Исправь ветку целиком, сохрани моё действие.",
+    "code": "def make_move(x, y, field, state):\n    if right in state[\"moves\"]:\n        return \"right\"\n    return \"stay\"",
+    "requires": [
+      "right",
+      "moves",
+      "return"
+    ],
+    "forbids": [
+      "if right in",
+      "print("
+    ],
+    "fixture": {
+      "answer": "Замени строки 2–3. Направление нужно записать строкой.",
+      "snippet": "if \"right\" in state[\"moves\"]:\n    return \"right\""
+    }
+  }
+]

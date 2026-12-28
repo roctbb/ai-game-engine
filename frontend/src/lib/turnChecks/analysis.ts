@@ -1,94 +1,51 @@
 import type { Point, Turn } from './runChecks';
 import { coords, diagnose, same } from './replay';
 
-type Unit = {
-  role: string;
-  gifts: number;
-  capacity: number;
-  team_id: string;
-  snow: number;
-  frozen: number;
-  immune: number;
-  under: string;
-};
-type Input = {
-  players?: Record<string, Unit>;
-  drift_turns?: Record<string, number>;
-  bases?: Record<string, string>;
-  covered?: Record<string, Point>;
-  frozen?: string[];
-  enemy_has_gift?: boolean;
-  priority?: boolean;
-  snow?: number;
-  ammo?: number;
-  wind?: string;
-  moves?: Record<string, Point>;
-  has_gift?: boolean;
-  actions?: string[];
-};
+import type { CheckUI } from 'virtual:arena-turn-catalog';
+
+type Input = Record<string, unknown>;
+const at = (data: Input, key: string, point: string) => (data[key] as Input | undefined)?.[point];
+const positions = (data: Input, key?: string) =>
+  Object.entries((key && data[key] as Record<string, Point>) || {});
 
 const vectors: Record<string, Point> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 const coordKey = (p: Point) => '(' + p.join(', ') + ')';
-export function inspect(turn: Turn, p: Point, before: boolean, forest: boolean) {
+export function inspect(turn: Turn, p: Point, before: boolean, ui: CheckUI) {
   const prior = before || !turn.after;
   const board = prior ? turn.before : turn.after!;
   const [x, y] = p,
     cell = board[x]?.[y];
   const input = (prior ? (turn.input ?? turn.state) : (turn.post ?? {})) as Input;
   const q = coordKey(p);
-  const unit = input.players?.[q];
-  const lines = ['field[' + x + '][' + y + '] == "' + cell + '"'];
+  const state = ui.stateName ?? 'state';
+  const unit = ui.units && at(input, ui.units, q);
+  const lines = [ui.grid + '[' + x + '][' + y + '] == "' + cell + '"'];
   const symbols = [cell];
-  for (const [symbol, position] of Object.entries(input.covered ?? {})) {
+  for (const [symbol, position] of positions(input, ui.hidden)) {
     if (!same(position, p)) continue;
     symbols.push(symbol);
-    lines.push('state["covered"]["' + symbol + '"] = ' + q);
+    lines.push(state + '["' + ui.hidden + '"]["' + symbol + '"] = ' + q);
   }
   for (const symbol of symbols) {
-    if (input.frozen?.includes(symbol)) lines.push(symbol + ' · заморожен');
-    if ((symbol === 'E' && input.has_gift) || (symbol === 'e' && input.enemy_has_gift))
-      lines.push(symbol + ' · несёт подарок');
+    for (const [field, label] of Object.entries(ui.symbolFlags ?? {})) {
+      const flags = input[field];
+      if (Array.isArray(flags) && flags.includes(symbol)) lines.push(symbol + ' · ' + label);
+    }
+    for (const [field, label] of Object.entries(ui.flags?.[symbol] ?? {}))
+      if (input[field]) lines.push(symbol + ' · ' + label);
   }
-  if (unit) {
-    lines.push('state["players"][' + q + ']');
+  if (unit && typeof unit === 'object') {
+    lines.push(state + '["' + ui.units + '"][' + q + ']');
     for (const [k, v] of Object.entries(unit)) lines.push(k + ' = ' + JSON.stringify(v));
   }
-  if (input.bases?.[q]) lines.push('state["bases"][' + q + '] = "' + input.bases[q] + '"');
-  if (input.drift_turns?.[q]) lines.push('state["drift_turns"][' + q + '] = ' + input.drift_turns[q]);
-  for (const [key, v] of Object.entries(input.moves ?? {})) {
-    if (same(v, p)) lines.push('state["moves"]["' + key + '"] = ' + q);
+  for (const key of ui.cellFields ?? []) {
+    const value = at(input, key, q);
+    if (value !== undefined) lines.push(state + '["' + key + '"][' + q + '] = ' + JSON.stringify(value));
   }
-  const names: Record<string, string> = forest
-    ? {
-        '.': 'Свободно',
-        '#': 'Дерево',
-        '*': 'Подарок',
-        b: 'База',
-        H: 'Домик',
-        T: 'Ёлка',
-        D: 'Олень',
-        E: 'Эльф',
-        G: 'Гринч',
-      }
-    : {
-        '.': 'Свободно',
-        T: 'Дерево',
-        '~': 'Лёд',
-        '@': 'Сани',
-        B: 'Занятая ячейка',
-        b: 'Доставка соперника',
-        W: 'Блок',
-        w: 'Блок соперника',
-        P: 'Подарок',
-        p: 'Подарок на чужом берегу',
-        E: 'Эльф',
-        S: 'Снеговик',
-        G: 'Гринч',
-        e: 'Чужой эльф',
-        s: 'Чужой снеговик',
-        g: 'Чужой Гринч',
-      };
-  return { title: forest && /^[123]$/.test(cell) ? 'Сугроб · слоёв ' + cell : (names[cell] ?? cell), lines };
+  for (const [key, v] of positions(input, ui.steps)) {
+    if (same(v, p)) lines.push(state + '["' + ui.steps + '"]["' + key + '"] = ' + q);
+  }
+  return { title: ui.names?.[cell] ?? cell, lines };
 }
 
 export interface Finding {
@@ -96,10 +53,10 @@ export interface Finding {
   text: string;
 }
 
-export function findings(turns: Turn[], forest: boolean): Finding[] {
+export function findings(turns: Turn[], ui: CheckUI): Finding[] {
   const list: Finding[] = [];
   if (!turns.length) return list;
-  const stats = diagnose(turns),
+  const stats = diagnose(turns, ui.vectors),
     last = turns[turns.length - 1];
   if (last.error) list.push({ at: turns.length - 1, text: last.error.message.slice(0, 160) });
   if (stats.loop)
@@ -116,55 +73,57 @@ export function findings(turns: Turn[], forest: boolean): Finding[] {
     });
   const groups = new Map<string, { at: number; count: number }>();
   let wait = 0;
-  for (let i = turns.length - 1; i >= 0 && !turns[i].automatic && turns[i].command === 'stay'; i--) wait++;
+  const waitCommand = ui.waitCommand ?? 'stay';
+  for (let i = turns.length - 1; i >= 0 && !turns[i].automatic && turns[i].command === waitCommand; i--) wait++;
   if (!last.won && wait >= 3)
     list.push({
       at: turns.length - wait,
-      text: 'Бот несколько раз подряд вернул stay (всего ' + wait + '). Проверьте условие ожидания.',
+      text: 'Бот несколько раз подряд вернул ' + waitCommand + ' (всего ' + wait + '). Проверьте условие ожидания.',
     });
   let full = 0,
     shortest = Infinity;
-  for (const [at, t] of turns.entries()) {
+  for (const [atIndex, t] of turns.entries()) {
     if (!t.command || t.automatic) continue;
     const input = (t.input ?? t.state) as Input;
-    const me = input.players?.[coordKey(t.start)];
-    if (me && me.capacity && me.gifts === me.capacity && t.end && !t.points) {
-      const distance = Math.max(0, t.end[0] - 3, 1 - t.end[0]) + Math.max(0, t.end[1] - 3, 1 - t.end[1]);
+    const me = ui.units ? at(input, ui.units, coordKey(t.start)) as Input | undefined : undefined;
+    const goal = ui.distance;
+    if (goal && me?.[goal.capacity] && me[goal.count] === me[goal.capacity] && t.end && !t.points) {
+      const distance = t.end.reduce((total, x, i) => total + Math.max(0, x - goal.max[i], goal.min[i] - x), 0);
       if (distance < shortest) {
         shortest = distance;
         full = 0;
-      } else if (++full === 5)
-        list.push({ at: at - 4, text: 'Рюкзак полон. За 5 ходов герой не приблизился к своей базе.' });
+      } else if (++full === goal.turns)
+        list.push({ at: atIndex - goal.turns + 1, text: goal.message });
     } else {
       full = 0;
       shortest = Infinity;
     }
     const cmd = t.command;
-    const delta = vectors[cmd.replace(/^build_/, '')];
-    let reason = '';
-    if (cmd.startsWith('shoot') && (me?.snow ?? input.ammo) === 0) reason = 'Запас снежков пуст.';
-    else if (cmd === 'push' && input.snow === 0) reason = 'Для толчка нужна единица снега. Сейчас в запасе 0.';
-    else if (cmd.startsWith('repair') && (input.snow ?? 5) < 5) reason = 'Для ремонта нужны 5 единиц снега.';
-    else if (delta && !t.available) {
+    const restriction = ui.restricted;
+    const relevant = restriction && cmd.startsWith(restriction.prefix);
+    const directions = ui.vectors ?? vectors;
+    const action = relevant ? cmd.slice(restriction.prefix.length) : cmd;
+    const delta = Object.hasOwn(directions, action) ? directions[action] : undefined;
+    let reason = ui.requirements?.find(({ prefix, field, min }) => {
+      const n = me?.[field] ?? input[field];
+      return cmd.startsWith(prefix) && typeof n === 'number' && n < min;
+    })?.message ?? '';
+    if (!reason && delta && !t.available) {
       const p: Point = [t.start[0] + delta[0], t.start[1] + delta[1]];
       const symbol = t.before[p[0]]?.[p[1]];
+      const direction = ui.direction;
       if (symbol === undefined) reason = 'За этой клеткой край карты.';
-      else if (symbol === (forest ? '#' : 'T')) reason = 'В ' + coords(p) + ' дерево ' + symbol + '.';
-      else if (!forest && symbol === 'B') reason = 'В ' + coords(p) + ' уже есть коробка B.';
-      else if (forest && cmd.startsWith('build') && input.bases?.[coordKey(p)])
-        reason = 'В ' + coords(p) + ' база. Здесь нельзя ставить сугроб.';
-      else if (
-        input.wind &&
-        input.priority !== undefined &&
-        (cmd === 'up' || cmd === 'down') &&
-        input.wind !== cmd
-      )
-        reason = 'Против порыва ветра идти нельзя.';
+      else if (ui.obstacles?.[symbol]) reason = 'В ' + coords(p) + ' ' + ui.obstacles[symbol];
+      else if (relevant && at(input, restriction.field, coordKey(p)))
+        reason = 'В ' + coords(p) + ' ' + restriction.message;
+      else if (direction && input[direction.field] && direction.requires in input &&
+          direction.commands.includes(cmd) && input[direction.field] !== cmd)
+        reason = direction.message;
     }
     if (!reason && t.available === false) reason = t.note ?? 'Действие недоступно.';
     if (!reason) continue;
     const key = cmd + ' · ' + reason;
-    const entry = groups.get(key) ?? { at, count: 0 };
+    const entry = groups.get(key) ?? { at: atIndex, count: 0 };
     entry.count++;
     groups.set(key, entry);
   }

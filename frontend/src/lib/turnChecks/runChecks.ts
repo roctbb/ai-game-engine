@@ -7,18 +7,8 @@ import worker from './worker.js?raw';
 import type { Layout } from './layout';
 import runner from './scenario_runner.py?raw';
 import botRuntime from '../../../../services/worker/src/worker_service/arena_bot_runtime.py?raw';
-import forestScenarios from '../../../../games/enchanted_forest/scenarios.py?raw';
-import sleighScenarios from '../../../../games/sleigh_chase/scenarios.py?raw';
-import sleighEngine from '../../../../games/sleigh_chase/engine.py?raw';
-import sleighChecks from '../../../../games/sleigh_chase/turn_checks.py?raw';
-import forestEngine from '../../../../games/enchanted_forest/engine.py?raw';
-import forestChecks from '../../../../games/enchanted_forest/turn_checks.py?raw';
-
-const games = {
-  sleigh_chase_v1: { engine: sleighEngine, checks: sleighChecks, scenarios: sleighScenarios },
-  enchanted_forest_v1: { engine: forestEngine, checks: forestChecks, scenarios: forestScenarios },
-};
-export type CheckGame = keyof typeof games;
+import games from 'virtual:arena-turn-sources';
+export type CheckGame = string;
 
 export type Point = [number, number];
 export interface Turn {
@@ -28,7 +18,7 @@ export interface Turn {
   prompt: string;
   start: Point;
   before: string[][];
-  state: { actions: string[] };
+  state: Record<string, unknown>;
   logs?: string[];
   error?: { kind: 'runtime' | 'compile' | 'command'; message: string; line?: number };
   command?: string;
@@ -70,6 +60,7 @@ async function asset(url: string, signal: AbortSignal) {
 export type Plan = { single: number } | { scenario: number; layout?: Layout };
 export async function runChecks(game: CheckGame, code: string, role: string, signal: AbortSignal,
   receive: (turn: Turn) => void, progress: (turn: Turn) => void, catalog: (names: string[]) => void, plan?: Plan) {
+  if (!Object.hasOwn(games, game)) throw new Error('Для этой игры нет локальных проверок.');
   const { engine, checks, scenarios } = games[game];
   // Vite transforms .js requests in development. The classic worker needs
   // the original Emscripten script. In production cache it as a static asset.

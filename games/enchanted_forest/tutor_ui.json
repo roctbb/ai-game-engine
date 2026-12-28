@@ -1,0 +1,19 @@
+{
+  "editor": "forest", "focus": [1, 11],
+  "commandsTitle": "Команды героя",
+  "names": {
+    ".": "Свободно", "#": "Дерево", "*": "Подарок", "b": "База", "H": "Домик", "T": "Ёлка",
+    "D": "Олень", "E": "Эльф", "G": "Гринч",
+    "1": "Сугроб · слоёв 1", "2": "Сугроб · слоёв 2", "3": "Сугроб · слоёв 3"
+  },
+  "units": "players", "cellFields": ["bases", "drift_turns"],
+  "requirements": [
+    {"prefix": "shoot", "field": "snow", "min": 1, "message": "Запас снежков пуст."}
+  ],
+  "obstacles": {"#": "дерево #."},
+  "restricted": {"prefix": "build_", "field": "bases", "message": "база. Здесь нельзя ставить сугроб."},
+  "distance": {
+    "count": "gifts", "capacity": "capacity", "min": [1, 1], "max": [3, 3], "turns": 5,
+    "message": "Рюкзак полон. За 5 ходов герой не приблизился к своей базе."
+  }
+}

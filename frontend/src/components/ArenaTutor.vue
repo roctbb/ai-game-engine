@@ -48,6 +48,7 @@
           <div class="answer">
             <small v-if="item.guided">Общая подсказка</small>
             <div v-html="renderMarkdown(item.answer)" />
+            <small v-if="item.edit">{{ editLabel(item.edit) }} в разобранной версии</small>
             <pre v-if="item.example"><code><span v-for="(part,i) in codeParts(item.example)" :key="i" :class="part.className">{{ part.text }}</span></code></pre>
             <template v-for="title in item.sources" :key="title">
               <details v-if="chapters[title]" class="rule" @toggle="revealRule">
@@ -86,8 +87,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { request, type TutorMode } from '../lib/api';
 import { useSessionStore } from '../stores/session';
 import { useTutorDrawer } from '../lib/useTutorDrawer';
-import { codeParts, type Turn } from '../lib/tutor';
-import { tutorCheck } from '../lib/turnChecks/tutorCheck';
+import { codeParts, editLabel, type Turn } from '../lib/tutor';
+import { tutorCheck, type CheckAction, type ScenarioResult } from '../lib/turnChecks/tutorCheck';
 import type { Turn as CheckTurn } from '../lib/turnChecks/runChecks';
 import { renderMarkdown } from '../lib/markdown';
 import AppIcon from './AppIcon.vue';
@@ -103,10 +104,9 @@ const session = useSessionStore();
 const modes = { off: '', learn: 'Учебный режим', debug: 'Только отладка', reference: 'Только справка' };
 const mode = ref<TutorMode>('off');
 const path = computed(() => (props.lobbyId ? '/lobbies/' + props.lobbyId : '/single-tasks/' + props.gameId) + '/tutor');
+const roleTitles = ref<Record<string, string>>({});
 function roleLabel(key: string) {
-  const names: Record<string, string> = { elf: 'Эльф', gunner: 'Гринч', grinch: 'Гринч', deer: 'Олень',
-    snowman: 'Снеговик', driver: 'Водитель', support: 'Поддержка', agent: 'Агент', player: 'Игрок' };
-  return names[key] || key;
+  return roleTitles.value[key] || key;
 }
 const open = ref(false), question = ref(''), pending = ref(''), error = ref('');
 const waitingLabel = computed(() => error.value ? 'Проверяю связь…' : 'печатает…');
@@ -130,7 +130,7 @@ const selected = computed(() => !standalone.value ? props.selection?.() : undefi
 const greeting = computed(() => {
   if (mode.value === 'debug') return 'Что должно было произойти и что получилось? Давай найдём, где проверить код.';
   if (standalone.value) return 'Спрашивай о правилах своими словами. Могу разобрать ситуацию по шагам и объяснить на примере.';
-  return 'Привет! Задай вопрос о правилах игры или своём коде.';
+  return 'Привет! Спроси о правилах или опиши, что должен делать герой. Я помогу написать функцию, исправить условие и проверить результат.';
 });
 function sameRun(item: Turn) { return item.run_id === props.runId && item.slot === props.slot; }
 function canJump(item: Turn) {
@@ -209,7 +209,7 @@ function poll(token: number, delay = 1400) {
   timer = window.setTimeout(() => refresh(token), delay);
 }
 interface Thread {
-  mode: TutorMode; history: Turn[]; chapters?: Record<string, string>;
+  mode: TutorMode; history: Turn[]; chapters?: Record<string, string>; role_titles?: Record<string, string>;
   job?: { request_id: string; question: string; error?: string };
 }
 async function refresh(token: number, initial = false) {
@@ -226,6 +226,7 @@ async function refresh(token: number, initial = false) {
     }
     history.value = data.history;
     chapters.value = data.chapters ?? {};
+    roleTitles.value = data.role_titles ?? {};
     if (initial) {
       try {
         const saved = JSON.parse(sessionStorage.getItem(storageKey.value) || '{}');
@@ -336,17 +337,20 @@ onBeforeUnmount(() => {
   document.removeEventListener('scroll', clearSelection, true);
 });
 const canAskCheck = computed(() => available.value && !standalone.value && !props.runId);
+const canFixCheck = computed(() => canAskCheck.value && mode.value === 'learn');
 const waiting = computed(() => !!pending.value);
 let checkId = '';
-async function reviewCheck(turn: CheckTurn, prompt: string) {
+async function reviewCheck(turn: CheckTurn, prompt: string, scenarios?: ScenarioResult[], action?: CheckAction) {
   if (!canAskCheck.value || waiting.value || sending) throw new Error('Сейчас Нейрослав недоступен.');
+  if (action === 'fix' && !canFixCheck.value) throw new Error('Исправление доступно только в учебном режиме.');
   const token = revision;
-  const sent = send({ ...tutorCheck(turn), question: prompt });
+  const code = props.code;
+  const sent = send({ ...tutorCheck(turn, scenarios, action), question: prompt });
   const id = waitingId;
   checkId = id;
   await sent;
   if (!id || token !== revision) throw new Error(error.value || 'Разбор недоступен.');
-  return new Promise<string>((resolve, reject) => {
+  return new Promise<Pick<Turn, 'answer' | 'example' | 'edit'>>((resolve, reject) => {
     const timeout = window.setTimeout(() => {
       stop();
       reject(new Error('Ответ задерживается. Проверьте переписку с Нейрославом.'));
@@ -355,15 +359,15 @@ async function reviewCheck(turn: CheckTurn, prompt: string) {
       if (token === revision && canAskCheck.value && waitingId === id && pending.value) return;
       stop();
       window.clearTimeout(timeout);
-      const answer = history.value.find(item => item.request_id === id)?.answer;
-      if (answer && token === revision && canAskCheck.value) resolve(answer);
+      const reply = history.value.find(item => item.request_id === id);
+      if (reply && token === revision && canAskCheck.value && code === props.code) resolve(reply);
       else reject(new Error(error.value || 'Разбор недоступен.'));
     }
     const stop = watch([history, pending, canAskCheck], check, { flush: 'post' });
     check();
   });
 }
-defineExpose({ canAskCheck, waiting, reviewCheck });
+defineExpose({ canAskCheck, canFixCheck, waiting, reviewCheck });
 
 async function send(checked?: ReturnType<typeof tutorCheck>) {
   const prompt = checked?.question ?? question.value.trim();

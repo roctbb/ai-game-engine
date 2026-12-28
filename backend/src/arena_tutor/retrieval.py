@@ -7,6 +7,7 @@ from collections import Counter
 from functools import lru_cache
 from io import StringIO
 
+from arena_tutor.profile import Topic
 from arena_tutor.rules import PYTHON_LIMITS, Guide
 
 _MAX_CHAPTERS = 3
@@ -28,6 +29,17 @@ def _terms(text: str) -> set[str]:
     for word in re.findall(r"[а-я]{3,}|[a-z_]\w*", text.lower().replace("ё", "е")):
         if word in _STOP:
             continue
+        # "Обменяться местами" and "поменяться местами" describe the same move.
+        # Preserve the plural so it doesn't match every mention of a place.
+        if word in {"обменяться", "поменяться", "местами"}:
+            terms.add("местами" if word == "местами" else "поменяться")
+            continue
+        if word.startswith(("подобра", "подбер")):
+            word = "подбор"
+        elif word.startswith(("потеря", "потерю", "потере")):
+            word = "потеря"
+        elif word in {"несет", "несут", "несешь", "несем", "несете"}:
+            word = "нести"
         # Match Russian inflections, but keep API identifiers and map symbols intact.
         if "а" <= word[0] <= "я":
             # Let prefixed verb forms match the same action (двигаются, сдвигаются).
@@ -80,20 +92,61 @@ def _accesses(code: str, turn: dict) -> set[str]:
     return terms
 
 
+def _topic(
+    guide: Guide, question: str, selected: dict[str, str], remaining: int,
+) -> Topic | None:
+    """Prefer a qualified topic. Only pin sets we can actually send together."""
+    if not guide.profile.topics:
+        return None
+    words = set(re.findall(r"\w+", question.lower().replace("ё", "е")))
+
+    def matches(patterns: tuple[str, ...]) -> bool:
+        for pattern in patterns:
+            term = pattern.lower().replace("ё", "е")
+            if term.endswith("*"):
+                if any(word.startswith(term[:-1]) for word in words):
+                    return True
+            elif term in words:
+                return True
+        return False
+
+    for topic in sorted(guide.profile.topics, key=lambda rule: not rule.also):
+        if not matches(topic.words) or (topic.also and not matches(topic.also)):
+            continue
+        needed = set(topic.chapters) - selected.keys()
+        if not needed <= guide.chapters.keys() or len(needed) + len(selected) > _MAX_CHAPTERS:
+            continue
+        if sum(len(guide.chapters[k]) for k in needed) <= remaining:
+            return topic
+    return None
+
+
 def select_chapters(guide: Guide, payload: dict) -> dict[str, str]:
+    return select_evidence(guide, payload)[0]
+
+
+def select_evidence(guide: Guide, payload: dict) -> tuple[dict[str, str], tuple[str, ...]]:
     chapters = guide.chapters
     if len(chapters) <= 1:
-        return chapters.copy()
+        topic = _topic(guide, payload["question"], {}, _MAX_CHARS)
+        return chapters.copy(), topic.checks if topic else ()
     entries, weights = _index(tuple(chapters.items()))
     question = payload["question"]
     turn = payload.get("turn") or {}
+    # A full check lists unrelated exercises and their commands. Rank the attached
+    # frame, not the other nine tests or the prose of an automatic request.
+    if turn.get("source") == "local_check" and turn.get("review"):
+        question = ""
     # Generated error questions quote the exercise title, not the cause of the error.
     if turn.get("source") == "local_check" and turn.get("error"):
         question = question.replace(turn["title"], "")
     query = _terms(question)
+    topic = question
     if turn.get("source") == "local_check" and not turn.get("error"):
+        topic += " " + turn["title"] + " " + turn["prompt"]
         query |= _terms(turn["title"] + " " + turn["prompt"])
     boosts = dict.fromkeys(query, 1.0)
+    followup = ""
     if (
         not turn.get("error")
         and re.search(
@@ -112,6 +165,7 @@ def select_chapters(guide: Guide, payload: dict) -> dict[str, str]:
             ):
                 for term in _terms(row["question"]):
                     boosts.setdefault(term, 0.6)
+                followup = row["question"]
             break
     if payload.get("code") and (
         turn.get("error")
@@ -159,12 +213,42 @@ def select_chapters(guide: Guide, payload: dict) -> dict[str, str]:
         if len(chapters) == 2 and not ranked:
             # Keep the only game description, just as before adding the limits.
             ranked = [(title, 1.0) for title in chapters if title != PYTHON_LIMITS]
+    if turn.get("review") and turn.get("move"):
+        role_title = guide.role_titles.get(payload.get("character"))
+        if role_title in chapters and role_title not in selected and len(chapters[role_title]) <= remaining:
+            selected[role_title] = chapters[role_title]
+            remaining -= len(chapters[role_title])
+    support = _topic(guide, topic, selected, remaining)
+    if not support and followup:
+        support = _topic(guide, topic + " " + followup, selected, remaining)
+    if support:
+        for title in support.chapters:
+            if title not in selected:
+                selected[title] = chapters[title]
+                remaining -= len(chapters[title])
+    # For a precise two-part match, don't spend the remaining budget on
+    # chapters which only repeat terms already covered by the pinned sources.
+    redundant = set()
+    if support and support.also:
+        covered = set()
+        for title, _, _, words in entries:
+            if title in support.chapters:
+                covered.update(scores.keys() & words.keys())
+        if covered:
+            missing = scores.keys() - covered
+            redundant = {title for title, _, _, words in entries if not missing & words.keys()}
+        # A rules-only question about a specific mechanic can share generic
+        # words (e.g. "player") with runtime limits. Require a runtime term.
+        if not query & {"python", "питон", "импорт", "времен", "лимит", "памят"}:
+            redundant.add(PYTHON_LIMITS)
     # Allow supporting sections in compact guides where a rule spans short chapters.
     threshold = 0.32 if sum(map(len, chapters.values())) < 1500 else 0.65
     for title, score in ranked:
         if len(selected) == _MAX_CHAPTERS or score < ranked[0][1] * threshold:
             break
-        if len(chapters[title]) <= remaining:
+        if title in redundant:
+            continue
+        if title not in selected and len(chapters[title]) <= remaining:
             selected[title] = chapters[title]
             remaining -= len(chapters[title])
     if not selected and (
@@ -173,4 +257,5 @@ def select_chapters(guide: Guide, payload: dict) -> dict[str, str]:
         # A broad request for rules needs a citable overview.
         first = next(iter(chapters))
         selected[first] = chapters[first]
-    return selected
+    checks = support.checks if support and all(t in selected for t in support.chapters) else ()
+    return selected, checks

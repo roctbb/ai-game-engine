@@ -1,9 +1,13 @@
+import catalog from 'virtual:arena-turn-catalog';
 import { describe, expect, it } from 'vitest';
 import { findings, inspect } from './analysis';
 import { change, previous, record } from './history';
 import { initial, marker, paint } from './layout';
 import { reviewContext, tutorCheck } from './tutorCheck';
 import type { Turn } from './runChecks';
+
+const forest = catalog.clients.enchanted_forest_v1;
+const river = catalog.clients.sleigh_chase_v1;
 
 const turn: Turn = {
   title: 'Преграда',
@@ -21,9 +25,9 @@ const turn: Turn = {
 describe('Разбор проверки', () => {
   it('объединяет одинаковые причины и связывает их с первым ходом', () => {
     const wait = { ...turn, command: 'stay', available: true };
-    expect(findings([wait, turn, turn], true)).toEqual([{ at: 1, text: '2 × right · В (1, 0) дерево #.' }]);
-    expect(findings([turn, wait, wait, wait], true)[0].at).toBe(1);
-    expect(findings([wait, wait, { ...wait, automatic: true }], true)).toEqual([]);
+    expect(findings([wait, turn, turn], forest)).toEqual([{ at: 1, text: '2 × right · В (1, 0) дерево #.' }]);
+    expect(findings([turn, wait, wait, wait], forest)[0].at).toBe(1);
+    expect(findings([wait, wait, { ...wait, automatic: true }], forest)).toEqual([]);
   });
   it('различает героя до и после шага и показывает скрытые фигуры', () => {
     const move = {
@@ -32,15 +36,15 @@ describe('Разбор проверки', () => {
       after: [['.'], ['D']],
       post: { players: { '(1, 0)': { snow: 1 } } },
     };
-    expect(inspect(move, [0, 0], true, true).lines).toContain('snow = 2');
-    expect(inspect(move, [1, 0], false, true).lines).toContain('snow = 1');
+    expect(inspect(move, [0, 0], true, forest).lines).toContain('snow = 2');
+    expect(inspect(move, [1, 0], false, forest).lines).toContain('snow = 1');
     expect(
-      inspect({ ...turn, before: [['B']], input: { covered: { E: [0, 0] } } }, [0, 0], true, false).lines
+      inspect({ ...turn, before: [['B']], input: { covered: { E: [0, 0] } } }, [0, 0], true, river).lines
     ).toContain('state["covered"]["E"] = (0, 0)');
   });
   it('выбирает конкретную ошибку, не копирует вывод в сводку', () => {
     const error: Turn = { ...turn, error: { kind: 'runtime', message: 'IndexError', line: 4 }, title: 'Сбой' };
-    const review = reviewContext([turn], [[turn, error]], (ts) => findings(ts, true));
+    const review = reviewContext([turn], [[turn, error]], (ts) => findings(ts, forest));
     expect(review.turn).toBe(error);
     expect(review.prompt).toContain('Преграда');
     expect(review.prompt).not.toContain('личное');
@@ -63,6 +67,45 @@ describe('Разбор проверки', () => {
     expect(change(win, loss)).toBe('Теперь пройдено');
     expect(change(win, { ...win, steps: 4 })).toContain('−3');
     expect(JSON.stringify(loss)).not.toContain('личное');
+  });
+  it('сначала показывает недоступную команду и не приписывает ей чужую подсказку', () => {
+    const wait = { ...turn, command: 'stay', available: true, title: 'Ожидание' };
+    const review = reviewContext([turn], [[wait]], () => [{ at: 0, text: 'Другой кадр' }]);
+    expect(review.turn).toBe(turn);
+    expect(review.prompt).not.toContain('Другой кадр');
+  });
+  it('для автоматического продолжения находит кадр с вызовом бота', () => {
+    const start = { ...turn, available: true, command: 'load' };
+    const later = { ...start, automatic: true, stop: 'Конец', command: 'stay' };
+    const review = reviewContext([], [[start, later]], () => [{ at: 1, text: 'Позже' }]);
+    expect(review.turn).toBe(start);
+    expect(review.prompt).not.toContain('Позже');
+  });
+  it('передаёт в разбор только прошлый итог того же сценария', () => {
+    const old = record([{ ...turn, note: 'закрытая карта' }]);
+    const now = [{ ...turn, won: true }];
+    const prior = [
+      { at: 2, records: [{ ...old, title: 'Другой сценарий' }] },
+      { at: 1, records: [old] },
+    ];
+    const { prompt, scenarios } = reviewContext([], [now], () => [], prior);
+    expect(scenarios).toEqual([{ title: turn.title, passed: true, previous: false }]);
+    expect(tutorCheck(turn, scenarios).check.scenarios).toEqual(scenarios);
+    expect(tutorCheck(turn).check).not.toHaveProperty('scenarios');
+    expect(prompt).toContain('пройдено, ходов 1 (раньше не пройдено, ходов 1)');
+    expect(prompt).not.toMatch(/закрытая карта|личное|Другой сценарий/);
+    expect(reviewContext([], [now], () => []).prompt).not.toContain('раньше');
+  });
+  it('считает все сценарии независимо от длины текста и одиночных ходов', () => {
+    const groups = Array.from({ length: 32 }, (_, i) => [
+      { ...turn, title: 'Проверка длинного маршрута ' + i, won: i % 2 === 0 },
+    ]);
+    const review = reviewContext([turn], groups, () => []);
+    expect(review.prompt).toHaveLength(1200);
+    expect(review.prompt).not.toContain(groups[31][0].title);
+    expect(review.scenarios).toHaveLength(32);
+    expect(review.scenarios.filter((s) => s.passed)).toHaveLength(16);
+    expect(JSON.stringify(review.scenarios)).not.toMatch(/личное|Преграда|before/);
   });
 });
 

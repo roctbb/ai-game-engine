@@ -3,7 +3,7 @@
     <button type="button" class="btn btn-outline-primary check-trigger" @click="run()">
       <AppIcon name="play" /> Проверить код
     </button>
-    <button type="button" class="btn btn-outline-primary" @click="showTools">Карта и история</button>
+    <button type="button" class="btn btn-outline-primary" @click="showTools">{{ ui.editor ? 'Карта и история' : 'История' }}</button>
     <label v-if="canAsk" class="auto">
       <input type="checkbox" v-model="automatic" /> Разбор Нейрослава
       <small
@@ -31,7 +31,7 @@
         <button v-if="series.length" :aria-pressed="view === 'results' && multi" @click="select(true, 0)">
           {{ custom ? 'Повтор' : 'Несколько ходов' }}
         </button>
-        <button :aria-pressed="view === 'map'" @click="view = 'map'">Своя карта</button>
+        <button v-if="ui.editor" :aria-pressed="view === 'map'" @click="view = 'map'">Своя карта</button>
         <button :aria-pressed="view === 'history'" @click="view = 'history'">История</button>
         <button v-if="view !== 'results' || limited || failure" @click="run()">Проверить всё</button>
         <small v-if="view === 'results' && multi && !custom"
@@ -48,7 +48,7 @@
         </button>
       </div>
       <CheckMapEditor
-        v-if="view === 'map'"
+        v-if="ui.editor && view === 'map'"
         :forest="forest"
         :role="character"
         :layout="layout"
@@ -59,7 +59,8 @@
       <CheckHistory
         v-else-if="view === 'history'"
         :attempts="attempts"
-        :forest="forest"
+        :shape="ui.shape"
+        :zoom="!!ui.focus"
         :initial="current?.title"
         @clear="clearHistory"
       />
@@ -161,7 +162,7 @@
               <div v-else class="outcome" :class="{ blocked: !current.available }">
                 <strong v-if="current.automatic" class="d-block">Автоматический ход</strong>
                 <template v-else>
-                  <small>Ответ make_move</small>
+                  <small>Ответ бота</small>
                   <div class="command">
                     <code>{{ current.command }}</code
                     ><b v-if="current.points" :class="{ loss: current.points < 0 }"
@@ -183,14 +184,14 @@
                 </template>
               </dl>
               <details
-                v-if="!current.automatic && current.error?.kind !== 'compile'"
+                v-if="!current.automatic && current.error?.kind !== 'compile' && commands.length"
                 :open="current.error?.kind === 'command' || current.available === false"
               >
-                <summary>{{ forest ? 'Команды героя' : 'Доступные команды' }}</summary>
-                <code>{{ current.state.actions.join(', ') }}</code>
+                <summary>{{ ui.commandsTitle ?? 'Команды' }}</summary>
+                <code>{{ commands.join(', ') }}</code>
               </details>
               <details v-if="!current.automatic">
-                <summary>Словарь state до хода</summary>
+                <summary>Словарь {{ ui.stateName }} до хода</summary>
                 <pre>{{ JSON.stringify(current.input ?? current.state, null, 2) }}</pre>
               </details>
               <details v-if="current.logs?.length" open>
@@ -207,7 +208,7 @@
                 :count="frames.length"
                 @change="setStep"
               />
-              <div v-if="current.after || forest" class="switch" role="group" aria-label="Карта">
+              <div v-if="current.after || ui.focus" class="switch" role="group" aria-label="Карта">
                 <template v-if="current.after">
                   <button
                     :aria-pressed="before"
@@ -220,7 +221,7 @@
                   </button>
                   <button :aria-pressed="!before" @click="before = false">После хода</button>
                 </template>
-                <button v-if="forest" @click="full = !full">{{ full ? 'У героя' : 'Вся карта' }}</button>
+                <button v-if="ui.focus" @click="full = !full">{{ full ? 'У героя' : 'Вся карта' }}</button>
               </div>
               <svg :viewBox="viewBox" :class="{ forest }" role="img" aria-label="Карта хода с координатами">
                 <text v-for="y in rows" :key="'y' + y" :x="columns[0] * 24 - 13" :y="y * 24 + 16">{{ y }}</text>
@@ -236,7 +237,7 @@
                   >
                     <title>field[{{ x }}][{{ y }}] = "{{ board[x][y] }}"</title>
                     <rect width="23" height="23" rx="3" />
-                    <text x="11.5" y="17">{{ board[x][y] === '.' ? '' : board[x][y] }}</text>
+                    <text x="11.5" y="17">{{ board[x][y] === ui.empty ? '' : board[x][y] }}</text>
                   </g>
                 </g>
                 <polyline
@@ -287,12 +288,55 @@
             <div v-for="(item, n) in messages" :key="n" class="response">
               <button class="link" @click="focusTurn(item.turn)">{{ label(item.turn) }}</button>
               {{ item.question }}
-              <div v-if="item.answer" class="agp-markdown" v-html="renderMarkdown(item.answer)" />
+              <template v-if="item.reply">
+                <div class="agp-markdown" v-html="renderMarkdown(item.reply.answer)" />
+                <small v-if="item.reply.edit">{{ editLabel(item.reply.edit) }} · проверено без запуска</small>
+                <pre v-if="item.reply.example"><code>{{ item.reply.example }}</code></pre>
+                <div v-if="canFix && item.reply.edit && item.reply.example && item.trial" class="trial">
+                  <div class="check-tools">
+                    <button v-if="testing === item" class="btn btn-sm btn-outline-danger" @click="stopTrial">
+                      Остановить проверку
+                    </button>
+                    <button v-else class="btn btn-sm btn-primary" :disabled="!!testing" @click="tryFix(item)">
+                      Проверить исправление
+                    </button>
+                    <small>{{ item.trial.baseline ? 'Все проверки' : 'Выбранная проверка' }} на копии в браузере. Черновик не изменится.</small>
+                  </div>
+                  <div v-if="testing === item" role="status">Проверяем исправление…</div>
+                  <div v-else-if="item.trialError" role="alert">{{ item.trialError }}</div>
+                  <div v-else-if="item.after" role="status">
+                    <div><strong>Было</strong> · {{ item.trial.before }}</div>
+                    <div><strong>С правкой</strong> · {{ item.after.selected }}</div>
+                    <template v-if="item.after.comparison">
+                      <div>
+                        <strong>Пройдено сценариев</strong> · {{ item.after.comparison.before }} → {{ item.after.comparison.after }}
+                        из {{ item.after.comparison.total }}
+                      </div>
+                      <div v-if="item.after.comparison.gained.length" class="text-success">
+                        Теперь пройдены · {{ item.after.comparison.gained.join(', ') }}
+                      </div>
+                      <div v-if="item.after.comparison.lost.length" class="text-danger">
+                        Перестали проходить · {{ item.after.comparison.lost.join(', ') }}
+                      </div>
+                    </template>
+                    <div v-else-if="item.trial.baseline">Не удалось сравнить все сценарии.</div>
+                  </div>
+                </div>
+              </template>
               <span v-else-if="item.error" role="alert">{{ item.error }}</span>
               <span v-else role="status">Нейрослав печатает…</span>
             </div>
             <small v-if="current.automatic">Для вопроса выберите ход, на котором программа вернула команду.</small>
-            <form v-else @submit.prevent="ask">
+            <div v-else class="check-tools review-actions">
+              <button class="btn btn-sm btn-outline-primary" :disabled="waiting || asking" @click="act('explain')">
+                {{ current.error ? 'Объяснить ошибку' : 'Объяснить ход' }}
+              </button>
+              <button v-if="canFix" class="btn btn-sm btn-outline-primary" :disabled="waiting || asking" @click="act('fix')">
+                Показать исправление
+              </button>
+              <small>{{ label(current) }}</small>
+            </div>
+            <form v-if="!current.automatic" @submit.prevent="ask">
               <input
                 v-model="question"
                 class="form-control form-control-sm"
@@ -333,14 +377,17 @@
 
 <script setup lang="ts">
 import { computed, reactive, nextTick, onUnmounted, ref, watch } from 'vue';
+import turnCatalog from 'virtual:arena-turn-catalog';
 import type { CheckGame, Turn, Point, Plan } from '../lib/turnChecks/runChecks';
+import { editLabel } from '../lib/tutor';
+import { prepareTrial, testFix, type CheckReply, type Trial, type TrialResult } from '../lib/turnChecks/checkFix';
 import { findings, inspect } from '../lib/turnChecks/analysis';
 import { initial } from '../lib/turnChecks/layout';
 import { change, previous, record, saveHistory, type Attempt } from '../lib/turnChecks/history';
 import { renderMarkdown } from '../lib/markdown';
 import CheckHistory from './CheckHistory.vue';
 import CheckMapEditor from './CheckMapEditor.vue';
-import { errorLabels, reviewContext, tutorCheck } from '../lib/turnChecks/tutorCheck';
+import { errorLabels, reviewContext, tutorCheck, type CheckAction, type ScenarioResult } from '../lib/turnChecks/tutorCheck';
 import { coords, diagnose, route, same } from '../lib/turnChecks/replay';
 import TurnPlayback from './TurnPlayback.vue';
 import AppIcon from './AppIcon.vue';
@@ -348,14 +395,16 @@ import LobbyDialog from './LobbyDialog.vue';
 
 const props = defineProps<{
   scope: string;
-  review?: (turn: Turn, question: string) => Promise<string>;
+  review?: (turn: Turn, question: string, scenarios?: ScenarioResult[], action?: CheckAction) => Promise<CheckReply>;
   game: CheckGame;
   code: string;
   character: string;
   canAsk?: boolean;
+  canFix?: boolean;
   waiting?: boolean;
 }>();
-const forest = computed(() => props.game === 'enchanted_forest_v1');
+const ui = computed(() => turnCatalog.clients[props.game]);
+const forest = computed(() => ui.value.editor === 'forest');
 const full = ref(false);
 const emit = defineEmits<{ line: [number] }>();
 const open = ref(false);
@@ -376,7 +425,11 @@ const frames = computed(() =>
 );
 const current = computed(() => frames.value[step.value]);
 const last = computed(() => frames.value[frames.value.length - 1]);
-const stats = computed(() => diagnose(frames.value));
+const stats = computed(() => diagnose(frames.value, ui.value.vectors));
+const commands = computed(() => {
+  const items = current.value?.state[ui.value.commandsField ?? 'actions'];
+  return Array.isArray(items) ? items : [];
+});
 const trail = computed(() => {
   if (!multi.value) return '';
   const points = route(frames.value.slice(0, step.value + (before.value ? 0 : 1)));
@@ -413,9 +466,9 @@ function axis(size: number, dimension: 0 | 1) {
   const values = multi.value
     ? frames.value.flatMap((t) => [t.start, t.target ?? t.start, t.end ?? t.start]).map((p) => p[dimension])
     : [start[dimension], target[dimension]];
-  if (multi.value && forest.value) values.push(1, 11);
+  if (multi.value && ui.value.focus) values.push(...ui.value.focus);
   const length =
-    forest.value && !full.value
+    ui.value.focus && !full.value
       ? Math.min(size, Math.max(13, Math.max(...values) - Math.min(...values) + 3))
       : size;
   const center = (Math.min(...values) + Math.max(...values)) / 2;
@@ -463,9 +516,9 @@ const names = ref<string[]>([]);
 const repeat = ref<{ name: string; plan: Plan }>();
 const selected = ref<Point>();
 const cell = computed(() =>
-  selected.value && current.value ? inspect(current.value, selected.value, before.value, forest.value) : null
+  selected.value && current.value ? inspect(current.value, selected.value, before.value, ui.value) : null
 );
-const hints = computed(() => findings(frames.value, forest.value));
+const hints = computed(() => findings(frames.value, ui.value));
 const attempts = ref<Attempt[]>([]);
 const prior = ref<Attempt[]>([]);
 const storageIssue = ref(false);
@@ -521,12 +574,39 @@ watch(automatic, (on) => {
     /* Optional. */
   }
 });
-type Reply = { turn: Turn; question: string; answer?: string; error?: string };
+type Reply = {
+  turn: Turn; question: string; reply?: CheckReply; error?: string;
+  trial?: Trial; after?: TrialResult; trialError?: string;
+};
 const messages = ref<Reply[]>([]);
+const testing = ref<Reply>();
+let trialController: AbortController | undefined;
+function stopTrial() {
+  trialController?.abort();
+  trialController = undefined;
+  testing.value = undefined;
+}
+async function tryFix(item: Reply) {
+  if (!props.canFix || !props.canAsk || testing.value || !item.trial || !item.reply) return;
+  const task = trialController = new AbortController();
+  const { game, character, code } = props;
+  testing.value = item;
+  item.trialError = item.after = undefined;
+  playback.value?.pause();
+  try {
+    const { runChecks } = await import('../lib/turnChecks/runChecks');
+    const after = await testFix(runChecks, game, character, code, item.reply, item.trial, task.signal);
+    if (!task.signal.aborted) item.after = after;
+  } catch (error) {
+    if (!task.signal.aborted) item.trialError = error instanceof Error ? error.message : 'Проверка недоступна.';
+  } finally {
+    if (trialController === task) stopTrial();
+  }
+}
 const feedback = ref<HTMLElement>();
 const detail = ref<HTMLElement>();
 const question = ref('');
-const asking = computed(() => messages.value.some((m) => !m.answer && !m.error));
+const asking = computed(() => messages.value.some((m) => !m.reply && !m.error));
 let reviewed: { code: string; reply: Reply } | undefined;
 const label = (turn: Turn) => turn.title + (turn.scenario ? ' · ход ' + turn.scenario.step : '');
 function focusTurn(turn: Turn) {
@@ -538,45 +618,61 @@ function focusTurn(turn: Turn) {
   seek(Math.min(frames.value.length - 1, (turn.scenario?.step ?? 1) - 1));
   void nextTick(() => detail.value?.scrollIntoView({block:'nearest'}));
 }
-function requestReview(turn: Turn, prompt: string, auto = false) {
+function requestReview(turn: Turn, prompt: string, scenarios?: ScenarioResult[], action?: CheckAction) {
   if (!props.review || !props.canAsk || props.waiting || asking.value || turn.automatic) return;
-  const item = reactive<Reply>({ turn, question: auto ? 'Разбор проверок' : question.value });
-  if (auto) reviewed = { code: props.code, reply: item };
+  if (action === 'fix' && !props.canFix) return;
+  const item = reactive<Reply>({
+    turn, question: scenarios ? 'Разбор проверок' : action ? prompt : question.value,
+    trial: prepareTrial(turn, endings.value, custom.value ? playedLayout : undefined,
+      !limited.value && !failure.value && names.value.length === endings.value.length),
+  });
+  if (scenarios) reviewed = { code: props.code, reply: item };
   messages.value.push(item);
-  question.value = '';
+  if (!action) question.value = '';
   props
-    .review(turn, prompt)
-    .then((answer) => {
-      item.answer = answer;
+    .review(turn, prompt, scenarios, action)
+    .then((reply) => {
+      item.reply = reply;
     })
     .catch((e) => {
+      if (reviewed?.reply === item) reviewed = undefined;
       item.error = e instanceof Error && !/^API 5\d\d/.test(e.message)
         ? e.message.replace(/^API \d+: /, '')
         : 'Нейрослав недоступен. Повторите вопрос позже.';
     });
+}
+function act(action: CheckAction) {
+  const t = current.value;
+  requestReview(t, tutorCheck(t, undefined, action).question, undefined, action);
 }
 function ask() {
   const t = current.value;
   requestReview(t, question.value.trim() ? label(t) + '. ' + question.value.trim() : tutorCheck(t).question);
 }
 function showTools() {
-  view.value = 'map';
+  view.value = ui.value.editor ? 'map' : 'history';
   open.value = true;
 }
 function close() {
+  stopTrial();
   playback.value?.pause();
   open.value = false;
   controller?.abort();
   controller = undefined;
   busy.value = false;
 }
+watch(() => props.canAsk && props.canFix, (enabled) => {
+  if (!enabled) stopTrial();
+});
 watch(
-  () => props.code,
+  () => [props.code, props.character, props.scope, props.game],
   () => {
     close();
     results.value = [];
     series.value = [];
     messages.value = [];
+    reviewed = undefined;
+    repeat.value = undefined;
     question.value = '';
     names.value = [];
   }
@@ -597,6 +693,7 @@ function receive(turn: Turn) {
 }
 async function run(plan?: Plan) {
   if (busy.value) return;
+  stopTrial();
   controller = new AbortController();
   const { signal } = controller;
   playback.value?.pause();
@@ -662,8 +759,8 @@ async function run(plan?: Plan) {
   ) {
     if (reviewed?.code === props.code) messages.value = [reviewed.reply];
     else {
-      const review = reviewContext(results.value, series.value, (t) => findings(t, forest.value));
-      requestReview(review.turn, review.prompt, true);
+      const review = reviewContext(results.value, series.value, (t) => findings(t, ui.value), prior.value);
+      requestReview(review.turn, review.prompt, review.scenarios);
     }
   }
 }
@@ -709,9 +806,26 @@ footer,
   overflow-wrap: anywhere;
 }
 .response {
-  max-height: 14rem;
+  max-height: 22rem;
   overflow: auto;
   padding: 0.45rem 0;
+}
+.trial, .review-actions {
+  border-top: 1px solid var(--agp-border);
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+}
+.trial [role] {
+  margin-top: 0.5rem;
+  font-size: 0.92rem;
+}
+.response pre {
+  white-space: pre;
+  overflow: auto;
+  margin: 0.5rem 0;
+  padding: 0.65rem;
+  border: 1px solid var(--agp-border);
+  border-radius: 0.5rem;
 }
 .report {
   margin-bottom: 0.7rem;

@@ -1,8 +1,10 @@
+import { fileURLToPath } from 'node:url';
+import { turnPackages } from './turnPackages';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), turnPackages(fileURLToPath(new URL('../games', import.meta.url)))],
   build: {
     target: 'es2020',
     rollupOptions: {
@@ -21,9 +23,7 @@ export default defineConfig({
   server: {
     fs: { allow: [
       '../services/worker/src/worker_service/arena_bot_runtime.py',
-      '.', '../games/sleigh_chase/engine.py', '../games/sleigh_chase/turn_checks.py',
-      '../games/enchanted_forest/engine.py', '../games/enchanted_forest/turn_checks.py',
-      '../games/enchanted_forest/scenarios.py', '../games/sleigh_chase/scenarios.py',
+      '.',
     ] },
     port: 5173,
     host: true,

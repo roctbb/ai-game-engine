@@ -1,0 +1,7 @@
+{
+  "replay": {
+    "view": "team_properties",
+    "player_fields": ["x", "y", "point"],
+    "property_fields": ["life", "speed", "power"]
+  }
+}

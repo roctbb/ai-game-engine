@@ -1,11 +1,19 @@
+import turnCatalog from 'virtual:arena-turn-catalog';
 import { pythonLanguage } from '@codemirror/lang-python';
 import { classHighlighter, highlightTree } from '@lezer/highlight';
+
+export type Edit = { start: number; end: number };
+export function editLabel({ start, end }: Edit) {
+  if (end === start - 1) return 'Вставка перед строкой ' + start;
+  return start === end ? 'Замена строки ' + start : 'Замена строк ' + start + '–' + end;
+}
 
 export interface Turn {
   question: string; answer: string; line: number | null; guided: boolean; example: string | null;
   character: string | null; slot: string; run_id: string | null; tick: number | null; created_at: string;
   request_id: string; focus_lines?: number[];
   sources?: string[];
+  edit?: Edit | null;
 }
 
 export function codeParts(text: string) {
@@ -25,6 +33,6 @@ export function frameIndex(frames: { tick: number }[], tick: number) {
 }
 
 export function errorTick(slug: string, tick: number, frames: { tick: number }[]) {
-  // The forest reports errors at input time and saves the command on the next frame.
-  return slug === 'enchanted_forest_v1' && frameIndex(frames, tick + 1) >= 0 ? tick + 1 : tick;
+  // Some packages record the command on the frame after its input.
+  return turnCatalog.nextFrame.includes(slug) && frameIndex(frames, tick + 1) >= 0 ? tick + 1 : tick;
 }

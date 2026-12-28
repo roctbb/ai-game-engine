@@ -1,11 +1,13 @@
 """Build the tutor's sources from the same public documentation as the game page."""
 
+import logging
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 from app.dependencies import get_games_root
+from arena_tutor.profile import Profile, load_profile
 from game_catalog.infrastructure.manifest_loader import find_game_manifest_path, load_game_manifest
 from shared.kernel import InvariantViolationError
 
@@ -14,6 +16,9 @@ from shared.kernel import InvariantViolationError
 class Guide:
     api: str
     chapters: dict[str, str]
+    profile: Profile = field(default_factory=Profile)
+    entrypoints: tuple[str, ...] = ()
+    role_titles: dict[str, str] = field(default_factory=dict)
 
 
 PYTHON_LIMITS = "Ограничения Python"
@@ -117,5 +122,28 @@ def guide_for(slug: str) -> Guide | None:
         return None
     if not chapters:
         return None
-    # player_instruction is the public API description served by /games/{id}/docs.
-    return Guide((manifest.player_instruction or "").strip() or manifest.title, chapters.copy())
+    # Keep runtime types available even when search picks unrelated chapters.
+    # This supplement is public and is also shown in the chat's API source.
+    api = (manifest.player_instruction or "").strip() or manifest.title
+    supplement = path.parent / "tutor_api_ru.md"
+    try:
+        extra = supplement.read_text(encoding="utf-8").strip() if supplement.is_file() else ""
+    except (OSError, UnicodeError):
+        logging.getLogger(__name__).warning("Invalid tutor API supplement for %s", slug)
+        extra = ""
+    try:
+        profile = load_profile(path.parent)
+    except (OSError, ValueError):
+        # A broken optional profile must not disable questions about the published rules.
+        logging.getLogger(__name__).warning("Invalid tutor profile for %s", slug)
+        profile = Profile()
+    functions = set(profile.entrypoints or re.findall(
+        r"(?<![\w.])([a-zA-Z_][a-zA-Z_0-9]{0,63})\([a-zA-Z_0-9, ]*\)", api
+    ))
+    role_titles = {slot.key: slot.title for slot in getattr(manifest, 'slots', ())}
+    if getattr(manifest, "team_play", None):
+        functions.add(manifest.team_play.function)
+        role_titles.update({role.key: role.title for role in manifest.team_play.character_types})
+    if extra and len(api) + 2 + len(extra) <= 4000:
+        api += "\n\n" + extra
+    return Guide(api, chapters.copy(), profile, tuple(sorted(functions)[:64]), role_titles)

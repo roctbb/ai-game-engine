@@ -14,13 +14,14 @@ export function route(turns: Turn[]): Point[] {
 
 // Two complete laps of the same walk, with no intervening action or pickup.
 // Never count deliberate waiting, automatic turns, digging or loading as a loop.
-export function diagnose(turns: Turn[]) {
+export function diagnose(turns: Turn[], vectors?: Record<string, Point>) {
   let blocked = 0;
   let loop: { first: number; last: number; period: number; laps: number } | undefined;
   let section = 0;
   for (let i = 0; i < turns.length; i++) {
     const t = turns[i];
-    const walking = !t.automatic && move.test(t.command ?? '');
+    const command = t.command ?? '';
+    const walking = !t.automatic && (vectors ? Object.hasOwn(vectors, command) : move.test(command));
     const stuck = walking && t.end && same(t.start, t.end);
     if (stuck) blocked++;
     if (!walking || !t.end || stuck || t.points || t.stop || t.won || t.progress) {

@@ -1,14 +1,22 @@
 """Run one frame at a time so the browser can interrupt a hung draft on any turn."""
 
-from engine import Bot
-from scenarios import advance, observe, setup, setup_custom
+import scenarios
 
 
 def play_scenario(source, role, case, layout=None):
-    game, index, meta = setup_custom(role, layout) if layout else setup(role, case)
+    # A game with a different bot API can supply the frame protocol directly.
+    # Neither the engine server nor the tutor ever imports these browser modules.
+    if hasattr(scenarios, "play_scenario"):
+        yield from scenarios.play_scenario(source, role, case, layout)
+        return
+    from engine import Bot
+
+    game, index, meta = (
+        scenarios.setup_custom(role, layout) if layout else scenarios.setup(role, case)
+    )
     hero = game.players[index]
     for step in range(1, meta["limit"] + 1):
-        frame = observe(game, index, meta)
+        frame = scenarios.observe(game, index, meta)
         frame["scenario"] = dict(index=case, step=step, **meta)
         # Expose an independent input snapshot before executing user code, including imports.
         yield "running", frame
@@ -26,8 +34,8 @@ def play_scenario(source, role, case, layout=None):
             yield "result", frame
             return
         score = game.scores()["A"]
-        advance(game, index, case, commands, frame)
-        updated = observe(game, index, meta)
+        scenarios.advance(game, index, case, commands, frame)
+        updated = scenarios.observe(game, index, meta)
         frame["post"] = updated.get("input", updated["state"])
         frame.update(command=commands[index], end=hero["pos"], points=game.scores()["A"] - score)
         yield "result", frame

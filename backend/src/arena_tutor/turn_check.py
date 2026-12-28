@@ -1,49 +1,40 @@
-"""Bounded, pupil-provided observations from a local check, never a match record."""
+"""Validate a bounded local observation against the selected game's public contract."""
 
-from typing import Annotated, Generic, Literal, Self, TypeVar
+import re
+from functools import lru_cache
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    create_model,
+    model_validator,
+)
 
-X = Annotated[int, Field(ge=0, le=20)]
-Y = Annotated[int, Field(ge=0, le=16)]
-Position = tuple[X, Y]
-Column = Annotated[str, Field(pattern=r"^[.~T@EGSegsWwBbPp]{17}$")]
-Board = Annotated[list[Column], Field(min_length=21, max_length=21)]
-Command = Annotated[str, Field(pattern=r"^[a-z_]+( [0-9]+)?$", max_length=32)]
-Symbol = Literal["E", "G", "S", "e", "g", "s", "@"]
+from arena_tutor.profile import CommandName, Grid, Profile, StateField
+from arena_tutor.rules import guide_for
+from shared.kernel import InvariantViolationError
+
+DefaultCommand = Annotated[str, Field(pattern=r"^[a-z_]+( [0-9]+)?$", max_length=32)]
+Axis = Annotated[int, Field(ge=0, le=127)]
+Board = Annotated[list[Annotated[str, Field(max_length=128)]], Field(min_length=1, max_length=128)]
 
 
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class CheckState(Observation):
-    turn: int = Field(ge=1, le=25)
-    actions: list[Command] = Field(min_length=1, max_length=32)
-    has_gift: bool
-    enemy_has_gift: bool
-    gift_turns_left: int | None = Field(default=None, ge=0, le=15)
-    weather: str = Field(max_length=32)
-    wind: Literal["up", "down"] | None
-    frozen: list[Symbol] = Field(max_length=6)
-    covered: dict[Symbol, Position]
-    ammo: int | None = Field(default=None, ge=0, le=2)
-    snow: int | None = Field(default=None, ge=0, le=16)
-    moves: dict[Command, Position] | None = Field(default=None, max_length=8)
-    bank: list[Y] | None = Field(default=None, min_length=21, max_length=21)
-    next_x: X | None = None
-    priority: bool | None = None
-    enemy_ready: bool | None = None
-
-
 class CheckMove(Observation):
-    command: Command
+    command: CommandName
     available: bool
-    end: Position
-    target: Position
+    end: tuple[Axis, Axis]
+    target: tuple[Axis, Axis]
     after: Board
     note: str = Field(max_length=200)
-    points: int = Field(ge=0, le=10)
+    points: int
 
 
 class CheckError(Observation):
@@ -52,15 +43,25 @@ class CheckError(Observation):
     line: int | None = Field(default=None, ge=1, le=16001)
 
 
-Move = TypeVar("Move")
+class ScenarioResult(Observation):
+    """Only the outcome of this scenario and its last run in the same scope."""
+
+    title: str = Field(min_length=1, max_length=80, pattern=r"^[^\n\r]+$")
+    passed: StrictBool
+    previous: StrictBool | None = None
 
 
-class CheckResult(Observation, Generic[Move]):
+class CheckResult(Observation):
+    action: Literal["explain", "fix"] | None = None
     title: str = Field(min_length=1, max_length=80)
     prompt: str = Field(max_length=240)
     logs: list[Annotated[str, Field(max_length=480)]] = Field(default_factory=list, max_length=4)
     error: CheckError | None = None
-    move: Move | None = None
+    move: CheckMove | None = None
+    start: tuple[Axis, Axis]
+    before: Board
+    state: dict[str, JsonValue] = Field(max_length=64)
+    scenarios: list[ScenarioResult] | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def one_outcome(self) -> Self:
@@ -69,40 +70,74 @@ class CheckResult(Observation, Generic[Move]):
         return self
 
 
-class TurnCheck(CheckResult[CheckMove]):
-    start: Position
-    before: Board
-    state: CheckState
+def _state_type(spec: StateField, position, width, row, command):
+    lo, hi = spec.bounds or (0, 128)
+    if spec.kind == "int":
+        return Annotated[int, Field(ge=lo, le=hi)]
+    if spec.kind == "bool":
+        return bool
+    if spec.kind == "text":
+        return Annotated[str, Field(max_length=32)]
+    if spec.kind == "commands":
+        return Annotated[list[command], Field(min_length=lo, max_length=hi)]
+    if spec.kind == "steps":
+        return Annotated[dict[command, position], Field(min_length=lo, max_length=hi)]
+    if spec.kind == "rows":
+        return Annotated[list[row], Field(min_length=width, max_length=width)]
+    symbol = Literal[spec.values]
+    if spec.kind == "positions":
+        return dict[symbol, position]
+    if spec.kind == "symbols":
+        return Annotated[list[symbol], Field(min_length=lo, max_length=hi)]
+    return symbol
 
 
-ForestAxis = Annotated[int, Field(ge=0, le=32)]
-ForestPosition = tuple[ForestAxis, ForestAxis]
-ForestColumn = Annotated[str, Field(pattern=r"^[.#bHT*123DEG]{33}$")]
-ForestBoard = Annotated[list[ForestColumn], Field(min_length=33, max_length=33)]
+@lru_cache(maxsize=32)
+def _check_model(grid: Grid, symbols, points, fields, commands):
+    """Build validation types from bounded data. No package code or annotations are evaluated."""
+    width, height = grid.shape
+    command = Literal[commands] if commands else DefaultCommand
+    x = Annotated[int, Field(ge=0, lt=width)]
+    y = Annotated[int, Field(ge=0, lt=height)]
+    position = tuple[x, y]
+    column = Annotated[str, Field(pattern=rf"^[{re.escape(symbols)}]{{{height}}}$")]
+    board = Annotated[list[column], Field(min_length=width, max_length=width)]
+    attributes = {}
+    for key, spec in fields:
+        value = _state_type(spec, position, width, y, command)
+        attributes[key] = (value | None if spec.nullable else value, None if spec.optional else ...)
+    state = create_model("LocalState", __base__=Observation, **attributes)
+    delta = Annotated[int, Field(ge=points[0], le=points[1])]
+    move = create_model(
+        "LocalMove",
+        __base__=CheckMove,
+        command=(command, ...),
+        end=(position, ...),
+        target=(position, ...),
+        after=(board, ...),
+        points=(delta, ...),
+    )
+    return create_model(
+        "LocalCheck",
+        __base__=CheckResult,
+        start=(position, ...),
+        before=(board, ...),
+        state=(state, ...),
+        move=(move | None, None),
+    )
 
 
-class ForestState(Observation):
-    role: Literal["deer", "elf", "grinch"]
-    tick: int = Field(ge=0, le=319)
-    event: str = Field(max_length=32)
-    snow: int = Field(ge=0, le=10)
-    gifts: int = Field(ge=0, le=3)
-    reach: int = Field(ge=0, le=10)
-    actions: list[Command] = Field(min_length=1, max_length=24)
+def check_model(profile: Profile) -> type[CheckResult]:
+    spec = profile.local_check
+    if not spec or not profile.grid:
+        raise InvariantViolationError("В этой игре нет локальной проверки хода")
+    return _check_model(
+        profile.grid, spec.symbols, spec.points, tuple(spec.state.items()), spec.commands
+    )
 
 
-class ForestMove(Observation):
-    command: Command
-    available: bool
-    end: ForestPosition
-    target: ForestPosition
-    after: ForestBoard
-    note: str = Field(max_length=200)
-    # Score delta for the whole turn, including gifts stolen by an opponent.
-    points: int = Field(ge=-100, le=100)
-
-
-class ForestTurnCheck(CheckResult[ForestMove]):
-    start: ForestPosition
-    before: ForestBoard
-    state: ForestState
+def model_for_game(slug: str) -> type[CheckResult]:
+    guide = guide_for(slug)
+    if guide is None:
+        raise InvariantViolationError("Нет правил для этой игры")
+    return check_model(guide.profile)

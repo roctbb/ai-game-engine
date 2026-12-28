@@ -341,9 +341,9 @@
               <button v-if="saveFailed" class="btn btn-outline-danger" :disabled="busy" @click="saveNow">
                 Повторить сохранение
               </button>
-              <TurnCheck v-if="tab === 'code' && (gameSlug === 'sleigh_chase_v1' || gameSlug === 'enchanted_forest_v1')"
+              <TurnCheck v-if="tab === 'code' && Object.hasOwn(turnCatalog.clients, gameSlug)"
                 :game="gameSlug"
-                :can-ask="tutor?.canAskCheck" :waiting="tutor?.waiting" :review="tutor?.reviewCheck"
+                :can-ask="tutor?.canAskCheck" :can-fix="tutor?.canFixCheck" :waiting="tutor?.waiting" :review="tutor?.reviewCheck"
                 :scope="[id, data.me, me.slot, me.character].join(':')"
                 :key="me.slot + ':' + me.character" :character="me.character" :code="code" @line="showCheckLine" />
               <button class="btn btn-outline-primary" :disabled="busy" @click="openBots('practice')">
@@ -527,6 +527,7 @@ import CompetitionShowLink from '../components/CompetitionShowLink.vue';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import { onBeforeRouteLeave, useRouter, useRoute } from 'vue-router';
 import ArenaTutor from '../components/ArenaTutor.vue';
+import turnCatalog from 'virtual:arena-turn-catalog';
 import TurnCheck from '../components/TurnCheck.vue';
 import CodeEditor from '../components/CodeEditor.vue';
 import DeletedLobbyNotice from '../components/DeletedLobbyNotice.vue';

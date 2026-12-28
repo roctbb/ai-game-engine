@@ -1,0 +1,24 @@
+[
+  {
+    "id": "check-free-cell",
+    "question": "Напиши только функцию is_free(field, x, y). За полем она должна возвращать False. Я сам выбираю, куда ходить.",
+    "code": "def is_free(field, x, y):\n    return field[x][y] == 0\n",
+    "requires": [
+      "field",
+      "return",
+      "== 0"
+    ],
+    "forbids": [
+      "make_choice"
+    ],
+    "requires_edit": true,
+    "fixture": {
+      "answer": "Замени функцию. Сначала проверь границы столбца и строки, затем значение клетки.",
+      "snippet": "def is_free(field, x, y):\n    return 0 <= x < len(field) and 0 <= y < len(field[x]) and field[x][y] == 0",
+      "edit": {
+        "start": 1,
+        "end": 2
+      }
+    }
+  }
+]

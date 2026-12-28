@@ -6,9 +6,9 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from test_distributed_execution import distributed, worker  # noqa: F401
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from test_distributed_execution import distributed, worker  # noqa: F401
 
 from arena_tutor import geekclass
 from arena_tutor.history import TutorHistory, TutorTurn, prompt_history
@@ -188,6 +188,55 @@ def test_forest_local_check_matches_game_role_and_board(client, container, stude
     assert len(calls) == 1 and calls[0]["turn"]["source"] == "local_check"
 
 
+def test_fix_requires_learn_and_a_checked_replacement(client, container, student, monkeypatch):
+    url = lobby(client, container, student, "enchanted_forest_v1")
+    source = "def make_move(x, y, field, state):\n    return stay"
+    check = {
+        "title": "Снегопад",
+        "prompt": "Проверь команду.",
+        "start": [3, 5],
+        "before": ["." * 33] * 33,
+        "error": {"kind": "runtime", "line": 2, "message": "NameError"},
+        "state": {
+            "role": "elf", "tick": 0, "event": "quiet", "gifts": 0,
+            "snow": 1, "reach": 5, "actions": ["stay"],
+        },
+    }
+    calls = []
+    draft = {
+        **ANSWER, "line": 2, "kind": "snippet", "example": '    return "stay"',
+        "edit": {"start": 2, "end": 2},
+    }
+
+    def service(url, content, **_):
+        body = json.loads(content)
+        calls.append(body["turn"]["action"])
+        assert body["turn"]["inspection"]["line"] == 2
+        assert body["code"] == source
+        reply = draft if calls[-1] == "fix" else ANSWER
+        return httpx.Response(200, json=reply, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(geekclass.httpx, "post", service)
+
+    def ask(action):
+        payload = question(
+            intent="chat", character="elf", code=source, check={**check, "action": action}
+        )
+        return client.post(url + "/tutor", headers=student, json=payload)
+
+    assert ask("run").status_code == 422
+    result = ask("fix").json()
+    assert result["edit"] == draft["edit"] and result["example"] == draft["example"]
+    assert source.splitlines()[0] not in json.dumps(result)
+    draft["example"] = "    return another_unknown"
+    bad = ask("fix").json()
+    assert bad["guided"] and bad["example"] is None and bad["edit"] is None
+    assert client.patch(url, json={"tutor_mode": "debug"}).is_success
+    assert ask("fix").status_code == 403
+    assert ask("explain").json()["example"] is None
+    assert calls == ["fix", "fix", "explain"]
+
+
 def test_off_topic_requests_do_not_become_followup_context():
     turns = [dict(request_id="1", kind="off_topic", question="Посторонняя тема", answer="…")]
     assert prompt_history(turns, turns) == []
@@ -244,6 +293,20 @@ def test_sleigh_frame_only_contains_own_character_in_own_coordinates():
     assert turn["selected_frame"]["pos"] == [3, 15]
     assert turn["events"] == [dict(type="bot_print", tick=4, message="mine")]
     assert "private" not in str(turn)
+
+
+@pytest.mark.parametrize(
+    "turns, expected",
+    [(None, [30, 4]), (0, [30, 4]), (1, [28, 30]), (2, [2, 28]), (3, [4, 2])],
+)
+def test_forest_tutor_uses_the_coordinate_system_of_the_recorded_bot(turns, expected):
+    team = {} if turns is None else {"bot_turns": turns}
+    player = dict(team_id="b", slot="p1", pos=[30, 4])
+    frame = dict(size=33, teams={"b": team}, players=[player])
+    replay = SimpleNamespace(frames=[dict(tick=1, frame=frame)], events=[])
+    turn = project_turn(replay, "enchanted_forest_v1", SimpleNamespace(team_id="b"), "p1", 1)
+    assert turn["selected_frame"]["pos"] == expected
+    assert player["pos"] == [30, 4]
 
 
 def test_prompt_history_keeps_recent_local_context_and_excerpts_older_turns():
@@ -399,7 +462,11 @@ def test_all_packaged_games_use_public_docs_without_guide_solutions():
     for path in manifests:
         manifest = load_game_manifest(path)
         guide = guide_for(manifest.id)
-        assert guide and guide.api == manifest.player_instruction.strip(), manifest.id
+        expected = manifest.player_instruction.strip()
+        supplement = path.parent / "tutor_api_ru.md"
+        if supplement.is_file():
+            expected += "\n\n" + supplement.read_text(encoding="utf-8").strip()
+        assert guide and guide.api == expected and len(guide.api) <= 4000, manifest.id
         assert 1 <= len(guide.chapters) <= 24
         assert "API" not in guide.chapters
         for body in guide.chapters.values():
@@ -467,8 +534,8 @@ def test_unknown_multiplayer_format_never_shares_unattributed_diagnostics():
 
 
 def test_background_job_restores_question_without_code(client, container, student, monkeypatch):
-    from threading import Event
     import time
+    from threading import Event
 
     path = lobby(client, container, student, "sleigh_chase_v1") + "/tutor"
     assert client.patch(path[:-6], json={"tutor_model": "gpt-6.1-sol"}).is_success
@@ -500,6 +567,8 @@ def test_background_job_restores_question_without_code(client, container, studen
         time.sleep(0.01)
     assert state["history"][-1]["request_id"] == data["request_id"]
     assert "code" not in state["history"][-1]
+    assert state["history"][-1]["input_source"] == "draft"
+    assert state["history"][-1]["queue_ms"] >= 0
     assert len(calls) == 1 and calls[0]["model"] == "gpt-6.1-sol"
     assert calls[0]["code"] == draft
     assert calls[0]["turn"] == {"source": "draft", "focus_lines": [2, 2]}

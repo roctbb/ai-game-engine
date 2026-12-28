@@ -8,15 +8,12 @@ RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline
 
 COPY frontend/tsconfig.json /app/tsconfig.json
 COPY frontend/tsconfig.node.json /app/tsconfig.node.json
-COPY frontend/vite.config.ts /app/vite.config.ts
+COPY frontend/vite.config.ts frontend/turnPackages.ts /app/
 COPY frontend/index.html /app/index.html
 COPY frontend/src /app/src
 COPY frontend/public /app/public
 COPY services/worker/src/worker_service/arena_bot_runtime.py /services/worker/src/worker_service/arena_bot_runtime.py
-COPY games/sleigh_chase/engine.py games/sleigh_chase/turn_checks.py games/sleigh_chase/scenarios.py /games/sleigh_chase/
-COPY games/enchanted_forest/engine.py games/enchanted_forest/turn_checks.py games/enchanted_forest/scenarios.py /games/enchanted_forest/
-
-RUN npm run build
+RUN --mount=type=bind,source=games,target=/games,ro npm run build
 
 FROM nginx:1.27-alpine
 

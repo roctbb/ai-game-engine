@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from arena_tutor.turn_check import TurnCheck
+from arena_tutor.turn_check import model_for_game
 
 ROOT = Path(__file__).resolve().parents[2] / "games" / "sleigh_chase"
 
@@ -77,7 +77,7 @@ def as_tutor_check(turn):
         keys = ("command", "available", "end", "target", "note", "points")
         payload["move"] = {key: turn[key] for key in keys}
         payload["move"]["after"] = ["".join(column) for column in turn["after"]]
-    return TurnCheck.model_validate(payload)
+    return model_for_game("sleigh_chase_v1").model_validate(payload)
 
 
 @pytest.mark.parametrize(

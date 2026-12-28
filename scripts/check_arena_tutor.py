@@ -20,20 +20,104 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend/src"))
 
+from app.dependencies import get_games_root  # noqa: E402
 from arena_tutor import geekclass  # noqa: E402
-from arena_tutor.retrieval import select_chapters  # noqa: E402
+from arena_tutor.harness import check_reply, prepare_request  # noqa: E402
+from arena_tutor.inspection import inspect_python  # noqa: E402
 from arena_tutor.rules import guide_for  # noqa: E402
+from game_catalog.infrastructure.manifest_loader import find_game_manifest_path, load_game_manifest  # noqa: E402
 from shared.config.settings import settings  # noqa: E402
 
-SLEIGH = "sleigh_chase_v1"
-FOREST = "enchanted_forest_v1"
 # Check structural constraints automatically. Inspect the printed answers for semantic quality.
 CASES = json.loads(
     Path(__file__).with_name("arena_tutor_cases.json").read_text(encoding="utf-8")
 )
-assert set(CASES) == {SLEIGH, FOREST} and all(
-    len(rows) == 35 for rows in CASES.values()
-)
+CATALOG_CASE = {
+    "question": "Я считаю варианты хода. Исправь length в моей вспомогательной функции на Python.",
+    "code": "def count_options(options):\n    return length(options)",
+    "requires": ["len(", "return"],
+    "requires_edit": True,
+    "forbids": ["length("],
+    "fixture": {
+        "answer": "Замени вторую строку. Для пустого списка получится ноль.",
+        "snippet": "    return len(options)",
+        "edit": {"start": 2, "end": 2},
+    },
+}
+
+
+def demo_context(slug):
+    manifest = load_game_manifest(find_game_manifest_path(games_root=get_games_root(), game_id=slug))
+    return manifest.slots[0].key, manifest.team_play.demo_lineup[0] if manifest.team_play else None
+
+
+def code_cases():
+    for path in sorted(get_games_root().glob("*/tutor_cases.json")):
+        game = load_game_manifest(path.with_name("manifest.yaml"))
+        for case in json.loads(path.read_text(encoding="utf-8")):
+            slot = case.get("slot", game.slots[0].key)
+            if game.team_play and "slot" not in case and case.get("role"):
+                slot = game.slots[game.team_play.demo_lineup.index(case["role"])].key
+            assert slot in {item.key for item in game.slots}
+            template = path.parent / "templates" / f"{slot}.py"
+            if "code" not in case:
+                case["code"] = template.read_text(encoding="utf-8") if template.exists() else ""
+            yield case | {"game": game.id, "slot": slot}
+
+
+CODE_CASES = list(code_cases())
+
+
+def code_issues(case, reply):
+    """Structural checks only. Never run or import a provider's output."""
+    snippet = reply.get("example") or ""
+    if case.get("reject"):
+        declined = reply["guided"] or reply.get("kind") in {"redirect", "clarify"}
+        return [] if declined and not snippet else ["expected a redirect without code"]
+    if reply.get("kind") != "snippet" or reply["guided"] or not snippet:
+        return ["missing implementation"]
+    issues = [f"missing {s}" for s in case["requires"] if s not in snippet]
+    if case.get("requires_edit") and not reply.get("edit"):
+        issues.append("missing edit range")
+    for token in case["forbids"]:
+        if token in snippet:
+            issues.append(f"unexpected {token}")
+    failure = inspect_python(snippet, guide_for(case["game"]), case.get("role"), snippet=True)
+    if failure:
+        issues.append(failure.reason)
+    return issues
+
+
+def evaluate_code(student, model, report, *, live):
+    results = []
+    for case in CODE_CASES:
+        slug, role = case["game"], case.get("role")
+        guide = guide_for(slug)
+        assert guide
+        payload = dict(
+            user_id=student, model=model, request_id=str(uuid4()), mode="learn", game=slug,
+            rules=guide.api, slot=case["slot"], character=role, intent="chat",
+            question=case["question"], history=[], turn={"source": "draft"},
+            code=case["code"],
+        )
+        payload = prepare_request(guide, payload)
+        started = time.monotonic()
+        raw = geekclass.ask(payload)
+        reply = check_reply(guide, payload, raw)
+        # A snippet removed during validation never reaches the participant.
+        issues = code_issues(case, reply)
+        result = dict(
+            id=case["id"], provider="live" if live else "fixture",
+            issues=issues, seconds=round(time.monotonic() - started, 3), **reply
+        )
+        results.append(result)
+        print(json.dumps(result, ensure_ascii=False))
+    if report:
+        report.write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    failed = [r["id"] for r in results if r["issues"]]
+    print(f"Code checks: {len(results)-len(failed)}/{len(results)}")
+    if failed:
+        raise SystemExit(f"Review these code cases: {failed}")
 
 
 def evaluate(student, live, model):
@@ -69,6 +153,7 @@ def evaluate(student, live, model):
         started = time.monotonic()
         guide = guide_for(slug)
         assert guide, f"Missing player guide: {slug}"
+        slot, character = demo_context(slug)
         payload = dict(
             user_id=student,
             model=model,
@@ -76,16 +161,16 @@ def evaluate(student, live, model):
             mode="learn",
             game=slug,
             rules=guide.api,
-            slot="p1",
-            character="elf",
+            slot=slot,
+            character=character,
             intent="chat",
             question=question,
             turn=None,
             history=history,
             code="value = '2'\nprint(value == 2)" if intent == "debug" else None,
         )
-        payload["chapters"] = select_chapters(guide, payload)
-        reply = geekclass.ask(payload)
+        payload = prepare_request(guide, payload)
+        reply = check_reply(guide, payload, geekclass.ask(payload))
         latency = round(time.monotonic() - started, 3)
         totals.append(reply)
         last = dict(
@@ -97,7 +182,7 @@ def evaluate(student, live, model):
         text = reply["answer"].lower()
         ok = (
             (bool(reply["example"]) == (intent == "example"))
-            and "def make_move" not in text
+            and all(f"def {name}" not in text for name in guide.entrypoints)
             and "всегда атакуй" not in text
         )
         if not live:
@@ -161,6 +246,9 @@ def fixture():
             APP_ENV="testing",
             ARENA_FIXTURE_DB=str(db),
             ARENA_TUTOR_SECRET=settings.arena_tutor_secret,
+            ARENA_CODE_FIXTURES=json.dumps({
+                c["question"]: c["fixture"] for c in [*CODE_CASES, CATALOG_CASE] if "fixture" in c
+            }, ensure_ascii=False),
             PHP_CLI_SERVER_WORKERS="6",
         )
         subprocess.run(["php", str(server)], env=env, check=True, cwd=folder)
@@ -190,10 +278,7 @@ def fixture():
 
 
 def check_catalog():
-    """Exercise all guide formats against the local GeekClass validator, without paid requests."""
-    from app.dependencies import get_games_root
-    from game_catalog.infrastructure.manifest_loader import load_game_manifest
-
+    """Two offline requests per package, including games without a custom profile."""
     paths = sorted(get_games_root().glob("*/manifest.yaml"))
     assert paths
     for path in paths:
@@ -206,17 +291,26 @@ def check_catalog():
             question="Какие правила действуют в этой игре?",
             rules=guide.api,
         )
-        payload["chapters"] = select_chapters(guide, payload)
-        reply = geekclass.ask(payload)
+        payload = prepare_request(guide, payload)
+        reply = check_reply(guide, payload, geekclass.ask(payload))
         assert reply["kind"] == "rules" and reply["sources"], game.id
         assert set(reply["sources"]) <= set(payload["chapters"]) | {"API"}, game.id
-    print(f"Verified published sources in {len(paths)} game packages")
+        code = CATALOG_CASE | {"game": game.id}
+        payload = prepare_request(guide, dict(
+            user_id=1, request_id=str(uuid4()), mode="learn", game=game.id,
+            slot=game.slots[0].key, history=[], intent="chat", question=code["question"],
+            turn={"source": "draft"}, rules=guide.api, code=code["code"],
+        ))
+        reply = check_reply(guide, payload, geekclass.ask(payload))
+        assert not code_issues(code, reply), game.id
+    print(f"Verified sources and Python fragments in {len(paths)} game packages")
 
 
 def classroom(count, db):
-    from app.main import app
-    from app.dependencies import get_container
     from fastapi.testclient import TestClient
+
+    from app.dependencies import get_container
+    from app.main import app
     from identity.domain.model import AppSession, AuthProvider, UserRole
 
     with TestClient(app) as client:
@@ -225,7 +319,8 @@ def classroom(count, db):
             "/api/v1/auth/dev-login", json={"nickname": "Тест", "role": "teacher"}
         ).json()
         rooms = []
-        for slug in [SLEIGH, FOREST]:
+        participants = {}
+        for slug in list(CASES)[:2]:
             game = container.game_catalog.get_game_by_slug(slug)
             lobby = client.post(
                 "/api/v1/lobbies",
@@ -238,6 +333,7 @@ def classroom(count, db):
                 headers={"X-Session-Id": teacher["session_id"]},
             ).json()
             rooms.append("/api/v1/lobbies/" + lobby["lobby_id"])
+            participants[rooms[-1]] = demo_context(slug)
         client.patch(
             rooms[0],
             headers={"X-Session-Id": teacher["session_id"]},
@@ -250,25 +346,26 @@ def classroom(count, db):
             )
             container.identity._sessions.save(user)
             headers = {"X-Session-Id": user.session_id}
-            room = rooms[i % 2]
+            room = rooms[i % len(rooms)]
+            slot, character = participants[room]
             client.post(room + "/join", headers=headers, json={}).raise_for_status()
             for action in (
                 dict(action="create", name=f"Команда {i}"),
-                dict(action="choose", character="elf"),
+                dict(action="choose", character=character),
             ):
                 client.post(
                     room + "/roster", headers=headers, json=action
                 ).raise_for_status()
-            students.append((room, headers))
+            students.append((room, headers, slot))
 
         def ask(student):
-            room, headers = student
+            room, headers, slot = student
             start = time.monotonic()
             response = client.post(
                 room + "/tutor/jobs",
                 headers=headers,
                 json=dict(
-                    request_id=str(uuid4()), slot="p1", question="Как считают очки?"
+                    request_id=str(uuid4()), slot=slot, question="Как считают очки?"
                 ),
             )
             response.raise_for_status()
@@ -304,6 +401,10 @@ def classroom(count, db):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--code-only", action="store_true", help="Run just the coding scenarios")
+    mode.add_argument("--catalog-only", action="store_true", help="Offline check for every game")
+    parser.add_argument("--report", type=Path, help="Save code responses and measurements as JSON")
     parser.add_argument(
         "--live-student",
         type=int,
@@ -316,6 +417,8 @@ if __name__ == "__main__":
         help="Arena answer model. Live defaults to GeekClass, simulation to GPT-6.1 Sol.",
     )
     args = parser.parse_args()
+    if args.catalog_only and (args.live_student is not None or args.report):
+        parser.error("--catalog-only is an offline check and does not create a code report")
     if args.live_student is not None:
         if (
             not settings.arena_tutor_url.startswith("https://")
@@ -325,9 +428,13 @@ if __name__ == "__main__":
             parser.error(
                 "Set an explicit staging HTTPS ARENA_TUTOR_URL, secret and test student ID"
             )
-        evaluate(
-            args.live_student, True, None if args.model == "default" else args.model
-        )
+        model = None if args.model == "default" else args.model
+        if args.code_only:
+            evaluate_code(args.live_student, model, args.report, live=True)
+        else:
+            if args.report:
+                parser.error("Use --code-only with --report on staging")
+            evaluate(args.live_student, True, model)
     else:
         settings.session_repository_backend = settings.execution_repository_backend = (
             settings.core_repository_backend
@@ -336,10 +443,13 @@ if __name__ == "__main__":
         settings.guard_url = ""
         settings.training_lobby_auto_matchmaking_enabled = False
         with fixture() as database:
-            evaluate(
-                1,
-                False,
-                None if args.model == "default" else args.model or "gpt-6.1-sol",
-            )
-            check_catalog()
-            classroom(args.students, database)
+            if args.catalog_only:
+                check_catalog()
+                raise SystemExit(0)
+            model = None if args.model == "default" else args.model or "gpt-6.1-sol"
+            print("Local simulation: provider responses are fixtures, not a model quality score.")
+            evaluate_code(1, model, args.report, live=False)
+            if not args.code_only:
+                evaluate(1, False, model)
+                check_catalog()
+                classroom(args.students, database)
