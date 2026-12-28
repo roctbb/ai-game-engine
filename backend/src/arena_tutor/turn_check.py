@@ -52,7 +52,8 @@ class ScenarioResult(Observation):
 
 
 class CheckResult(Observation):
-    action: Literal["explain", "fix"] | None = None
+    action: Literal["explain", "fix", "context"] | None = None
+    turn_number: int | None = Field(default=None, ge=1, le=10000)
     title: str = Field(min_length=1, max_length=80)
     prompt: str = Field(max_length=240)
     logs: list[Annotated[str, Field(max_length=480)]] = Field(default_factory=list, max_length=4)

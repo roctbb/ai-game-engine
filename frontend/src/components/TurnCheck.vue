@@ -8,18 +8,8 @@
         <AppIcon name="next" />
       </ActionMenu>
     </div>
-    <div v-if="canAsk" class="auto">
-      <label>
-        <input type="checkbox" v-model="automatic" />
-        Разбор в GeekClass · расходует токены
-      </label>
-      <details>
-        <summary>Что отправится</summary>
-        <small>При полной проверке с разбором в GeekClass уйдут весь файл, итоги, карта и до 4 сообщений print. Переписку видит преподаватель.</small>
-      </details>
-    </div>
   </div>
-  <LobbyDialog v-if="open" title="Проверка кода" wide @close="close">
+  <LobbyDialog v-if="open" title="Проверка кода" wide @close="returnToCode">
     <div v-if="busy" class="loading" role="status">
       <span class="spinner-border spinner-border-sm" />
       <span v-if="running"
@@ -86,19 +76,6 @@
         @repeat="run({ title: $event })"
       />
       <template v-else>
-        <button
-          v-if="canAsk && messages.length"
-          class="link mb-1"
-          @click="feedback?.scrollIntoView({ block: 'nearest' })"
-        >
-          {{
-            asking
-              ? 'Нейрослав печатает…'
-              : messages.at(-1)?.error
-                ? 'Разбор недоступен · подробнее'
-                : 'К комментарию Нейрослава ↓'
-          }}
-        </button>
         <div v-if="showReport" v-show="reportOpen" :id="reportId" class="report" role="region" aria-label="Итоги сценариев и изменения с прошлой проверки">
           <table class="table table-sm">
             <thead>
@@ -315,117 +292,43 @@
               </div>
             </figure>
           </div>
-          <div v-if="canAsk && review" ref="feedback" class="feedback">
-            <strong><img src="/rostislop.webp" alt="" width="24" height="24" /> Нейрослав</strong>
-            <div v-for="(item, n) in messages" :key="n" class="response">
-              <button class="link" @click="focusTurn(item.turn)">{{ label(item.turn) }}</button>
-              <span v-if="item.question"> · {{ item.question }}</span>
-              <template v-if="item.reply">
-                <div class="agp-markdown" v-html="renderMarkdown(item.reply.answer)" />
-                <small v-if="item.reply.edit">{{ editLabel(item.reply.edit) }} · синтаксис проверен</small>
-                <pre v-if="item.reply.example"><code>{{ item.reply.example }}</code></pre>
-                <div v-if="canFix && item.reply.edit && item.reply.example && item.trial" class="trial">
-                  <div class="check-tools">
-                    <button v-if="testing === item" class="btn btn-sm btn-outline-danger" @click="stopTrial">
-                      Остановить проверку
-                    </button>
-                    <button v-else class="btn btn-sm btn-primary" :disabled="!!testing" @click="tryFix(item)">
-                      Проверить исправление
-                    </button>
-                    <small>{{ item.trial.baseline ? 'Все проверки' : 'Выбранная проверка' }} на копии в браузере. Черновик не изменится.</small>
-                  </div>
-                  <div v-if="testing === item" role="status">Проверяем исправление…</div>
-                  <div v-else-if="item.trialError" role="alert">{{ item.trialError }}</div>
-                  <div v-else-if="item.after" role="status">
-                    <div><strong>Было</strong> · {{ item.trial.before }}</div>
-                    <div><strong>С правкой</strong> · {{ item.after.selected }}</div>
-                    <template v-if="item.after.comparison">
-                      <div>
-                        <strong>Пройдено сценариев</strong> · {{ item.after.comparison.before }} → {{ item.after.comparison.after }}
-                        из {{ item.after.comparison.total }}
-                      </div>
-                      <div v-if="item.after.comparison.gained.length" class="text-success">
-                        Теперь пройдены · {{ item.after.comparison.gained.join(', ') }}
-                      </div>
-                      <div v-if="item.after.comparison.lost.length" class="text-danger">
-                        Перестали проходить · {{ item.after.comparison.lost.join(', ') }}
-                      </div>
-                    </template>
-                    <div v-else-if="item.trial.baseline">Не удалось сравнить все сценарии.</div>
-                  </div>
-                </div>
-              </template>
-              <span v-else-if="item.error" role="alert">{{ item.error }}</span>
-              <span v-else role="status">Нейрослав печатает…</span>
-            </div>
-            <small v-if="current.automatic">Для вопроса выберите ход, на котором программа вернула команду.</small>
-            <div v-else class="check-tools review-actions">
-              <button class="btn btn-sm btn-outline-primary" :disabled="waiting || asking" @click="act('explain')">
-                {{ current.error ? 'Объяснить ошибку' : 'Объяснить ход' }}
-              </button>
-              <button v-if="canFix" class="btn btn-sm btn-outline-primary" :disabled="waiting || asking" @click="act('fix')">
-                Показать исправление
-              </button>
-              <small>{{ label(current) }}</small>
-            </div>
-            <form v-if="!current.automatic" @submit.prevent="ask">
-              <input
-                v-model="question"
-                class="form-control form-control-sm"
-                maxlength="950"
-                placeholder="Вопрос по выбранному ходу"
-                aria-label="Вопрос Нейрославу"
-              />
-              <button
-                class="btn btn-primary btn-sm"
-                :disabled="
-                  waiting || asking || (!question.trim() && messages.length > 0 && !messages.at(-1)?.error)
-                "
-              >
-                {{ messages.length && !messages.at(-1)?.error ? 'Уточнить' : 'Спросить Нейрослава' }}
-              </button>
-            </form>
-            <small
-              >В GeekClass отправятся код, карта, результат хода и до 4 сообщений print. Учитель видит
-              переписку.</small
-            >
-          </div>
         </template>
       </template>
     </template>
     <template #footer>
-      <footer v-if="!busy">
-        <small v-if="view === 'results'">{{
-          multi
-            ? 'Бот помнит предыдущие ходы только внутри сценария.'
-            : 'В каждой ситуации программа запускается заново. Остальные герои ждут.'
-        }}</small>
+      <footer v-if="!busy" :class="{ rerun: limited || failure }">
+        <button v-if="canAsk && view === 'results' && current && !current.automatic"
+          type="button" class="btn ask-tutor" :disabled="waiting"
+          :title="waiting ? 'Нейрослав ещё отвечает' : 'Отправить вопрос об этом ходе в чат'"
+          @click="askAboutTurn">
+          <img src="/rostislop.webp" alt="" width="22" height="22" />
+          Спросить Нейрослава
+        </button>
         <button v-if="view !== 'results' || limited || failure" class="btn btn-outline-primary" @click="run()">
-          Проверить всё{{ canAsk && automatic ? ' · разбор в GeekClass' : '' }}
+          Проверить всё
         </button>
-        <button v-if="view === 'results' && repeat" class="btn btn-outline-primary" @click="run(repeat.plan)">
-          {{ limited || failure ? 'Повторить' : 'Повторить задачу' }}
+        <button v-if="view === 'results' && repeat" class="btn btn-outline-primary repeat"
+          aria-label="Повторить задачу" title="Повторить задачу" @click="run(repeat.plan)">
+          <AppIcon name="refresh" /><span>Повторить</span>
         </button>
-        <button class="btn btn-outline-primary" @click="close">К коду</button>
+        <button class="btn btn-outline-primary" @click="returnToCode">К коду</button>
       </footer>
     </template>
   </LobbyDialog>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, nextTick, onUnmounted, ref, useId, watch } from 'vue';
+import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue';
 import turnCatalog from 'virtual:arena-turn-catalog';
 import type { CheckGame, Turn, Point, Plan, CheckPlan } from '../lib/turnChecks/runChecks';
-import { editLabel } from '../lib/tutor';
-import { prepareTrial, testFix, type CheckReply, type Trial, type TrialResult } from '../lib/turnChecks/checkFix';
+import { checkContext, type CheckContext } from '../lib/turnChecks/checkContext';
 import { findings, inspect } from '../lib/turnChecks/analysis';
 import { initial } from '../lib/turnChecks/layout';
 import { change, previous, record, saveHistory, type Attempt } from '../lib/turnChecks/history';
-import { renderMarkdown } from '../lib/markdown';
 import ActionMenu from './ActionMenu.vue';
 import CheckHistory from './CheckHistory.vue';
 import CheckMapEditor from './CheckMapEditor.vue';
-import { errorLabels, reviewContext, tutorCheck, type CheckAction, type ScenarioResult } from '../lib/turnChecks/tutorCheck';
+import { errorLabels, reviewContext } from '../lib/turnChecks/tutorCheck';
 import { casePosition, coords, diagnose, route, same } from '../lib/turnChecks/replay';
 import TurnPlayback from './TurnPlayback.vue';
 import AppIcon from './AppIcon.vue';
@@ -433,12 +336,10 @@ import LobbyDialog from './LobbyDialog.vue';
 
 const props = defineProps<{
   scope: string;
-  review?: (turn: Turn, question: string, scenarios?: ScenarioResult[], action?: CheckAction) => Promise<CheckReply>;
   game: CheckGame;
   code: string;
   character: string;
   canAsk?: boolean;
-  canFix?: boolean;
   waiting?: boolean;
   practiceBusy?: boolean;
 }>();
@@ -446,7 +347,9 @@ const ui = computed(() => turnCatalog.clients[props.game]);
 const forest = computed(() => ui.value.editor === 'forest');
 const full = ref(false);
 const zoomed = ref(false);
-const emit = defineEmits<{ line: [number]; practice: [] }>();
+const emit = defineEmits<{
+  line: [number]; practice: []; checked: [CheckContext | undefined]; ask: [CheckContext];
+}>();
 const open = ref(false);
 const busy = ref(false);
 const failure = ref('');
@@ -596,6 +499,7 @@ async function clearHistory() {
     await saveHistory(props.scope, []);
     attempts.value = [];
     prior.value = [];
+    emit('checked', undefined);
   } catch {
     clearFailed.value = true;
   }
@@ -623,95 +527,31 @@ const report = computed(() =>
     return { title, n, i, status: now.status + ' · ' + now.steps + ' ход.', delta: change(now, old) };
   })
 );
-const automatic = ref(true);
-const preference = 'check-review:' + props.scope;
-try {
-  automatic.value = sessionStorage.getItem(preference) !== 'off';
-} catch {
-  /* Optional. */
-}
-watch(automatic, (on) => {
-  try {
-    sessionStorage.setItem(preference, on ? 'on' : 'off');
-  } catch {
-    /* Optional. */
-  }
-});
-type Reply = {
-  turn: Turn; question: string; reply?: CheckReply; error?: string;
-  trial?: Trial; after?: TrialResult; trialError?: string;
-};
-const messages = ref<Reply[]>([]);
-const testing = ref<Reply>();
-let trialController: AbortController | undefined;
-function stopTrial() {
-  trialController?.abort();
-  trialController = undefined;
-  testing.value = undefined;
-}
-async function tryFix(item: Reply) {
-  if (!props.canFix || !props.canAsk || testing.value || !item.trial || !item.reply) return;
-  const task = trialController = new AbortController();
-  const { game, character, code } = props;
-  testing.value = item;
-  item.trialError = item.after = undefined;
-  playback.value?.pause();
-  try {
-    const { runChecks } = await import('../lib/turnChecks/runChecks');
-    const after = await testFix(runChecks, game, character, code, item.reply, item.trial, task.signal);
-    if (!task.signal.aborted) item.after = after;
-  } catch (error) {
-    if (!task.signal.aborted) item.trialError = error instanceof Error ? error.message : 'Проверка недоступна.';
-  } finally {
-    if (trialController === task) stopTrial();
-  }
-}
-const feedback = ref<HTMLElement>();
 const detail = ref<HTMLElement>();
-const question = ref('');
-const asking = computed(() => messages.value.some((m) => !m.reply && !m.error));
-let reviewed: { code: string; reply: Reply } | undefined;
-const label = (turn: Turn) => turn.title + (turn.scenario ? ' · ход ' + turn.scenario.step : '');
-function focusTurn(turn: Turn) {
-  const idx = turn.scenario
-    ? endings.value.findIndex((t) => t.title === turn.title)
-    : results.value.findIndex((t) => t.title === turn.title);
-  if (idx < 0) return;
-  select(!!turn.scenario, idx);
-  seek(Math.min(frames.value.length - 1, (turn.scenario?.step ?? 1) - 1));
-  void nextTick(() => detail.value?.scrollIntoView({block:'nearest'}));
-}
-function requestReview(turn: Turn, prompt: string, scenarios?: ScenarioResult[], action?: CheckAction) {
-  if (!props.review || !props.canAsk || props.waiting || asking.value || turn.automatic) return;
-  if (action === 'fix' && !props.canFix) return;
-  const actionLabel = action === 'fix' ? 'Показать исправление' : turn.error ? 'Объяснить ошибку' : 'Объяснить ход';
-  const item = reactive<Reply>({
-    turn, question: scenarios ? 'Разбор проверок' : action ? actionLabel : question.value,
-    trial: prepareTrial(turn, endings.value, custom.value ? playedLayout : undefined,
-      !limited.value && !failure.value && names.value.length === endings.value.length),
+let initialTurn: Turn | undefined;
+// Keep one bounded observation in the editor. Only the explicit button opens the chat.
+const review = computed(() => reviewContext(results.value, series.value, (ts) => findings(ts, ui.value), prior.value));
+function observation(turn: Turn) {
+  return checkContext(props.game, turn, endings.value, {
+    scenarios: custom.value || failure.value ? undefined : review.value.scenarios,
+    layout: custom.value ? playedLayout : undefined,
+    complete: !limited.value && !failure.value && names.value.length === endings.value.length,
   });
-  if (scenarios) reviewed = { code: props.code, reply: item };
-  messages.value.push(item);
-  if (!action) question.value = '';
-  props
-    .review(turn, prompt, scenarios, action)
-    .then((reply) => {
-      item.reply = reply;
-    })
-    .catch((e) => {
-      if (reviewed?.reply === item) reviewed = undefined;
-      item.error = e instanceof Error && !/^API 5\d\d/.test(e.message)
-        ? e.message.replace(/^API \d+: /, '')
-        : 'Нейрослав недоступен. Повторите вопрос позже.';
-    });
 }
-function act(action: CheckAction) {
-  const t = current.value;
-  requestReview(t, tutorCheck(t, undefined, action).question, undefined, action);
+function askAboutTurn() {
+  if (!open.value || !props.canAsk || props.waiting || !current.value || current.value.automatic) return;
+  const context = observation(current.value);
+  close();
+  emit('ask', context);
 }
-function ask() {
-  const t = current.value;
-  requestReview(t, question.value.trim() ? label(t) + '. ' + question.value.trim() : tutorCheck(t).question);
+function returnToCode() {
+  // Keep the most relevant error by default. If the student navigated, prefer
+  // the actual frame they left on, even if they type their question later.
+  const turn = current.value;
+  if (!busy.value && !failure.value && view.value === 'results' && turn && turn !== initialTurn && !turn.automatic) {
+    emit('checked', observation(turn));
+  }
+  close();
 }
 const checkActions = computed(() => [
   { id: 'all', label: 'Проверить все ситуации' },
@@ -726,7 +566,6 @@ function chooseCheck(id: string) {
   open.value = true;
 }
 function close() {
-  stopTrial();
   playback.value?.pause();
   open.value = false;
   controller?.abort();
@@ -737,25 +576,20 @@ watch(() => props.scope, () => {
   remembered.single = remembered.multi = 0;
   multi.value = false;
 });
-watch(() => props.canAsk && props.canFix, (enabled) => {
-  if (!enabled) stopTrial();
-});
 watch(
   () => [props.code, props.character, props.scope, props.game],
   () => {
     close();
     results.value = [];
     series.value = [];
-    messages.value = [];
-    reviewed = undefined;
+    initialTurn = undefined;
     repeat.value = undefined;
-    question.value = '';
     names.value = [];
   }
 );
 onUnmounted(close);
 async function jump(line: number) {
-  close();
+  returnToCode();
   await nextTick();
   emit('line', line);
 }
@@ -769,7 +603,6 @@ function receive(turn: Turn) {
 }
 async function run(plan?: CheckPlan) {
   if (busy.value) return;
-  stopTrial();
   controller = new AbortController();
   const { signal } = controller;
   playback.value?.pause();
@@ -780,8 +613,7 @@ async function run(plan?: CheckPlan) {
   interrupted.value = undefined;
   results.value = [];
   series.value = [];
-  messages.value = [];
-  question.value = '';
+  emit('checked', undefined);
   running.value = undefined;
   failure.value = '';
   before.value = false;
@@ -820,6 +652,7 @@ async function run(plan?: CheckPlan) {
   const mode = !!series.value.length && (!results.value.length || multi.value || !!failure.value);
   const list = mode ? endings.value : results.value;
   select(mode, failure.value ? Math.max(0, list.length - 1) : savedPosition(mode));
+  initialTurn = current.value;
   reportOpen.value = Boolean(failure.value);
   busy.value = false;
   prior.value = attempts.value;
@@ -827,19 +660,9 @@ async function run(plan?: CheckPlan) {
     const entry = { at: Date.now(), records: series.value.map(record) };
     void persist([entry, ...attempts.value].slice(0, 8));
   }
-  if (
-    !plan &&
-    current.value &&
-    !signal.aborted &&
-    props.canAsk &&
-    automatic.value &&
-    (!failure.value || last.value.timedOut)
-  ) {
-    if (reviewed?.code === props.code) messages.value = [reviewed.reply];
-    else {
-      const review = reviewContext(results.value, series.value, (t) => findings(t, ui.value), prior.value);
-      requestReview(review.turn, review.prompt, review.scenarios);
-    }
+  if (!signal.aborted && (!failure.value || last.value?.timedOut)) {
+    const turn = review.value.turn;
+    if (turn && !turn.automatic) emit('checked', observation(turn));
   }
 }
 </script>
@@ -856,11 +679,6 @@ async function run(plan?: CheckPlan) {
 }
 .check-main :deep(.arena-menu-trigger svg) { width: 1rem; height: 1rem; transform: rotate(90deg); }
 .check-main :deep(.arena-menu-trigger[aria-expanded="true"] svg) { transform: rotate(-90deg); }
-.auto { font-size: .79rem; display: flex; flex-wrap: wrap; column-gap: .6rem; align-items: baseline; }
-.auto label { display: flex; gap: .4rem; align-items: center; cursor: pointer; }
-.auto details { margin: 0; }
-.auto details[open] { flex-basis: 100%; }
-.auto small { color: var(--agp-text-muted); }
 @media (max-width: 700px) {
   .check-word { display: none; }
   .check-main .check-trigger { flex: 1 1 auto; }
@@ -868,64 +686,11 @@ async function run(plan?: CheckPlan) {
 }
 .check-tools,
 .loading,
-footer,
-.feedback form {
+footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem;
-}
-.feedback form {
-  flex-wrap: nowrap;
-  margin: 0.5rem 0;
-}
-.feedback button {
-  white-space: nowrap;
-}
-.feedback img {
-  border-radius: 50%;
-}
-.feedback {
-  padding: 0.75rem;
-  background: var(--agp-surface-soft);
-  margin-top: 0.7rem;
-  border-radius: 0.75rem;
-  overflow-wrap: anywhere;
-}
-.response {
-  padding: 0.45rem 0;
-}
-.response + .response {
-  border-top: 1px solid var(--agp-border);
-}
-.response .agp-markdown {
-  margin: 0.35rem 0;
-}
-.response .agp-markdown :deep(p:last-child) {
-  margin-bottom: 0;
-}
-.trial, .review-actions {
-  border-top: 1px solid var(--agp-border);
-  margin-top: 0.6rem;
-  padding-top: 0.6rem;
-}
-.trial [role] {
-  margin-top: 0.5rem;
-  font-size: 0.92rem;
-}
-.response pre {
-  max-height: 20rem;
-  white-space: pre;
-  overflow: auto;
-  margin: 0.5rem 0;
-  padding: 0.65rem;
-  border: 1px solid var(--agp-border);
-  border-radius: 0.5rem;
-}
-@media (max-width: 480px) {
-  .feedback form {
-    flex-wrap: wrap;
-  }
 }
 .report {
   margin-bottom: 0.7rem;
@@ -1166,6 +931,10 @@ figure svg {
   .review section > :is(dl, details) { order: 2; }
   .review .outcome + dl { margin: 0; }
   .board-scroll:not(.zoomed) svg { max-height: clamp(13rem, calc(100dvh - 35rem), 22rem); }
+  .review:has(.playback) .board-scroll:not(.zoomed) svg {
+    max-height: clamp(12rem, calc(100dvh - 39rem), 21rem);
+  }
+  .review .summary, .review section > p { margin-bottom: 0; }
   .switch button { min-height: 40px; }
 }
 text {
@@ -1242,12 +1011,15 @@ footer {
   margin-top: 0.5rem;
   flex-wrap: wrap;
 }
-footer small {
-  color: var(--agp-text-muted);
-  flex: 1;
-  font-size: .79rem;
-  line-height: 1.35;
+footer .ask-tutor {
+  margin-right: auto;
+  gap: .4rem;
+  color: var(--agp-primary);
+  background: var(--agp-primary-soft);
 }
+.ask-tutor img { border-radius: 50%; }
+.ask-tutor:hover, .ask-tutor:focus-visible { border-color: currentColor; }
+.repeat svg { width: 1rem; height: 1rem; }
 .case-picker {
   display: grid;
   grid-template-columns: 2.15rem minmax(0, 1fr) 2.15rem;
@@ -1315,15 +1087,13 @@ footer button {
     padding-top: 0.6rem;
     flex-wrap: wrap;
   }
-  footer small {
-    flex-basis: 100%;
-  }
   footer button {
     flex-grow: 1;
     min-height: 40px;
     font-size: .86rem;
     padding-inline: .5rem;
   }
+  footer .ask-tutor { flex-grow: 1; }
   .modes {
     gap: 0.15rem;
   }
@@ -1342,5 +1112,19 @@ footer button {
   .review {
     gap: 0.5rem;
   }
+}
+@media (max-width: 500px) {
+  footer { gap: .35rem; }
+  footer:not(.rerun) .repeat span { display: none; }
+  footer:not(.rerun) .repeat { min-width: 40px; flex-grow: 0; }
+}
+@media (max-width: 620px) {
+  .rerun .ask-tutor { flex-basis: 100%; }
+  .rerun .repeat svg { display: none; }
+}
+@media (max-width: 355px) {
+  footer .ask-tutor { font-size: .8rem; }
+  footer:not(.rerun) .ask-tutor img { display: none; }
+  footer.rerun button { padding-inline: .35rem; font-size: .79rem; }
 }
 </style>

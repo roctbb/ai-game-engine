@@ -28,6 +28,23 @@ export function codeParts(text: string) {
   return tokens;
 }
 
+// Tokenize the whole snippet so highlighting also works across Python strings.
+// The wrapping indent is purely visual. Keep real line breaks for copying.
+export function codeLines(text: string) {
+  const lines = text.split('\n').map(line => ({
+    indent: (line.match(/^\s*/)?.[0] ?? '').replace(/\t/g, '    ').length + 2,
+    parts: [] as ReturnType<typeof codeParts>,
+  }));
+  let index = 0;
+  for (const token of codeParts(text)) {
+    token.text.split('\n').forEach((part, i) => {
+      if (i) index++;
+      if (part) lines[index].parts.push({ text: part, className: token.className });
+    });
+  }
+  return lines;
+}
+
 export function frameIndex(frames: { tick: number }[], tick: number) {
   return frames.findIndex(frame => frame.tick === tick);
 }

@@ -145,6 +145,20 @@ def test_game_can_describe_a_new_rectangular_check_and_compare_runs(package):
         }
         assert "scenarios" not in reviewed["turn"]
     assert checked_turn["scenarios"] == facts
+    question = "Какие корабли прибывают утром?"
+    background = checked_turn | {"action": "context", "turn_number": 3, "logs": ["private"]}
+    draft = prepare_request(guide, data | {"turn": {"source": "draft"}, "question": question})
+    chat = prepare_request(guide, data | {"turn": background, "question": question})
+    assert chat["chapters"] == draft["chapters"]
+    assert chat["turn"]["source"] == "draft"
+    assert "review" not in chat["turn"]
+    last = chat["turn"]["last_check"]
+    assert last["turn_number"] == 3 and last["step"] == (1, 2)
+    assert last["move"]["command"] == "east" and last["move"]["end"] == (0, 0)
+    assert last["scenarios"]["failed"] == ["Мост"]
+    assert not {"before", "state", "logs", "action"} & last.keys()
+    assert "after" not in last["move"]
+    assert "after" in checked_turn["move"]
     empty = turn | {"scenarios": []}
     assert "review" not in prepare_request(guide, data | {"turn": empty})["turn"]
     for invalid in (

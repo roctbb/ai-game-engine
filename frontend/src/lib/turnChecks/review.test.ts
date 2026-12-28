@@ -1,6 +1,7 @@
 import catalog from 'virtual:arena-turn-catalog';
 import { describe, expect, it } from 'vitest';
 import { findings, inspect } from './analysis';
+import { chatCheck, checkContext } from './checkContext';
 import { change, previous, record } from './history';
 import { initial, marker, paint } from './layout';
 import { reviewContext, tutorCheck } from './tutorCheck';
@@ -46,9 +47,10 @@ describe('Разбор проверки', () => {
     const error: Turn = { ...turn, error: { kind: 'runtime', message: 'IndexError', line: 4 }, title: 'Сбой' };
     const review = reviewContext([turn], [[turn, error]], (ts) => findings(ts, forest));
     expect(review.turn).toBe(error);
-    expect(review.prompt).toContain('Преграда');
-    expect(review.prompt).not.toContain('личное');
-    expect(review.prompt.length).toBeLessThanOrEqual(1200);
+    expect(review).not.toHaveProperty('prompt');
+    const { question } = tutorCheck(error, review.scenarios);
+    expect(question).toContain('Сбой');
+    expect(question).not.toMatch(/Преграда|личное|IndexError/);
     expect(tutorCheck({ ...turn, input: { secret: true }, post: { secret: true } }).check).not.toHaveProperty(
       'post'
     );
@@ -72,14 +74,14 @@ describe('Разбор проверки', () => {
     const wait = { ...turn, command: 'stay', available: true, title: 'Ожидание' };
     const review = reviewContext([turn], [[wait]], () => [{ at: 0, text: 'Другой кадр' }]);
     expect(review.turn).toBe(turn);
-    expect(review.prompt).not.toContain('Другой кадр');
+    expect(tutorCheck(review.turn!).question).not.toContain('Другой кадр');
   });
   it('для автоматического продолжения находит кадр с вызовом бота', () => {
     const start = { ...turn, available: true, command: 'load' };
     const later = { ...start, automatic: true, stop: 'Конец', command: 'stay' };
     const review = reviewContext([], [[start, later]], () => [{ at: 1, text: 'Позже' }]);
     expect(review.turn).toBe(start);
-    expect(review.prompt).not.toContain('Позже');
+    expect(reviewContext([], [[later]], () => []).turn).toBeUndefined();
   });
   it('передаёт в разбор только прошлый итог того же сценария', () => {
     const old = record([{ ...turn, note: 'закрытая карта' }]);
@@ -88,24 +90,47 @@ describe('Разбор проверки', () => {
       { at: 2, records: [{ ...old, title: 'Другой сценарий' }] },
       { at: 1, records: [old] },
     ];
-    const { prompt, scenarios } = reviewContext([], [now], () => [], prior);
+    const { scenarios } = reviewContext([], [now], () => [], prior);
     expect(scenarios).toEqual([{ title: turn.title, passed: true, previous: false }]);
     expect(tutorCheck(turn, scenarios).check.scenarios).toEqual(scenarios);
     expect(tutorCheck(turn).check).not.toHaveProperty('scenarios');
-    expect(prompt).toContain('пройдено, ходов 1 (раньше не пройдено, ходов 1)');
-    expect(prompt).not.toMatch(/закрытая карта|личное|Другой сценарий/);
-    expect(reviewContext([], [now], () => []).prompt).not.toContain('раньше');
+    expect(JSON.stringify(scenarios)).not.toMatch(/закрытая карта|личное|Другой сценарий/);
+    expect(reviewContext([], [now], () => []).scenarios[0].previous).toBeUndefined();
   });
   it('считает все сценарии независимо от длины текста и одиночных ходов', () => {
     const groups = Array.from({ length: 32 }, (_, i) => [
       { ...turn, title: 'Проверка длинного маршрута ' + i, won: i % 2 === 0 },
     ]);
     const review = reviewContext([turn], groups, () => []);
-    expect(review.prompt).toHaveLength(1200);
-    expect(review.prompt).not.toContain(groups[31][0].title);
+    expect(tutorCheck(turn, review.scenarios).question).not.toContain(groups[31][0].title);
+    expect(reviewContext([], [...groups, ...groups, ...groups], () => []).scenarios).toHaveLength(64);
     expect(review.scenarios).toHaveLength(32);
     expect(review.scenarios.filter((s) => s.passed)).toHaveLength(16);
     expect(JSON.stringify(review.scenarios)).not.toMatch(/личное|Преграда|before/);
+  });
+});
+
+describe('Контекст правого чата', () => {
+  const scenario = { title: 'Проба', passed: false, previous: true };
+  const frame: Turn = { ...turn, input: { hidden: true }, post: { hidden: true } };
+  const context = checkContext('example', frame, [frame], { scenarios: [scenario], complete: true });
+
+  it('краткий контекст не добавляет вывод программы или длинную сводку в вопрос', () => {
+    const data = chatCheck(context, 'context');
+    expect(data).toMatchObject({ action: 'context', turn_number: 1, scenarios: [scenario] });
+    expect(JSON.stringify(data)).not.toMatch(/личное|hidden|logs/);
+    expect(context.question).not.toMatch(/Проба|личное|hidden/);
+  });
+  it('по кнопке передаёт выбранный ход, для правки сохраняет проверку на копии', () => {
+    const data = chatCheck(context, 'ask');
+    expect(data).toMatchObject({ logs: ['личное'], scenarios: [scenario] });
+    expect(data).not.toHaveProperty('action');
+    expect(context.question).toContain('«Преграда», ход 1');
+    expect(context.fixQuestion).toContain('правку');
+    expect(chatCheck(context, 'fix').action).toBe('fix');
+    expect(chatCheck(context, 'fix').scenarios).toBeUndefined();
+    expect(context.trial?.baseline).toHaveLength(1);
+    expect(JSON.stringify(context)).not.toContain('hidden');
   });
 });
 

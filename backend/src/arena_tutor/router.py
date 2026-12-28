@@ -30,6 +30,15 @@ router = APIRouter(tags=["arena_tutor"])
 workers = ThreadPoolExecutor(max_workers=16, thread_name_prefix="arena-tutor")
 capacity = BoundedSemaphore(64)
 
+# Tabs opened before the chat-only release can still submit a paid request after
+# every run. Match only the exact headings used by those two browser builds.
+_AUTOMATIC_REVIEWS = (
+    "Кратко прокомментируй проверки моего черновика. Что изменилось и что проверить первым? "
+    "Если видна ошибка, покажи исправление в рамках режима.\n",
+    "Кратко прокомментируй проверки моего черновика. Что получилось и что проверить первым? "
+    "Дай одну подсказку по приложенному ходу без готового решения.\n",
+)
+
 
 class Question(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
@@ -43,6 +52,12 @@ class Question(BaseModel):
     focus_lines: tuple[int, int] | None = None
     run_id: str | None = Field(default=None, max_length=64)
     tick: int | None = Field(default=None, ge=0)
+
+    def require_manual_request(self) -> None:
+        if self.check and self.check.action is None and self.question.startswith(_AUTOMATIC_REVIEWS):
+            raise InvariantViolationError(
+                "Авторазбор отключён. Обновите страницу и нажмите «Спросить Нейрослава»."
+            )
 
 
 def context(request, session, container):
@@ -201,6 +216,7 @@ def ask(
 
 
 def _ask(question, request, response, session, container, *, queue_ms: int):
+    question.require_manual_request()
     game, lobby, team_id, mode, guide = context(request, session, container)
     if (
         guide is None
@@ -358,6 +374,7 @@ def enqueue(
     game, lobby, _, mode, guide = context(request, session, container)
     if mode == "off":
         raise ForbiddenError("Помощник недоступен")
+    question.require_manual_request()
     if question.check:
         _validate_check(question.check, guide.profile)
     history = container.tutor_history

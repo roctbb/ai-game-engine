@@ -153,16 +153,53 @@ def test_local_check_is_draft_only_and_not_persisted(client, container, student,
     assert post(check=check | {"logs": ["x" * 481]}).status_code == 422
     assert post(check=check | {"error": None}).status_code == 422
     assert post(check=check | {"source": "snapshot"}).status_code == 422
+    for template in (
+        "Что изменилось и что проверить первым? Если видна ошибка, покажи исправление в рамках режима.",
+        "Что получилось и что проверить первым? Дай одну подсказку по приложенному ходу без готового решения.",
+    ):
+        old = f"Кратко прокомментируй проверки моего черновика. {template}\nДоставка, ход 1."
+        assert post(question=old).status_code == 422
+        job = client.post(
+            url + "/tutor/jobs", headers=student,
+            json=question(intent="chat", question=old, check=check, character="elf"),
+        )
+        assert job.status_code == 422 and "Авторазбор отключён" in job.text
+    assert not calls
+    assert not client.get(url + "/tutor", headers=student).json().get("job")
     assert post().is_success
     assert calls[0]["code"] == "print(x)"
     assert calls[0]["turn"]["source"] == "local_check"
     assert calls[0]["turn"]["error"] == check["error"]
     assert calls[0]["turn"]["logs"] == check["logs"]
+    recent = check | {
+        "action": "context",
+        "turn_number": 3,
+        "scenarios": [{"title": "Доставка", "passed": False, "previous": True}],
+    }
+    assert post(check=recent, question="Что случилось?").is_success
+    assert calls[-1]["question"] == "Что случилось?"
+    turn = calls[-1]["turn"]
+    assert turn["source"] == "draft" and turn["inspection"]["line"] == 1
+    assert turn["last_check"] == {
+        "title": "Доставка",
+        "prompt": check["prompt"],
+        "turn_number": 3,
+        "start": (13, 14),
+        "error": check["error"],
+        "scenarios": {
+            "passed": 0, "total": 1, "now_fail": ["Доставка"], "failed": ["Доставка"]
+        },
+    }
+    assert post(check=recent, focus_lines=[1, 1]).status_code == 422
+    assert post(check=recent, intent="rules").status_code == 422
+    assert post(check=recent | {"turn_number": 0}).status_code == 422
+    assert post(check=recent | {"before": ["!"]}).status_code == 422
     item = client.get(url + "/tutor/history").json()["history"][0]
-    assert not {"turn", "check", "code", "logs"} & item.keys()
+    assert not {"turn", "check", "last_check", "code", "logs"} & item.keys()
     assert client.patch(url, json={"tutor_mode": "reference"}).is_success
     assert post().status_code == 422
-    assert len(calls) == 1
+    assert post(check=recent).status_code == 422
+    assert len(calls) == 2
 
 
 def test_forest_local_check_matches_game_role_and_board(client, container, student, monkeypatch):

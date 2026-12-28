@@ -10,6 +10,21 @@ export const errorLabels = {
 export type ScenarioResult = { title: string; passed: boolean; previous?: boolean };
 export type CheckAction = 'explain' | 'fix';
 
+export function checkQuestion(turn: Turn, action?: CheckAction) {
+  const { title, scenario, error } = turn;
+  const subject = scenario ? 'сценарий «' + title + '», ход ' + scenario.step : 'проверку «' + title + '»';
+  const line = error?.line ? ' в строке ' + error.line : '';
+  if (action === 'fix') {
+    const where = scenario ? 'сценария «' + title + '», ход ' + scenario.step : 'проверки «' + title + '»';
+    return 'Покажи одну правку' + line + ' для ' + where + '. Сохрани мою идею.';
+  }
+  if (action === 'explain') return 'Объясни ' + subject + ' без нового кода.';
+  const question = error
+    ? 'Почему возникла ошибка' + line + '?'
+    : 'Почему бот вернул «' + turn.command + '» и что произошло на карте?';
+  return 'Разбери ' + subject + '. ' + question;
+}
+
 export function tutorCheck(turn: Turn, scenarios?: ScenarioResult[], action?: CheckAction) {
   const {
     title,
@@ -27,22 +42,12 @@ export function tutorCheck(turn: Turn, scenarios?: ScenarioResult[], action?: Ch
     note,
     points,
   } = turn;
-  const observation = error
-    ? errorLabels[error.kind] + (error.line ? ' в строке ' + error.line : '') + '. '
-    : '';
-  const problem = action === 'fix'
-    ? 'Покажи одну правку моего кода для этого хода. Сохрани мой замысел. Если ошибки не видно, объясни почему.'
-    : action === 'explain'
-      ? 'Объясни причину и результат этого хода словами, без нового кода.'
-      : error ? 'Помоги найти причину.' : 'Почему мой бот вернул «' + command + '» и что произошло на карте?';
   return {
-    question:
-      (turn.scenario ? 'Сценарий «' + title + '», ход ' + turn.scenario.step : 'Проверка хода «' + title + '»') +
-      '. ' + observation +
-      problem,
+    question: checkQuestion(turn, action),
     check: {
       title,
       prompt,
+      ...(turn.scenario ? { turn_number: turn.scenario.step } : {}),
       start,
       state,
       before: before.map((column) => column.join('')),
@@ -85,43 +90,19 @@ export function reviewContext(
   const observed = focus?.turns.find((t) => !t.automatic);
   const suggested = focus?.hint && focus.turns[focus.hint.at];
   const turn =
-    singles.find((t) => t.error) ??
+    singles.find((t) => t.error && !t.automatic) ??
     groups.find((g) => g.last.error && !g.last.automatic)?.last ??
     unavailable ??
-    singles.find((t) => t.available === false) ??
+    singles.find((t) => !t.automatic && t.available === false) ??
     (focus?.last.stop && !focus.last.automatic ? focus.last : undefined) ??
     (suggested && !suggested.automatic ? suggested : observed) ??
-    singles[0] ??
-    groups.flatMap((g) => g.turns).find((t) => !t.automatic) ??
-    groups[0]?.turns[0];
+    singles.find((t) => !t.automatic) ??
+    groups.flatMap((g) => g.turns).find((t) => !t.automatic);
   // Keep the machine-readable results independent of UI wording and question truncation.
-  const scenarios = groups.map(({ last }) => ({
+  const scenarios = groups.slice(0, 64).map(({ last }) => ({
     title: last.title,
     passed: !last.error && !!last.won,
     previous: previous(prior, last.title)?.won,
   }));
-  const summary = [
-    ...singles.map(
-      (t) =>
-        t.title + ' — ' + (t.error ? errorLabels[t.error.kind] : t.command + (t.available ? '' : ' (недоступно)'))
-    ),
-    ...groups.map(({ last, turns }) => {
-      const steps = turns.length - Number(!!last.error);
-      const status = last.error ? 'ошибка' : last.won ? 'пройдено' : 'цель не достигнута';
-      // Only the result of the same named scenario in this player's scope goes to the tutor.
-      const old = previous(prior, last.title);
-      const before = old ? ' (раньше ' + old.status.toLowerCase() + ', ходов ' + old.steps + ')' : '';
-      return last.title + ' — ' + status + ', ходов ' + steps + before;
-    }),
-  ].join('\n');
-  const prompt =
-    'Кратко прокомментируй проверки моего черновика. Что изменилось и что проверить первым? Если видна ошибка, покажи исправление в рамках режима.\n' +
-    turn.title +
-    ', ход ' +
-    (turn.scenario?.step ?? 1) +
-    '. ' +
-    (!turn.error ? (turn.stop ?? (suggested === turn ? focus?.hint?.text : '') ?? '') : '') +
-    '\n' +
-    summary;
-  return { turn, prompt: prompt.slice(0, 1200), scenarios };
+  return { turn, scenarios };
 }

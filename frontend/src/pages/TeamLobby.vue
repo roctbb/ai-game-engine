@@ -363,9 +363,10 @@
               <TurnCheck v-if="tab === 'code' && Object.hasOwn(turnCatalog.clients, gameSlug)"
                 :game="gameSlug"
                 :practice-busy="busy" @practice="openBots('practice')"
-                :can-ask="tutor?.canAskCheck" :can-fix="tutor?.canFixCheck" :waiting="tutor?.waiting" :review="tutor?.reviewCheck"
-                :scope="[id, data.me, me.slot, me.character].join(':')"
-                :key="me.slot + ':' + me.character" :character="me.character" :code="code" @line="showCheckLine" />
+                :can-ask="tutor?.canAskCheck" :waiting="tutor?.waiting"
+                @checked="tutor?.rememberCheck($event)" @ask="tutor?.askCheck($event)"
+                :scope="checkScope" :key="checkScope"
+                :character="me.character" :code="code" @line="showCheckLine" />
               <button v-else class="btn btn-outline-primary" :disabled="busy" @click="openBots('practice')">
                 Проверить с ботами
               </button>
@@ -812,6 +813,7 @@ const name = ref(''),
 const openedEditor = ref(false);
 watch(tab, value => { if (value === 'code') openedEditor.value = true; }, { immediate: true });
 const checkLine = ref<number>();
+const checkScope = computed(() => [id, data.value?.me, me.value?.slot, me.value?.character].join(':'));
 function showCheckLine(line: number) {
   checkLine.value = line;
   tutorEditor.value?.focusLine(line);
@@ -1601,9 +1603,13 @@ h2 {
 .editor-toolbar, .editor-actions { gap: 6px; }
 .editor-toolbar .roles button { padding: 3px 12px; line-height: 1.25; }
 .editor-actions :deep(.btn) { padding-inline: 10px; }
-@container team-room (min-width: 901px) and (max-width: 1050px) {
+@container team-room (min-width: 791px) and (max-width: 1050px) {
   .editor-actions :deep(.btn) { font-size: .81rem; padding-inline: 7px; }
   .editor-toolbar .roles button { padding-inline: 8px; }
+}
+@container team-room (min-width: 791px) and (max-width: 900px) {
+  .editor-toolbar .version-label span { display: block; }
+  .editor-toolbar .version-label span + span::before { content: none; }
 }
 @container team-room (max-width: 1020px) {
   .coding .room-tabs { gap: 12px; font-size: .85rem; }
@@ -1658,7 +1664,7 @@ h2 {
   }
   .editor-toolbar .position-choice strong { font-weight: 600; }
   .editor-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
-  .editor-actions :deep(.auto), .editor-actions > :only-child { grid-column: 1 / -1; }
+  .editor-actions > :only-child { grid-column: 1 / -1; }
   .editor-actions .publish { grid-column-end: -1; }
 }
 .seat-count-compact { display: none; }

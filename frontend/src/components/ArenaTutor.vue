@@ -1,6 +1,6 @@
 <template>
   <button ref="trigger" v-if="available" v-show="!open" type="button" class="tutor-trigger"
-    :title="tutorName" :aria-label="tutorName" :aria-expanded="open" @click="toggle">
+    :title="tutorName" :aria-label="tutorName" :aria-expanded="open" @click="toggle()">
     <img src="/rostislop.webp" alt="" width="42" height="42" />
     <span v-if="unread || pending" role="status" :class="{waiting: pending}" :aria-label="pending ? waitingLabel : 'Новый ответ'" />
   </button>
@@ -33,11 +33,14 @@
           {{ modes[mode] }}. {{ standalone ? 'Без кода и данных хода.' : runId
             ? 'В GeekClass уйдёт код выбранного запуска.'
             : 'С вопросом в GeekClass уйдёт весь открытый файл, включая несохранённые правки.' }}
+          <template v-if="canAskCheck && recent && !selected">
+            К вопросу добавятся итоги последней проверки. По кнопке из проверки отправятся и карта хода, и до четырёх сообщений print.
+          </template>
           {{ lobbyId ? 'Преподаватель видит переписку.' : '' }}
           <span v-if="selected">Выделены строки {{ selected.join('–') }}</span>
         </small>
       </header>
-      <div ref="feed" class="conversation" aria-live="polite">
+      <div ref="feed" class="conversation" aria-live="polite" tabindex="-1">
         <p v-if="!history.length && !pending" class="answer">{{ greeting }}</p>
         <article v-for="item in history" :key="item.request_id || item.created_at">
           <div class="question">
@@ -49,18 +52,25 @@
             <small v-if="item.guided">Общая подсказка</small>
             <div v-html="renderMarkdown(item.answer)" />
             <small v-if="item.edit">{{ editLabel(item.edit) }} в разобранной версии</small>
-            <pre v-if="item.example"><code><span v-for="(part,i) in codeParts(item.example)" :key="i" :class="part.className">{{ part.text }}</span></code></pre>
+            <pre v-if="item.example"><code><template v-for="(line, n) in codeLines(item.example)" :key="n">{{ n ? '\n' : '' }}<span
+              class="code-line" :style="{ '--indent': line.indent + 'ch' }"><span
+                v-for="(part, i) in line.parts" :key="i" :class="part.className">{{ part.text }}</span></span></template></code></pre>
             <template v-for="title in item.sources" :key="title">
               <details v-if="chapters[title]" class="rule" @toggle="revealRule">
                 <summary><AppIcon name="book" /><span>{{ title }}</span><AppIcon name="next" /></summary>
                 <div v-html="renderMarkdown(chapters[title])" />
               </details>
             </template>
-            <div v-if="item.line || (item.tick != null && sameRun(item))" class="choices mt-2">
+            <div v-if="item.line || (item.tick != null && sameRun(item)) || offerFix(item)" class="choices mt-2">
               <button v-if="item.line && canJump(item)" type="button" class="btn btn-sm btn-outline-primary" @click="jump(item.line)">К строке {{ item.line }}</button>
               <small v-else-if="item.line">Строка {{ item.line }} в разобранной версии</small>
               <button v-if="item.tick != null && sameRun(item)" type="button" class="btn btn-sm btn-outline-primary" @click="seek(item.tick)">К кадру {{ item.tick }}</button>
+              <button v-if="offerFix(item)" type="button" class="btn btn-sm btn-outline-primary"
+                :disabled="waiting" @click="askFix">Показать исправление</button>
             </div>
+            <CheckTrial v-if="canFixCheck && character && canJump(item) && item.edit && item.example && submitted?.context?.trial"
+              :game="submitted.context.game" :character="character" :code="code" :reply="item"
+              :trial="submitted.context.trial" :title="submitted.context.check.title" />
           </div>
         </article>
         <div v-if="pending" class="question">{{ pending }}</div>
@@ -70,14 +80,16 @@
       </div>
       <form @submit.prevent="send()">
         <textarea v-model="question" ref="input" class="form-control" rows="1" maxlength="1200"
-          aria-describedby="tutor-send-context" aria-label="Вопрос помощнику" placeholder="Напиши свой вопрос…"
+          aria-label="Вопрос помощнику" placeholder="Напиши свой вопрос…"
           @keydown.enter="handleEnter"></textarea>
         <button type="submit" class="btn btn-primary" aria-label="Спросить" title="Спросить (Enter). Новая строка — Shift + Enter"
           :disabled="!!pending || !question.trim()"><AppIcon name="plane" /></button>
-        <small class="send-context" id="tutor-send-context">
-          {{ standalone ? 'Без кода' : runId ? 'Код запуска' : 'Весь файл' }}{{ lobbyId ? ' · чат виден преподавателю' : '' }}
-        </small>
-        <p v-if="error" role="alert" class="text-danger mb-0">{{ error }}</p>
+        <p v-if="error" role="alert" class="text-danger mb-0">
+          {{ error }}
+          <button v-if="retryAction" type="button" class="btn btn-sm btn-outline-primary" @click="send(retryAction)">
+            Отправить снова
+          </button>
+        </p>
         <small v-else-if="limits?.reason && !pending">{{ limits.reason }}</small>
       </form>
     </aside>
@@ -86,13 +98,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { request, type TutorMode } from '../lib/api';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { ApiError, request, type TutorMode } from '../lib/api';
 import { useSessionStore } from '../stores/session';
 import { useTutorDrawer } from '../lib/useTutorDrawer';
-import { codeParts, editLabel, type Turn } from '../lib/tutor';
-import { tutorCheck, type CheckAction, type ScenarioResult } from '../lib/turnChecks/tutorCheck';
-import type { Turn as CheckTurn } from '../lib/turnChecks/runChecks';
+import { codeLines, editLabel, type Turn } from '../lib/tutor';
+import { chatCheck, type CheckContext } from '../lib/turnChecks/checkContext';
+import CheckTrial from './CheckTrial.vue';
 import { renderMarkdown } from '../lib/markdown';
 import AppIcon from './AppIcon.vue';
 
@@ -118,7 +130,8 @@ const showInfo = ref(false);
 const { size, style, start, move, finish, resize, reset } = useTutorDrawer(open, trigger);
 const input = ref<HTMLTextAreaElement>(), feed = ref<HTMLElement>();
 const history = ref<Turn[]>([]), unread = ref(false);
-const submitted = ref<{ id: string; code: string }>();
+const recent = shallowRef<CheckContext>();
+const submitted = shallowRef<{ id: string; code: string; context?: CheckContext; action?: 'ask' | 'fix' }>();
 const chapters = ref<Record<string,string>>({});
 const limits = ref<{reason?: string | null}>();
 const available = computed(() => mode.value !== 'off' && !(props.rulesOnly && mode.value === 'debug'));
@@ -184,14 +197,14 @@ function seek(tick: number) {
   if (size.value.mobile) close();
   emit('seek', tick);
 }
-async function toggle() {
+async function toggle(focusInput = true) {
   if (open.value) return close();
   emit('pause');
   open.value = true;
   unread.value = false;
-  void refreshLimits();
+  if (focusInput) void refreshLimits();
   await scroll();
-  input.value?.focus({ preventScroll: true });
+  (focusInput ? input : feed).value?.focus({ preventScroll: true });
 }
 const storageKey = computed(() => 'arena.tutor.' + session.externalUserId + path.value);
 let timer: number | undefined;
@@ -251,7 +264,7 @@ async function refresh(token: number, initial = false) {
         unread.value = !open.value;
       } else if (job?.error && waitingId === job.request_id) {
         error.value = job.error;
-        if (job.request_id !== checkId) {
+        if (job.request_id !== submitted.value?.id || !submitted.value.action) {
           if (!question.value) question.value = job.question;
           else error.value += ' Вопрос — ' + job.question;
         }
@@ -279,7 +292,7 @@ watch([path, () => props.policy, () => session.sessionId, availableContext], () 
   pending.value = question.value = error.value = '';
   mode.value = 'off';
   history.value = [];
-  submitted.value = limits.value = undefined;
+  submitted.value = recent.value = limits.value = undefined;
   unread.value = false;
   if (availableContext() && session.role === 'student' && session.provider === 'geekclass') void refresh(token, true);
 }, { immediate: true });
@@ -339,42 +352,46 @@ onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', updateSelection);
   document.removeEventListener('scroll', clearSelection, true);
 });
-const canAskCheck = computed(() => available.value && !standalone.value && !props.runId);
+const canAskCheck = computed(() => available.value && !!props.lobbyId && !standalone.value && !props.runId);
 const canFixCheck = computed(() => canAskCheck.value && mode.value === 'learn');
 const waiting = computed(() => !!pending.value);
-let checkId = '';
-async function reviewCheck(turn: CheckTurn, prompt: string, scenarios?: ScenarioResult[], action?: CheckAction) {
-  if (!canAskCheck.value || waiting.value || sending) throw new Error('Сейчас Нейрослав недоступен.');
-  if (action === 'fix' && !canFixCheck.value) throw new Error('Исправление доступно только в учебном режиме.');
-  const token = revision;
-  const code = props.code;
-  const sent = send({ ...tutorCheck(turn, scenarios, action), question: prompt });
-  const id = waitingId;
-  checkId = id;
-  await sent;
-  if (!id || token !== revision) throw new Error(error.value || 'Разбор недоступен.');
-  return new Promise<Pick<Turn, 'answer' | 'example' | 'edit'>>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      stop();
-      reject(new Error('Ответ задерживается. Проверьте переписку с Нейрославом.'));
-    }, 90000);
-    function check() {
-      if (token === revision && canAskCheck.value && waitingId === id && pending.value) return;
-      stop();
-      window.clearTimeout(timeout);
-      const reply = history.value.find(item => item.request_id === id);
-      if (reply && token === revision && canAskCheck.value && code === props.code) resolve(reply);
-      else reject(new Error(error.value || 'Разбор недоступен.'));
-    }
-    const stop = watch([history, pending, canAskCheck], check, { flush: 'post' });
-    check();
-  });
+const retryAction = computed(() => {
+  const sent = submitted.value;
+  if (waiting.value || !canAskCheck.value || !sent?.action || sent.context !== recent.value) return;
+  if (sent.action === 'fix' && !canFixCheck.value) return;
+  return sent.action;
+});
+watch([() => props.code, () => props.slot, () => props.character, () => props.gameId, () => props.runId, mode], () => {
+  recent.value = submitted.value = undefined;
+});
+function rememberCheck(context?: CheckContext) {
+  recent.value = canAskCheck.value ? context : undefined;
 }
-defineExpose({ canAskCheck, canFixCheck, waiting, reviewCheck });
+function askCheck(context: CheckContext) {
+  if (!canAskCheck.value || waiting.value || sending) return;
+  rememberCheck(context);
+  showInfo.value = false;
+  if (!open.value) void toggle(false);
+  else void nextTick(() => feed.value?.focus({ preventScroll: true }));
+  void send('ask');
+}
+function offerFix(item: Turn) {
+  return canFixCheck.value && canJump(item) && submitted.value?.action === 'ask'
+    && !!submitted.value.context && !item.edit && !item.guided;
+}
+function askFix() {
+  if (canFixCheck.value && submitted.value?.action === 'ask' && submitted.value.context) void send('fix');
+}
+defineExpose({ canAskCheck, waiting, rememberCheck, askCheck });
 
-async function send(checked?: ReturnType<typeof tutorCheck>) {
-  const prompt = checked?.question ?? question.value.trim();
-  if (sending || pending.value || !prompt) return;
+async function send(action?: 'ask' | 'fix') {
+  if (sending || pending.value) return;
+  const focus = action ? undefined : selected.value;
+  const context = canAskCheck.value && !focus
+    ? (action === 'fix' ? submitted.value?.context : recent.value)
+    : undefined;
+  const prompt = action === 'fix' ? context?.fixQuestion : action ? context?.question : question.value.trim();
+  if (!prompt) return;
   const source = !props.runId && !standalone.value ? props.code : undefined;
   if (source && source.length > 16000 && Array.from(source).length > 16000) {
     error.value = 'Для разбора доступно до 16 000 символов кода.'; return;
@@ -384,24 +401,25 @@ async function send(checked?: ReturnType<typeof tutorCheck>) {
   sending = true;
   waitingId = crypto.randomUUID();
   pending.value = prompt;
-  if (source !== undefined) submitted.value = { id: waitingId, code: source };
-  if (!checked) question.value = '';
+  if (source !== undefined) submitted.value = { id: waitingId, code: source, context, action };
+  if (!action) question.value = '';
   error.value = '';
   remember();
   void scroll();
   try {
     await request(path.value + '/jobs', { method: 'POST', body: JSON.stringify({
       request_id: waitingId, question: pending.value, intent: props.rulesOnly ? 'rules' : 'chat',
-      focus_lines: checked ? undefined : selected.value, slot: props.slot, character: props.character,
-      check: checked?.check,
+      focus_lines: focus, slot: props.slot, character: props.character,
+      check: context ? chatCheck(context, action ?? 'context') : undefined,
       run_id: standalone.value ? undefined : props.runId, tick: !standalone.value && props.runId ? props.tick : undefined,
       code: source,
     }) });
     if (token === revision) poll(token, 450);
   } catch (e) {
     if (token !== revision) return;
-    error.value = e instanceof Error ? e.message : 'Не удалось получить ответ';
-    if (!checked) {
+    error.value = e instanceof ApiError && e.status < 500 && e.details && !e.details.includes('[object Object]')
+      ? e.details : 'Нейрослав временно недоступен. Попробуй позже.';
+    if (!action) {
       if (!question.value) question.value = pending.value;
       else error.value += ' Вопрос — ' + pending.value;
     }
@@ -507,12 +525,22 @@ async function send(checked?: ReturnType<typeof tutorCheck>) {
 }
 .answer :deep(pre) {
   white-space: pre;
+  tab-size: 4;
   overflow: auto;
   margin: 8px 0 0;
   padding: 10px;
   font-size: 13px;
   background: var(--agp-surface-soft);
   border-radius: 8px;
+}
+.code-line {
+  display: inline-block;
+  vertical-align: top;
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: min(var(--indent), 42%);
+  text-indent: calc(-1 * min(var(--indent), 42%));
 }
 .answer :deep(:not(pre) > code) {
   padding: 1px 3px;
@@ -531,18 +559,18 @@ async function send(checked?: ReturnType<typeof tutorCheck>) {
   padding: 6px 12px;
   border-radius: 12px;
 }
-.tutor form > .send-context { background: transparent; padding: 0 .4rem; font-size: .79rem; }
 .tutor textarea {
   field-sizing: content; min-height: 44px; max-height: min(132px, 30dvh); resize: none; padding: 10px 16px;
   background: var(--incoming); color: var(--agp-text); border: 1px solid transparent;
   border-radius: 22px; box-shadow: 0 1px 3px #173a4b20;
 }
 .tutor textarea:focus { outline: none; border-color: #69afd3; }
-.tutor form button, .header-button { display: grid; place-items: center; padding: 0; border-radius: 50%; }
-.tutor form button { width: 44px; height: 44px; border: 0; background: #248bca; color: white; }
-.tutor form button:enabled:hover { background: #1978b3; }
-.tutor form button:disabled { background: var(--incoming); color: var(--agp-text-muted); }
-.tutor form button :deep(svg) { margin-left: -2px; }
+.tutor form [role=alert] { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.tutor form > button, .header-button { display: grid; place-items: center; padding: 0; border-radius: 50%; }
+.tutor form > button { width: 44px; height: 44px; border: 0; background: #248bca; color: white; }
+.tutor form > button:enabled:hover { background: #1978b3; }
+.tutor form > button:disabled { background: var(--incoming); color: var(--agp-text-muted); }
+.tutor form > button :deep(svg) { margin-left: -2px; }
 .tutor button :deep(.agp-icon) { width: 20px; height: 20px; }
 .header-button { width: 36px; height: 36px; color: var(--agp-text-muted); background: transparent; border: 0; }
 .header-button:hover, .header-button[aria-expanded=true] { background: var(--agp-primary-soft); color: var(--agp-primary); }

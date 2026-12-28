@@ -40,6 +40,20 @@ def _review(scenarios: list[dict]) -> dict:
     return review
 
 
+def _last_check(turn: dict, scenarios: list[dict]) -> dict:
+    """Optional evidence for a draft question, not a request to review the suite."""
+    keys = ("title", "turn_number", "prompt", "error", "start", "step")
+    summary = {key: turn[key] for key in keys if key in turn}
+    if move := turn.get("move"):
+        summary["move"] = {key: value for key, value in move.items() if key != "after"}
+    if review := turn.get("review"):
+        summary["scenarios"] = {
+            key: value[:8] if isinstance(value, list) else value for key, value in review.items()
+        }
+        summary["scenarios"]["failed"] = [s["title"] for s in scenarios if not s["passed"]][:8]
+    return summary
+
+
 def prepare_request(guide: Guide, payload: dict) -> dict:
     """Build a fresh envelope from participant-visible data only. Do not change saved history."""
     data = payload.copy()
@@ -47,9 +61,9 @@ def prepare_request(guide: Guide, payload: dict) -> dict:
     code = payload.get("code") or ""
     if turn.get("source") == "local_check":
         scenarios = turn.pop("scenarios", None)
-        if scenarios is None:
+        if scenarios is None and turn.get("action") != "context":
             scenarios = _legacy_scenarios(payload["question"])
-        if review := _review(scenarios):
+        if review := _review(scenarios or []):
             turn["review"] = review
         spec = guide.profile.local_check
         move = turn.get("move") or {}
@@ -57,6 +71,9 @@ def prepare_request(guide: Guide, payload: dict) -> dict:
             steps = turn["state"].get(spec.steps_field) or {}
             if move["command"] in steps:
                 turn["step"] = steps[move["command"]]
+        if turn.get("action") == "context":
+            # Keep the student's question in charge of chapter selection and code help.
+            turn = {"source": "draft", "last_check": _last_check(turn, scenarios or [])}
     if turn and code and payload["mode"] != "reference":
         issue = inspect_draft(code, guide, payload.get("character"))
         if issue and (not turn.get("error") or issue.line == turn["error"].get("line")):

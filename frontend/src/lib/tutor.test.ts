@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codeParts, errorTick, frameIndex } from './tutor';
+import { codeLines, codeParts, errorTick, frameIndex } from './tutor';
 import { replayMoments } from './replayInsights';
 
 describe('Tutor replay and code navigation', () => {
@@ -20,5 +20,12 @@ describe('Tutor replay and code navigation', () => {
     const parts = codeParts(source);
     expect(parts.map(part => part.text).join('')).toBe(source);
     expect(parts.some(part => part.className === 'tok-string')).toBe(true);
+  });
+  it('distinguishes visual wrapping from Python line breaks and indentation', () => {
+    const text = 'def f():\n    """foo\n    bar"""\n\n    return True\n';
+    const lines = codeLines(text);
+    expect(lines.map(line => line.parts.map(part => part.text).join('')).join('\n')).toBe(text);
+    expect(lines[1].indent).toBeGreaterThan(lines[0].indent);
+    expect(lines[2].parts.at(-1)?.className).toContain('tok-string');
   });
 });
