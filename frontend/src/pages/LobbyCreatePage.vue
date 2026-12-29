@@ -135,7 +135,6 @@
             <strong v-for="slot in teamPlay?.character_types.map(t=>t.title) || selectedRequiredSlots" :key="slot">{{ slot }}</strong>
           </div>
         </div>
-        <p v-if="teamPlay" class="small text-muted">Оставьте свободное место для добавления команды ботов в лобби.</p>
         </div>
       </aside>
     </div>

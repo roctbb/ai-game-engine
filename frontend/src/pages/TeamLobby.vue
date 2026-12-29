@@ -182,12 +182,10 @@
           <RouterLink v-if="needsPublication && !own.training_only" :to="tabTarget('code')">
             {{ member?.character ? 'Открыть редактор' : 'Выбрать роль' }} →
           </RouterLink>
-          <RouterLink v-else-if="history.length" :to="tabTarget('matches')">История тренировок →</RouterLink>
         </div>
-        <div v-else-if="!current.length && !active && !data.locked && !incoming.length" class="rowline small text-muted">
-          <span>Сейчас матчей нет · в очереди {{ queueSize }}{{ queueSize === 1 ? ' · нужен соперник' : '' }}</span>
-          <RouterLink v-if="history.length" :to="tabTarget('matches')">История тренировок →</RouterLink>
-        </div>
+        <p v-else-if="!current.length && !active && !data.locked && !incoming.length" class="small text-muted mb-0">
+          Сейчас матчей нет · в очереди {{ queueSize }}{{ queueSize === 1 ? ' · нужен соперник' : '' }}
+        </p>
         <article v-if="!own && member && !data.locked && (data.staff || occupied < lobby.max_teams || !incoming.length)" class="agp-card p-3 stack">
           <template v-if="data.staff || occupied < lobby.max_teams">
             <h2>
@@ -222,32 +220,23 @@
             >Все команды созданы. Попросите капитана пригласить вас.</span
           >
         </article>
-        <div v-if="data.staff && !data.locked && occupied < lobby.max_teams" class="rowline add-bot">
-          <h2>Команды · {{ data.teams.length }}</h2>
+        <div v-if="data.staff && (canAddBot || learners.length)" class="rowline">
           <div class="actions">
-            <details class="small text-muted">
-              <summary>Займёт одно место</summary>
-              Бот участвует в очереди. <template v-if="supportsDuel">Для отдельной дуэли с ботами добавлять его в лобби не нужно.</template>
-            </details>
-            <button type="button" class="btn btn-outline-secondary" :disabled="busy" @click="act('demo')">Добавить бота</button>
+            <h2>Команды · {{ data.teams.length }}</h2>
+            <span v-if="learners.length" role="status" class="small text-muted">
+              Готовы <strong>{{ readyCount }} из {{ learners.length }}</strong>
+            </span>
           </div>
-        </div>
-        <div v-if="data.staff && learners.length" class="readiness" aria-label="Готовность команд">
-          <span role="status">Готовы <strong>{{ learners.length - needHelp.length }} из {{ learners.length }}</strong></span>
-          <button type="button" class="btn btn-sm" :class="attention ? 'btn-primary' : 'btn-outline-secondary'"
-            :aria-pressed="attention" @click="attention = !attention">
-            {{ attention ? 'Показать все команды' : 'Нужна помощь · ' + needHelp.length }}
-          </button>
+          <button v-if="canAddBot" type="button" class="btn btn-outline-secondary" :disabled="busy" @click="act('demo')">Добавить бота</button>
         </div>
         <div v-if="!data.teams.length" class="agp-card p-4">
           <h2>Участники собираются</h2>
           Капитан создаёт команду и приглашает ребят из лобби. Каждый выбирает роль и пишет свою
           программу.
         </div>
-        <p v-else-if="!visibleTeams.length" role="status" class="small text-muted mb-0">Все команды готовы.</p>
         <section v-else class="team-list" aria-label="Команды">
           <article
-            v-for="team in visibleTeams"
+            v-for="team in sortedTeams"
             :key="team.id"
             class="agp-card team-card"
             :class="{ mine: own === team }"
@@ -700,6 +689,7 @@ const own = computed(() => data.value?.teams.find((t) => t.id === member.value?.
 const botMode = ref<'practice' | 'team'>();
 const captain = computed(() => Boolean(own.value && own.value.captain === data.value?.me));
 const occupied = computed(() => data.value?.teams.filter((t) => !t.training_only).length ?? 0);
+const canAddBot = computed(() => !data.value?.locked && occupied.value < lobby.value.max_teams);
 const sortedTeams = computed(() =>
   [...(data.value?.teams || [])].sort(
     (a, b) =>
@@ -744,10 +734,7 @@ const queueSize = computed(
   () => data.value?.teams.filter((t) => t.queued && !lobby.value.playing_team_ids.includes(t.id)).length || 0,
 );
 const learners = computed(() => sortedTeams.value.filter(t => !t.bot && !t.training_only));
-const needHelp = computed(() => learners.value.filter(t => !t.ready));
-const attention = ref(false);
-const visibleTeams = computed(() => data.value?.staff && attention.value && learners.value.length
-  ? needHelp.value : sortedTeams.value);
+const readyCount = computed(() => learners.value.filter(t => t.ready).length);
 const pending = computed(() => new Map((data.value?.teams ?? []).map(t => [
   t.id, readiness(t, players(t), slots.value, data.value!),
 ])));
@@ -1336,13 +1323,18 @@ h2 {
   gap: 14px;
 }
 .sticky-title { display: none; }
-.readiness, .estimate { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; font-size: .88rem; }
-.readiness { justify-content: space-between; }
 .readiness-issue { display: block; color: var(--agp-text); overflow-wrap: anywhere; margin-top: .2rem; font-size: .78rem; }
-.estimate { background: var(--agp-primary-soft); border-radius: .65rem; padding: .65rem .85rem; }
+.estimate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem .6rem;
+  align-items: center;
+  font-size: .88rem;
+  background: var(--agp-primary-soft);
+  border-radius: .65rem;
+  padding: .65rem .85rem;
+}
 .estimate small { flex: 1 0 100%; color: var(--agp-text-muted); }
-.add-bot details[open] { max-width: 24rem; }
-.add-bot summary { cursor: pointer; }
 .challenge { margin: 0 .6rem; }
 .team-list {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
