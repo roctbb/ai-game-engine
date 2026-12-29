@@ -137,6 +137,38 @@ def test_bad_reply_disables_only_its_sender(reply):
     assert len(events) == 1 and events[0]["slot_key"] == "p1"
 
 
+def test_player_closes_sparse_descriptors_without_scanning_unused_numbers():
+    # Exercise real descriptors in a disposable process, including a large gap.
+    script = """
+import errno, os
+from worker_service.isolated_runtime import close_inherited_fds
+
+def no_range_scan(*args):
+    raise AssertionError("range scan on a legacy kernel")
+
+os.closerange = no_range_scan
+fd = os.open(os.devnull, os.O_RDONLY)
+os.dup2(fd, 200)
+close_inherited_fds()
+for stream in (0, 1, 2):
+    os.fstat(stream)
+for inherited in (fd, 200):
+    try:
+        os.fstat(inherited)
+    except OSError as exc:
+        assert exc.errno == errno.EBADF
+    else:
+        raise AssertionError(inherited)
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(runtime.__file__).parents[1],
+        stdin=subprocess.DEVNULL,
+        check=True,
+        timeout=5,
+    )
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux seccomp and fork")
 def test_separate_pids_and_no_file_access_after_setup(tmp_path):
     # A trusted test fixture measures the process before any source is used.

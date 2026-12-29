@@ -9,6 +9,7 @@ marshal or pickle. Replies are a command index plus optional bounded diagnostics
 from __future__ import annotations
 
 import ast
+import errno
 import gc
 import importlib
 import json
@@ -74,19 +75,24 @@ def load_game(engine):
     return namespace
 
 
+def close_inherited_fds():
+    # This child is single-threaded. On kernels without close_range, closing
+    # through INT_MAX would take billions of syscalls before the ready signal.
+    directory = "/proc/self/fd" if sys.platform == "linux" else "/dev/fd"
+    for fd in map(int, os.listdir(directory)):
+        if fd > 2:
+            try:
+                os.close(fd)
+            except OSError as exc:
+                if exc.errno != errno.EBADF:  # listdir already closed its own fd
+                    raise
+
+
 def player_main(channel, engine, sandbox):
     os.dup2(channel, 0)
     os.dup2(channel, 1)
     os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
-    if sys.platform == "darwin":
-        for fd in os.listdir("/dev/fd"):
-            if int(fd) > 2:
-                try:
-                    os.close(int(fd))
-                except OSError:  # listdir's own descriptor
-                    pass
-    else:
-        os.closerange(3, 2**31 - 1)
+    close_inherited_fds()
     stream = os.fdopen(0, "rb")
     if sandbox:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
