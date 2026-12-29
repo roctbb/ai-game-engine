@@ -1,0 +1,29 @@
+{
+  "ui": {
+    "route": {
+      "label": "После «Змейки»",
+      "hint": "Оставьте место для манёвра среди четырёх змеек."
+    },
+    "scoreboard": {
+      "entities": "snakes",
+      "length": "body",
+      "labels": {
+        "food_eaten": "еда",
+        "length": "длина",
+        "invalid_moves": "ошибки"
+      }
+    },
+    "replay": {
+      "events": {
+        "respawn": "Возрождение",
+        "crash": "Змейка погибла",
+        "reverse_blocked": "Разворот заблокирован",
+        "food": "Подобрана еда"
+      },
+      "metrics": {
+        "food_eaten": "Съедено"
+      }
+    },
+    "turns": 400
+  }
+}

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from game_catalog.application.repositories import GameRepository
+from game_catalog.domain.features import GameFeatures
 from game_catalog.domain.model import (
     Game,
     GameMode,
@@ -31,8 +32,20 @@ class RegisterGameInput:
 
 
 class GameCatalogService:
-    def __init__(self, repository: GameRepository) -> None:
+    def __init__(self, repository: GameRepository, *, retired: frozenset[str] = frozenset(),
+                 features: dict[str, GameFeatures] | None = None) -> None:
         self._repository = repository
+        self._retired = retired
+        self._features = dict(features or {})
+
+    def is_retired(self, slug: str) -> bool:
+        return slug in self._retired
+
+    def features_for(self, slug: str) -> GameFeatures:
+        return self._features.get(slug) or GameFeatures()
+
+    def presentations(self) -> dict[str, dict[str, object]]:
+        return {slug: features.presentation() for slug, features in self._features.items() if not self.is_retired(slug)}
 
     def register_game(self, data: RegisterGameInput) -> Game:
         if self._repository.get_by_slug(data.slug) is not None:
@@ -165,7 +178,8 @@ class GameCatalogService:
                 roles = []
                 for item in version.team_play["character_types"]:
                     label = labels.get(item["key"], item)
-                    roles.append({**item, "title": label["title"], "description": label["description"]})
+                    roles.append({**item, "title": label["title"], "description": label["description"],
+                                  "title_accusative": label.get("title_accusative")})
                 config = {**version.team_play, "character_types": roles, "frame_ms": data.team_play["frame_ms"]}
                 config["captain_fills_vacancies"] = data.team_play.get("captain_fills_vacancies", False)
                 if {item["key"]: item.get("maximum") for item in roles} == {
@@ -181,7 +195,7 @@ class GameCatalogService:
         return game
 
     def list_games(self) -> list[Game]:
-        return [game for game in self._repository.list() if not game.is_retired]
+        return [game for game in self._repository.list() if not self.is_retired(game.slug)]
 
     def get_version(self, game_id: str, version_id: str | None) -> GameVersion:
         game = self._get_game(game_id)

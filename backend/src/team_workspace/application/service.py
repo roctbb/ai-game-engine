@@ -105,10 +105,15 @@ class TeamWorkspaceService:
             captain_user_id=captain_user_id,
         )
 
-    def update_slot_code(self, team_id: str, actor_user_id: str, slot_key: str, code: str) -> Team:
-        team = self.get_team(team_id)
-        team.update_slot_code(actor_user_id=actor_user_id, slot_key=slot_key, code=code)
-        self._team_repository.save(team)
+    def update_slot_code(
+        self, team_id: str, actor_user_id: str, slot_key: str, code: str, expected_revision: int | None = None,
+    ) -> Team:
+        def update(team: Team) -> None:
+            team.update_slot_code(actor_user_id, slot_key, code, expected_revision=expected_revision)
+
+        team = self._team_repository.edit(team_id, update)
+        if team is None:
+            raise NotFoundError(f"Команда {team_id} не найдена")
         return team
 
     def evaluate_compatibility(
@@ -163,7 +168,7 @@ class TeamWorkspaceService:
             slot = team.slots.get(slot_def.key)
             if slot is None or not slot.code.strip():
                 state = "empty"
-                revision = None
+                revision = slot.revision if slot else None
                 code = None
             else:
                 state = "filled"

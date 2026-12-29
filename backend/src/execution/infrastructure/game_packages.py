@@ -75,6 +75,8 @@ class GamePackageStore:
                 "renderer_entrypoint": manifest.renderer_entrypoint,
                 "code_api_mode": manifest.code_api_mode,
                 "game_package_dir": manifest_path.parent.name,
+                "training_debug": manifest.features.training_debug,
+                "diagnostic_sources": [item.model_dump(mode="json") for item in manifest.features.diagnostics],
             }
         )
 

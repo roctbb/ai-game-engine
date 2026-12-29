@@ -94,6 +94,7 @@ def update_slot_code(
         actor_user_id=actor_user_id,
         slot_key=slot_key,
         code=request.code,
+        expected_revision=request.expected_revision,
     )
     return TeamResponse(
         team_id=team.team_id,

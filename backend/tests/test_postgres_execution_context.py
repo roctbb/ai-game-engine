@@ -163,3 +163,38 @@ def test_postgres_upgrades_existing_lease_generation_without_losing_data():
                 )
                 == 0
             )
+
+
+def test_concurrent_slot_writes_check_the_revision_inside_the_transaction():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from shared.kernel import StaleDraftError
+    from team_workspace.domain.model import Team
+    from team_workspace.infrastructure.sqlalchemy_repository import SqlAlchemyTeamRepository
+
+    url = os.getenv("POSTGRES_TEST_URL")
+    if not url:
+        pytest.skip("POSTGRES_TEST_URL required; CI always supplies PostgreSQL")
+    with isolated_postgres_sessions(url) as sessions:
+        repo = SqlAlchemyTeamRepository(sessions)
+        team = Team.create(game_id="lab", name="Team", captain_user_id="captain")
+        repo.save(team)
+        barrier = Barrier(4, timeout=10)
+
+        def write(item):
+            slot, command = item
+            barrier.wait()
+            try:
+                repo.edit(team.team_id, lambda t: t.update_slot_code("captain", slot, command, expected_revision=0))
+            except StaleDraftError:
+                return False
+            return True
+
+        with ThreadPoolExecutor(max_workers=4) as threads:
+            results = list(threads.map(write, [("one", "a"), ("one", "b"), ("two", "c"), ("three", "d")]))
+        assert sorted(results) == [False, True, True, True]
+        slots = repo.get(team.team_id).slots
+        assert set(slots) == {"one", "two", "three"}
+        assert slots["one"].code in {"a\n", "b\n"}
+        assert all(slot.revision == 1 for slot in slots.values())

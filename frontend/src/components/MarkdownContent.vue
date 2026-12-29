@@ -9,7 +9,7 @@
       </select>
     </nav>
     <template v-for="(part, index) in blocks" :key="index">
-      <CoordinateExample v-if="'grid' in part" :grid="part.grid" />
+      <CoordinateExample v-if="'grid' in part" :grid="part.grid" :game-slug="gameSlug" />
       <section v-else-if="'json' in part" class="json-example" aria-label="Пример в JSON">
         <a
           class="btn btn-sm btn-outline-secondary"

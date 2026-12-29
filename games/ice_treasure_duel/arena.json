@@ -1,0 +1,32 @@
+{
+  "ui": {
+    "route": {
+      "label": "После «Ледяного поля»",
+      "hint": "Сравните, кто первым доскользит до клада."
+    },
+    "scoreboard": {
+      "legacyWeights": {
+        "collected": 100,
+        "invalid_moves": -10
+      },
+      "labels": {
+        "collected": "собрано",
+        "invalid_moves": "ошибки"
+      }
+    },
+    "replay": {
+      "events": {
+        "crystal": "Взят кристалл"
+      },
+      "metrics": {
+        "collected": "Собрано"
+      }
+    },
+    "reference": {
+      "perPlayer": {
+        "score": "collected"
+      }
+    },
+    "turns": 80
+  }
+}

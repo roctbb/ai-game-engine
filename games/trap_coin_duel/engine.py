@@ -47,7 +47,11 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     trap_hits = {slot: 0 for slot in _SLOTS}
     invalid = {slot: 0 for slot in _SLOTS}
     turns = 0
-    frames = [_frame(0, "running", positions, walls, coins, traps, collected, trap_hits, invalid, [], labels=role_name)]
+
+    def current_scores() -> dict[str, int]:
+        return {slot: collected[slot] * 100 - trap_hits[slot] * 35 - invalid[slot] * 10 for slot in _SLOTS}
+
+    frames = [_frame(0, "running", positions, walls, coins, traps, collected, trap_hits, invalid, [], labels=role_name, slot_scores=current_scores())]
 
     for turn in range(_MAX_TURNS):
         if not coins:
@@ -88,10 +92,10 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
                 trap_hits[slot] += 1
                 events.append({"type": "trap", "tick": turn + 1, "slot": slot, "phase": "after_traps_move"})
         turns = turn + 1
-        frames.append(_frame(turns, "running", positions, walls, coins, traps, collected, trap_hits, invalid, trap_moves, labels=role_name))
+        frames.append(_frame(turns, "running", positions, walls, coins, traps, collected, trap_hits, invalid, trap_moves, labels=role_name, slot_scores=current_scores()))
 
     compile_errors = {slot: err for slot, (_fn, err) in bots.items() if err}
-    slot_scores = {slot: collected[slot] * 100 - trap_hits[slot] * 35 - invalid[slot] * 10 for slot in _SLOTS}
+    slot_scores = current_scores()
     scores = {role_team[slot]: max(0, slot_scores[slot]) for slot in _SLOTS}
     placements = _placements(role_team, slot_scores)
     winner_slot = max(_SLOTS, key=lambda slot: (slot_scores[slot], collected[slot]))

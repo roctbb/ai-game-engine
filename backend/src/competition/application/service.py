@@ -119,8 +119,8 @@ class CompetitionService:
                 "В текущей версии поддерживается только single_elimination"
             )
         game = self._game_catalog.get_game(data.game_id)
-        if data.tie_break_policy is TieBreakPolicy.REPLAY_THEN_SHARED and game.slug != "ttt_connect5_v1":
-            raise InvariantViolationError("Серия до трёх ничьих доступна для крестиков-ноликов")
+        if data.tie_break_policy is TieBreakPolicy.REPLAY_THEN_SHARED and not self._game_catalog.features_for(game.slug).replay_draws:
+            raise InvariantViolationError("Игра не поддерживает переигровку при ничьей")
         if not game.is_multiplayer:
             raise InvariantViolationError("Соревнование можно создать только для multiplayer игры")
         min_players, max_players = game.match_player_bounds
@@ -195,8 +195,10 @@ class CompetitionService:
                 raise InvariantViolationError("title не может быть пустым")
             competition.title = normalized_title
         if tie_break_policy is not None:
-            if tie_break_policy is TieBreakPolicy.REPLAY_THEN_SHARED and self._game_catalog.get_game(competition.game_id).slug != "ttt_connect5_v1":
-                raise InvariantViolationError("Серия до трёх ничьих доступна для крестиков-ноликов")
+            if tie_break_policy is TieBreakPolicy.REPLAY_THEN_SHARED and not self._game_catalog.features_for(
+                self._game_catalog.get_game(competition.game_id).slug
+            ).replay_draws:
+                raise InvariantViolationError("Игра не поддерживает переигровку при ничьей")
             competition.tie_break_policy = tie_break_policy
         if code_policy is not None:
             competition.code_policy = code_policy

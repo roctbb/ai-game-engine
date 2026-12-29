@@ -39,7 +39,7 @@ export function scoreGap(value: number): string {
 const phaseNames: Record<ShowPhase, string> = {
   intro: 'Ждём начала показа',
   lineup: 'Ведущий представляет участников',
-  selection: 'Закрытый выбор героев',
+  selection: 'Закрытый выбор ролей',
   countdown: 'Обратный отсчёт',
   playing: 'Идёт показ матча',
   result: 'Результат матча',

@@ -34,9 +34,10 @@
   </section>
 </template>
 <script setup lang="ts">
+import { gameProfile } from '../lib/gameProfile';
 import { computed, ref, watch } from 'vue';
 import MarkdownContent from './MarkdownContent.vue';
-import { entrySignature, formatExample, inputExample, knightMoveExample } from '../lib/gameReference';
+import { entrySignature, formatExample, inputExample, moveExampleFor } from '../lib/gameReference';
 import type { ReplayRecord } from '../lib/replayInsights';
 import type { GameDocumentationDto } from '../lib/api';
 const props = defineProps<{
@@ -57,8 +58,9 @@ watch(active, tab => {
   try { if (storageKey.value) sessionStorage.setItem(storageKey.value, tab); } catch { /* Private mode. */ }
 });
 const signature = computed(() => entrySignature(props.template, props.instruction ?? ''));
-const argumentsPreview = computed(() => props.arguments ?? inputExample(signature.value, props.frame, props.slotKey));
-const moveExample = computed(() => props.docs?.slug === 'knight_coins_v1' ? knightMoveExample(props.frame) : '');
+const config = computed(() => gameProfile(props.docs?.slug).reference);
+const argumentsPreview = computed(() => props.arguments ?? inputExample(signature.value, props.frame, props.slotKey, config.value));
+const moveExample = computed(() => moveExampleFor(props.frame, config.value));
 </script>
 <style scoped>
 .agp-reference-content pre.input-example { max-height: none; white-space: pre; overflow-x: auto; }

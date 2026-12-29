@@ -1,0 +1,16 @@
+{
+  "ui": {
+    "replay": {
+      "events": {
+        "hit": "Попадание",
+        "blast_hit": "Попадание",
+        "self_destruct": "Самоуничтожение"
+      },
+      "metrics": {
+        "coins": "Монеты",
+        "shield": "Щит"
+      }
+    },
+    "turns": 300
+  }
+}

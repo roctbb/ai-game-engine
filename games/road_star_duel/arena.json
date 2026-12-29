@@ -1,0 +1,39 @@
+{
+  "ui": {
+    "route": {
+      "label": "После «Перехода через дорогу»",
+      "hint": "Альтернатива ловушкам. Следующую позицию машины вычисляет бот.",
+      "order": 3
+    },
+    "scoreboard": {
+      "legacyWeights": {
+        "collected": 100,
+        "car_hits": -35,
+        "invalid_moves": -8
+      },
+      "labels": {
+        "collected": "собрано",
+        "car_hits": "столкновения",
+        "invalid_moves": "ошибки"
+      }
+    },
+    "replay": {
+      "events": {
+        "star": "Взята звезда",
+        "car_hit": "Столкновение с машиной"
+      },
+      "metrics": {
+        "collected": "Собрано"
+      },
+      "problems": [
+        "car_hit"
+      ]
+    },
+    "reference": {
+      "perPlayer": {
+        "score": "collected"
+      }
+    },
+    "turns": 95
+  }
+}

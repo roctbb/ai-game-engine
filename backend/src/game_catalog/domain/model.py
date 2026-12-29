@@ -6,14 +6,6 @@ from enum import StrEnum
 from shared.kernel import ConflictError, InvariantViolationError, NotFoundError, new_id, utc_now
 
 
-# Removed bundled packages can still have historical matches in the database.
-# Their records stay readable, but must not be offered for new games.
-RETIRED_GAME_SLUGS = frozenset({
-    "archer_duel_lite_v1", "beacon_duel_v1", "blinking_gem_duel_v1",
-    "hill_control_v1", "jump_gem_duel_v1", "relic_delivery_duel_v1", "template_v1",
-})
-
-
 class GameMode(StrEnum):
     SINGLE_TASK = "single_task"
     MULTIPLAYER = "multiplayer"
@@ -100,10 +92,6 @@ class Game:
             min_players_per_match=resolved_min_players,
             max_players_per_match=resolved_max_players,
         )
-
-    @property
-    def is_retired(self) -> bool:
-        return self.slug in RETIRED_GAME_SLUGS
 
     @property
     def is_multiplayer(self) -> bool:

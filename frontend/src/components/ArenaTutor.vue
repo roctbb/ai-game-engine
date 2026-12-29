@@ -33,7 +33,7 @@
           {{ modes[mode] }}. {{ standalone ? 'Без кода и данных хода.' : runId
             ? 'В GeekClass уйдёт код выбранного запуска.'
             : 'С вопросом в GeekClass уйдёт весь открытый файл, включая несохранённые правки.' }}
-          <template v-if="canAskCheck && recent && !selected">
+          <template v-if="attached">
             К вопросу добавятся итоги последней проверки. По кнопке из проверки отправятся и карта хода, и до четырёх сообщений print.
           </template>
           {{ lobbyId ? 'Преподаватель видит переписку.' : '' }}
@@ -79,6 +79,11 @@
         </div>
       </div>
       <form @submit.prevent="send()">
+        <div v-if="attached" class="check-context">
+          <span :title="attached.check.title">Проверка · {{ attached.check.title }}<template v-if="attached.check.turn_number"> · ход {{ attached.check.turn_number }}</template></span>
+          <button type="button" aria-label="Убрать результаты проверки" title="Убрать результаты проверки"
+            @click="detach"><AppIcon name="close" /></button>
+        </div>
         <textarea v-model="question" ref="input" class="form-control" rows="1" maxlength="1200"
           aria-label="Вопрос помощнику" placeholder="Напиши свой вопрос…"
           @keydown.enter="handleEnter"></textarea>
@@ -146,7 +151,7 @@ const selected = computed(() => !standalone.value ? props.selection?.() : undefi
 const greeting = computed(() => {
   if (mode.value === 'debug') return 'Что должно было произойти и что получилось? Давай найдём, где проверить код.';
   if (standalone.value) return 'Спрашивай о правилах своими словами. Могу разобрать ситуацию по шагам и объяснить на примере.';
-  return 'Привет! Спроси о правилах или опиши, что должен делать герой. Я помогу написать функцию, исправить условие и проверить результат.';
+  return 'Привет! Спроси о правилах или опиши, что должен делать бот. Я помогу написать функцию, исправить условие и проверить результат.';
 });
 function sameRun(item: Turn) { return item.run_id === props.runId && item.slot === props.slot; }
 function canJump(item: Turn) {
@@ -353,6 +358,11 @@ onBeforeUnmount(() => {
   document.removeEventListener('scroll', clearSelection, true);
 });
 const canAskCheck = computed(() => available.value && !!props.lobbyId && !standalone.value && !props.runId);
+const attached = computed(() => canAskCheck.value && !selected.value ? recent.value : undefined);
+function detach() {
+  recent.value = undefined;
+  input.value?.focus({ preventScroll: true });
+}
 const canFixCheck = computed(() => canAskCheck.value && mode.value === 'learn');
 const waiting = computed(() => !!pending.value);
 const retryAction = computed(() => {
@@ -387,9 +397,8 @@ defineExpose({ canAskCheck, waiting, rememberCheck, askCheck });
 async function send(action?: 'ask' | 'fix') {
   if (sending || pending.value) return;
   const focus = action ? undefined : selected.value;
-  const context = canAskCheck.value && !focus
-    ? (action === 'fix' ? submitted.value?.context : recent.value)
-    : undefined;
+  const context = !action ? attached.value : canAskCheck.value
+    ? (action === 'fix' ? submitted.value?.context : recent.value) : undefined;
   const prompt = action === 'fix' ? context?.fixQuestion : action ? context?.question : question.value.trim();
   if (!prompt) return;
   const source = !props.runId && !standalone.value ? props.code : undefined;
@@ -559,6 +568,15 @@ async function send(action?: 'ask' | 'fix') {
   padding: 6px 12px;
   border-radius: 12px;
 }
+.check-context {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: .2rem;
+  justify-self: start; max-width: 100%; min-width: 0; border-radius: 1rem;
+  padding-left: .65rem; background: var(--agp-primary-soft); color: var(--agp-primary); font-size: .78rem;
+}
+.check-context span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.check-context button { flex-shrink: 0; border: 0; border-radius: 50%; width: 32px; height: 32px;
+  color: inherit; background: transparent; display: grid; place-items: center; }
+.check-context button:hover { background: var(--incoming); }
 .tutor textarea {
   field-sizing: content; min-height: 44px; max-height: min(132px, 30dvh); resize: none; padding: 10px 16px;
   background: var(--incoming); color: var(--agp-text); border: 1px solid transparent;

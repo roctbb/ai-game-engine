@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ast
+import builtins
+import json
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -10,6 +12,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from game_catalog.application.service import RegisterGameInput
+from game_catalog.domain.features import GameFeatures
 from game_catalog.domain.model import GameMode, SlotDefinition
 from game_catalog.infrastructure.slot_templates import build_slot_template_code
 from shared.kernel import InvariantViolationError
@@ -19,6 +22,8 @@ class ManifestSlot(BaseModel):
     key: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=120)
     required: bool = True
+    function: str | None = Field(default=None, pattern=r"^[a-zA-Z_]\w*$")
+    arity: int | None = Field(default=None, ge=0)
 
 
 class ManifestDemoStrategy(BaseModel):
@@ -34,6 +39,7 @@ class CharacterType(BaseModel):
     model_config = ConfigDict(extra="forbid")
     key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
     title: str = Field(min_length=1, max_length=80)
+    title_accusative: str | None = Field(default=None, min_length=1, max_length=80)
     description: str = Field(max_length=400)
     maximum: int | None = Field(default=None, ge=1)
 
@@ -54,6 +60,7 @@ class TeamPlay(BaseModel):
 
 
 class GameManifest(BaseModel):
+    features: GameFeatures = Field(default_factory=GameFeatures, exclude=True)
     team_play: TeamPlay | None = None
     model_config = ConfigDict(extra="forbid")
 
@@ -172,9 +179,20 @@ class GameManifest(BaseModel):
 
     def to_register_input(self) -> RegisterGameInput:
         min_players, max_players = self.match_player_bounds
+        team_play = self.team_play.model_dump() if self.team_play else None
+        if team_play and any(slot.function for slot in self.slots):
+            # Match the editor's templateSlot. A unique role keeps its template
+            # on changing seats. Repeated or unassigned roles use the seat.
+            lineup = team_play["demo_lineup"]
+            functions = {slot.key: slot.function or team_play["function"] for slot in self.slots}
+            team_play["slot_functions"] = functions
+            team_play["role_functions"] = {
+                role: functions[slot.key] for role, slot in zip(lineup, self.slots, strict=True)
+                if lineup.count(role) == 1
+            }
         return RegisterGameInput(
             slug=self.id,
-            team_play=self.team_play.model_dump() if self.team_play else None,
+            team_play=team_play,
             title=self.title,
             mode=self.normalized_game_mode,
             semver=self.semver,
@@ -239,13 +257,21 @@ def find_game_manifest_path(games_root: Path, game_id: str) -> Path:
     raise InvariantViolationError(f"Manifest для игры {game_id} не найден")
 
 
+def _preview_path(entrypoint: str) -> str:
+    return Path(entrypoint).with_name("preview.json").as_posix()
+
+
 def load_game_manifest(manifest_path: Path) -> GameManifest:
     path = manifest_path.resolve()
     mtime, size = _file_revision(path)
     manifest = _read_manifest(str(path), mtime, size)
-    files = [manifest.engine_entrypoint, *([manifest.renderer_entrypoint] if manifest.renderer_entrypoint else []),
-             *(strategy.path for strategy in manifest.demo_strategies),
-             *(f"templates/{slot.key}.py" for slot in manifest.slots)]
+    files = [
+        "arena.json", "bots/easy.py", "bots/medium.py", manifest.engine_entrypoint,
+        *(strategy.path for strategy in manifest.demo_strategies),
+        *(f"templates/{slot.key}.py" for slot in manifest.slots),
+    ]
+    if manifest.renderer_entrypoint:
+        files += [manifest.renderer_entrypoint, _preview_path(manifest.renderer_entrypoint)]
     dependencies = tuple((str((path.parent / name).resolve()), *_file_revision(path.parent / name))
                          for name in files)
     return _validated_manifest(str(path), mtime, size, dependencies).model_copy(deep=True)
@@ -263,6 +289,8 @@ def _read_manifest(name: str, mtime: int, size: int) -> GameManifest:
         raise InvariantViolationError(f"Manifest должен быть объектом: {manifest_path}")
 
     try:
+        if "features" in raw:
+            raise InvariantViolationError("Возможности игры указываются в arena.json")
         manifest = GameManifest.model_validate(raw)
     except ValidationError as exc:
         raise InvariantViolationError(f"Некорректный manifest {manifest_path}: {exc}") from exc
@@ -281,7 +309,47 @@ def _validated_manifest(name: str, mtime: int, size: int,
     for strategy in manifest.demo_strategies:
         _ensure_package_file(manifest_path.parent, strategy.path, manifest_path)
     _validate_slot_templates(manifest_path.parent, manifest)
-    return manifest
+    profile = manifest_path.with_name("arena.json")
+    levels = tuple(level for level in ("easy", "medium") if (profile.parent / "bots" / f"{level}.py").is_file())
+    try:
+        features = GameFeatures()
+        if profile.exists():
+            _ensure_package_file(manifest_path.parent, "arena.json", manifest_path)
+            features = GameFeatures.model_validate_json(profile.read_bytes(), strict=True)
+        entry = manifest.renderer_entrypoint
+        preview = _preview_path(entry) if entry else None
+        if preview and not (profile.parent / preview).is_file():
+            preview = None
+        features = features.model_copy(update={
+            "bot_levels": (*levels, "hard"),
+            "renderer_entry": entry, "renderer_preview": preview,
+        })
+        bots = features.isolated_bots
+        bounds = (1, 1) if manifest.game_mode is GameMode.SINGLE_TASK else manifest.match_player_bounds
+        if bots is not None and (
+            bots.slots != len(manifest.slots)
+            or (bots.min_players, bots.max_players) != bounds
+            or bots.slots * bots.max_players > 32
+        ):
+            raise ValueError("isolated_bots must match the slots and players (up to 32 processes)")
+        if features.replay_draws and manifest.match_player_bounds != (2, 2):
+            raise ValueError("replay_draws requires a two-player game")
+        aliases = [alias for source in features.diagnostics for alias in source.aliases]
+        if len(aliases) != len(set(aliases)):
+            raise ValueError("diagnostic aliases must be unique")
+    except (ValueError, OSError) as exc:
+        raise InvariantViolationError(f"Некорректный {profile}: {exc}") from exc
+    return manifest.model_copy(update={"features": features})
+
+
+def retired_games(games_root: Path) -> frozenset[str]:
+    path = games_root / "retired.json"
+    if not path.is_file():
+        return frozenset()
+    ids = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(ids, list) or not all(isinstance(item, str) and item for item in ids):
+        raise InvariantViolationError(f"Некорректный {path}")
+    return frozenset(ids)
 
 
 @lru_cache(maxsize=512)
@@ -297,13 +365,10 @@ def _positional_range(args: ast.arguments) -> tuple[int, int | None]:
     return count - len(args.defaults), None if args.vararg else count
 
 
-_ENTRYPOINTS = {"make_move", "make_choice", "choose_cell", "place_tower", "make_support", "bid"}
-
-
 def _documented_arity(instruction: str | None) -> dict[str, int]:
     """Only treat explicit calls with plain parameter names as a contract."""
-    calls = re.findall(r"\b(\w+)\s*\(\s*([a-zA-Z_]\w*(?:\s*,\s*[a-zA-Z_]\w*)*)\s*\)", instruction or "")
-    return {name: args.count(",") + 1 for name, args in calls if name in _ENTRYPOINTS}
+    calls = re.findall(r"\b([a-zA-Z_]\w*)\s*\(\s*([a-zA-Z_]\w*(?:\s*,\s*[a-zA-Z_]\w*)*)?\s*\)", instruction or "")
+    return {name: args.count(",") + 1 if args else 0 for name, args in calls}
 
 
 def _validate_slot_templates(package_root: Path, manifest: GameManifest) -> None:
@@ -312,24 +377,37 @@ def _validate_slot_templates(package_root: Path, manifest: GameManifest) -> None
     for slot in manifest.slots:
         template = package_root / "templates" / f"{slot.key}.py"
         try:
-            # Some games use built-in starters. Check exactly what a new player gets.
+            # Check exactly the source a new player receives from the editor API.
             source = build_slot_template_code(
-                game_slug=manifest.id, slot_key=slot.key, code_api_mode=manifest.code_api_mode,
+                slot_key=slot.key, code_api_mode=manifest.code_api_mode,
                 package_root=package_root,
             )
             functions = _template_functions(source)
-            calls = documented.copy() if len(documented) == 1 else {}
+            name = slot.function or (manifest.team_play.function if manifest.team_play else None)
+            if slot.arity is not None and not name:
+                raise ValueError("для arity необходимо указать function")
+            if name and name not in functions:
+                raise ValueError(f"нет функции {name}")
+            calls = {key: count for key, count in documented.items()
+                     if key == name or (not name and key in functions)}
             for strategy in manifest.demo_strategies:
                 if strategy.slot_key != slot.key:
                     continue
                 expected = _template_functions((package_root / strategy.path).read_text(encoding="utf-8"))
-                for name in _ENTRYPOINTS & expected.keys():
-                    # A demo may accept additional, optional arguments for older engines.
-                    calls[name] = documented.get(name, _positional_range(expected[name].args)[0])
-            if not calls and documented:
-                calls = {name: arity for name, arity in documented.items() if name in functions}
-                if not calls:
-                    raise ValueError("нет функции из инструкции")
+                # Helper functions in a demo are not part of the player API.
+                candidates = {name} if name else (documented.keys() & expected.keys())
+                if not candidates and len(expected) == 1:
+                    candidates = set(expected)
+                for key in candidates:
+                    if key not in expected:
+                        raise ValueError(f"нет функции {key} в примере")
+                    calls[key] = documented.get(key, _positional_range(expected[key].args)[0])
+            if name:
+                calls = {name: slot.arity} if slot.arity is not None else {
+                    name: calls.get(name, _positional_range(functions[name].args)[0])
+                }
+            elif not calls and not template.is_file() and documented.keys() - vars(builtins).keys():
+                raise ValueError("нет функции из инструкции")
             for name, required in calls.items():
                 if name not in functions:
                     raise ValueError(f"нет функции {name}")

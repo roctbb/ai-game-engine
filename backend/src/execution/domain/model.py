@@ -96,7 +96,8 @@ class Run:
 
     def game_package_options(self) -> dict[str, object]:
         """Reuse only the immutable game, never another run's seed or debug settings."""
-        keys = ("package_digest", "engine_entrypoint", "renderer_entrypoint", "code_api_mode", "game_package_dir")
+        keys = ("package_digest", "engine_entrypoint", "renderer_entrypoint", "code_api_mode", "game_package_dir",
+                "training_debug", "diagnostic_sources")
         return {key: self.execution_options[key] for key in keys if key in self.execution_options}
 
     def queue_with_snapshot(self, snapshot: TeamSnapshot) -> None:

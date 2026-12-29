@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { readTurnPackages } from './turnPackages';
+import { readGameProfiles, readTurnPackages } from './turnPackages';
 
 it('publishes Python only on explicit opt-in and discovers new games without a registry', () => {
   const root = mkdtempSync(join(tmpdir(), 'turn-catalog-'));
@@ -30,9 +30,37 @@ it('publishes Python only on explicit opt-in and discovers new games without a r
       grid: 'board', shape: [2, 3], names: { '!': 'Маяк' }, stateName: 'radar', empty: '_', steps: 'paths',
     });
     expect(JSON.stringify(packages)).not.toContain('never shared');
+    writeFileSync(path('manifest.yaml'), '{id: "harbor_v2", engine_entrypoint: "private.py"}');
+    writeFileSync(path('public_rules.py'), 'public rules');
+    writeFileSync(path('tutor_ui.json'), JSON.stringify({ sources: { engine: 'public_rules.py' } }));
+    const custom = readTurnPackages(root);
+    expect(custom.games.harbor_v2).toMatchObject({ engine: 'public rules' });
+    expect(custom.clients.harbor_v2).not.toHaveProperty('sources');
+    expect(JSON.stringify(custom)).not.toContain('never shared');
+    writeFileSync(join(root, 'outside.py'), 'unrelated package');
+    writeFileSync(path('tutor_ui.json'), JSON.stringify({ sources: { engine: '../outside.py' } }));
+    expect(() => readTurnPackages(root)).toThrow('outside the game package');
     writeFileSync(path('tutor_ui.json'), JSON.stringify({ editor: 'invalid' }));
     expect(() => readTurnPackages(root)).toThrow('Unknown map editor');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it('bundles public profiles and renderer paths without leaking internal runtime settings', () => {
+  const root = mkdtempSync(join(tmpdir(), 'profiles-'));
+  try {
+    const path = (name: string) => join(root, 'sample', name);
+    mkdirSync(path('visual'), { recursive: true });
+    writeFileSync(path('manifest.yaml'), 'id: freight\nrenderer_entrypoint: "visual/board.html" # explicit\n');
+    writeFileSync(path('visual/preview.json'), '{}');
+    writeFileSync(path('arena.json'), JSON.stringify({
+      training_debug: true, isolated_bots: { slots: 1 }, diagnostics: [{ aliases: ['internal.py'] }],
+      ui: { replay: { events: { anchor: 'Якорь' } } },
+    }));
+    expect(JSON.parse(JSON.stringify(readGameProfiles(root)))).toEqual({ freight: {
+      rendererEntry: 'visual/board.html', preview: 'visual/preview.json',
+      botLevels: ['hard'], replayDraws: false, replay: { events: { anchor: 'Якорь' } },
+    } });
+  } finally { rmSync(root, { force: true, recursive: true }); }
 });

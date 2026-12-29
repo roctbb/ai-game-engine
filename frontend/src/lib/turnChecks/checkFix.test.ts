@@ -1,3 +1,4 @@
+import games from 'virtual:arena-turn-catalog';
 import { describe, expect, it } from 'vitest';
 import { editLabel } from '../tutor';
 import { prepareTrial, previewCode, testFix } from './checkFix';
@@ -95,12 +96,12 @@ describe('Проверка правки на копии черновика', () 
     expect(prepareTrial(turn, [{ ...scenario, timedOut: true }], undefined, true)?.baseline).toBeUndefined();
   });
   it('не теряет пользовательскую карту и не выдаёт остановленный запуск за результат', async () => {
-    const layout = initial(true);
+    const layout = initial(games.clients.enchanted_forest_v1.editor);
     const custom = { ...scenario, scenario: { ...scenario.scenario!, index: -1 } };
     expect(prepareTrial(custom, [custom])).toBeUndefined();
     const trial = prepareTrial(custom, [custom], layout)!;
     const saved = layout.limit;
-    layout.limit += 1;
+    layout.limit = Number(layout.limit) + 1;
     const task = new AbortController();
     const run: typeof runChecks = async (_, __, ___, signal, receive, progress, catalog, plan) => {
       expect(plan).toMatchObject({ scenario: -1, layout: { limit: saved } });

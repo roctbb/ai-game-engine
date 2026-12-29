@@ -10,11 +10,11 @@ import { computed, ref } from 'vue';
 import { readableMetrics, record, replayMoments } from '../lib/replayInsights';
 import type { ReplayDto, RunDto } from '../lib/api';
 import { runOutcomeTitle, runOutcomeReason } from '../lib/runOutcome';
-const props = defineProps<{ run: RunDto | null; replay: ReplayDto | null; bestScore?: number | null; revision?: number; previous?: RunDto | null }>();
+const props = defineProps<{ gameSlug?: string; run: RunDto | null; replay: ReplayDto | null; bestScore?: number | null; revision?: number; previous?: RunDto | null }>();
 defineEmits<{ (e: 'problem', frame: number): void }>();
 const detailsOpen = ref(false);
 const raw = computed(() => record(props.run?.result_payload?.metrics ?? props.replay?.summary?.metrics ?? props.replay?.summary));
-const metrics = computed(() => readableMetrics(raw.value).slice(0, 8));
+const metrics = computed(() => readableMetrics(raw.value, props.gameSlug).slice(0, 8));
 const comparison = computed(() => {
   const before = record(props.previous?.result_payload?.metrics).score;
   const after = raw.value.score;
@@ -23,7 +23,7 @@ const comparison = computed(() => {
   return `На том же поле: ${delta > 0 ? '+' : ''}${delta} к прошлому счёту`;
 });
 const problem = computed(() => {
-  const moments = replayMoments(props.replay?.events ?? [], props.replay?.frames ?? []);
+  const moments = replayMoments(props.replay?.events ?? [], props.replay?.frames ?? [], props.gameSlug);
   return moments.find(m => m.line) ?? moments.find(m => m.tone === 'error');
 });
 const title = computed(() => runOutcomeTitle(props.run?.status, raw.value));

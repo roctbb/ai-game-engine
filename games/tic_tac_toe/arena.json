@@ -1,0 +1,36 @@
+{
+  "replay_draws": true,
+  "draw_score": 0.5,
+  "diagnostics": [
+    {
+      "aliases": [
+        "bot",
+        "player",
+        "1"
+      ],
+      "error": "compile_error"
+    },
+    {
+      "aliases": [
+        "_enemy_bot",
+        "enemy",
+        "-1"
+      ],
+      "error": "opponent_compile_error"
+    }
+  ],
+  "ui": {
+    "renderer": {
+      "hud": {
+        "tick": "Ход"
+      }
+    },
+    "reference": {
+      "fields": {
+        "field": "board",
+        "role": "next_role"
+      }
+    },
+    "turns": 50
+  }
+}

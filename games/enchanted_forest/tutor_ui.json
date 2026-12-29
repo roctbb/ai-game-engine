@@ -1,5 +1,6 @@
 {
-  "editor": "forest", "focus": [1, 11],
+  "tiles": {"#": "green", "T": "green", "*": "gold", "b": "base", "H": "base", "1": "ice", "2": "ice", "3": "ice"},
+  "editor": "grid", "focus": [1, 11],
   "commandsTitle": "Команды героя",
   "names": {
     ".": "Свободно", "#": "Дерево", "*": "Подарок", "b": "База", "H": "Домик", "T": "Ёлка",

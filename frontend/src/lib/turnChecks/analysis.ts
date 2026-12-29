@@ -129,10 +129,5 @@ export function findings(turns: Turn[], ui: CheckUI): Finding[] {
   }
   for (const [text, { at, count }] of [...groups].sort((a, b) => b[1].count - a[1].count).slice(0, 3))
     list.push({ at, text: (count > 1 ? count + ' × ' : '') + text });
-  if (last.won && last.scenario?.shortest && turns.length > last.scenario.shortest)
-    list.push({
-      at: 0,
-      text: 'Использовано ходов — ' + turns.length + '. Кратчайший путь — ' + last.scenario.shortest + '.',
-    });
   return list;
 }

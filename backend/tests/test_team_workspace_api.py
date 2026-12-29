@@ -155,3 +155,24 @@ def test_workspace_allows_literal_input_text_in_invalid_code(client) -> None:
     slot = next(item for item in workspace.json()["slot_states"] if item["slot_key"] == "agent")
     assert slot["state"] == "filled"
     assert slot["revision"] == 1
+
+
+def test_stale_tab_cannot_overwrite_a_workspace_slot(client):
+    owner = "captain-tabs"
+    team = _create_maze_team(client, captain_user_id=owner, name="Revision check")
+    path = f"/api/v1/teams/{team['team_id']}"
+    headers = team["_headers"]
+
+    def put(code, revision):
+        return client.put(f"{path}/slots/agent", headers=headers, json={
+            "actor_user_id": owner, "code": code, "expected_revision": revision,
+        })
+
+    assert put("print(1)", 0).is_success
+    assert put("print(2)", 1).is_success
+    failed = put("print(3)", 1)
+    assert not failed.is_success
+    assert failed.json()["error"]["code"] == "stale_draft"
+    workspace = client.get(f"{path}/workspace", headers=headers).json()
+    assert workspace["slot_states"][0]["code"] == "print(2)\n"
+    assert put("print(3)", 2).is_success

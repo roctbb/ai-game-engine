@@ -22,6 +22,10 @@ def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     return __import__(name, globals, locals, fromlist, level)
 
 
+GRID_OBSERVATION = True
+BOT_FLAGS = ("board_only", "legacy", "old_ammo")
+
+
 class Bot(TeamBot):
     def __init__(self, source, player, events, *, load_code=exec):
         super().__init__(player, events)

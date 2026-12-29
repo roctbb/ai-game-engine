@@ -55,7 +55,14 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     _ensure_food(rng, foods, snakes, alive, _INITIAL_FOOD)
 
     turns = 0
-    frames = [_frame(0, "running", snakes, alive, eaten, invalid, foods, directions, role_team, role_name, deaths, respawn_in)]
+
+    def current_scores() -> dict[str, int]:
+        return {
+            role: eaten[role] * 100 + len(snakes[role]) * 5 + max_length[role] * 3 - deaths[role] * 25 - invalid[role] * 10
+            for role in _ROLES
+        }
+
+    frames = [_frame(0, "running", snakes, alive, eaten, invalid, foods, directions, role_team, role_name, deaths, respawn_in, slot_scores=current_scores())]
 
     finish_reason = "turn_limit"
     for turn in range(_MAX_TURNS):
@@ -137,14 +144,11 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
         _ensure_food(rng, foods, snakes, alive, _MIN_FOOD)
 
         turns = turn + 1
-        frames.append(_frame(turns, "running", snakes, alive, eaten, invalid, foods, directions, role_team, role_name, deaths, respawn_in, death_events=death_events, dropped_food=dropped_food))
+        frames.append(_frame(turns, "running", snakes, alive, eaten, invalid, foods, directions, role_team, role_name, deaths, respawn_in, death_events=death_events, dropped_food=dropped_food, slot_scores=current_scores()))
     else:
         finish_reason = "turn_limit"
 
-    role_scores = {
-        role: eaten[role] * 100 + len(snakes[role]) * 5 + max_length[role] * 3 - deaths[role] * 25 - invalid[role] * 10
-        for role in _ROLES
-    }
+    role_scores = current_scores()
     scores = {role_team[role]: max(0, role_scores[role]) for role in _ROLES}
     placements = _placements(role_team, role_scores)
     best_score = max(role_scores.values())

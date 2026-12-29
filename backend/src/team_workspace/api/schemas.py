@@ -12,6 +12,7 @@ class CreateTeamRequest(BaseModel):
 
 
 class UpdateSlotCodeRequest(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=0)
     actor_user_id: str = Field(min_length=1, max_length=120)
     code: str = Field(min_length=1, max_length=50000)
 

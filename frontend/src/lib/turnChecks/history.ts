@@ -56,3 +56,39 @@ export function saveHistory(scope: string, attempts?: Attempt[]): Promise<Attemp
     };
   });
 }
+
+// Compare only the public replay. Never store draft source, debug input or logs.
+export function firstDifference(left: Recording, right: Recording) {
+  const count = Math.max(left.frames.length, right.frames.length);
+  for (let index = 0; index < count; index++) {
+    const a = left.frames[index], b = right.frames[index];
+    if (!a || !b) return { index, text: 'Одна попытка уже завершилась' };
+    if (a.start.join() !== b.start.join()) return { index, text: 'Разные начальные позиции' };
+    if (a.command !== b.command) return { index, text: a.command + ' → ' + b.command };
+    if (a.end.join() !== b.end.join()) return { index, text: 'Разные позиции после хода' };
+    if (a.board.length !== b.board.length || a.board.some((col, x) => col !== b.board[x]))
+      return { index, text: 'Изменилось поле' };
+    if (a.note !== b.note) return { index, text: 'Разные результаты хода' };
+  }
+  if (count && (left.status !== right.status || left.won !== right.won))
+    return { index: count - 1, text: left.status + ' → ' + right.status };
+  return undefined;
+}
+
+const plurals = new Intl.PluralRules('ru');
+export function moves(n: number) {
+  const form = plurals.select(n);
+  return n + ' ' + (form === 'one' ? 'ход' : form === 'few' ? 'хода' : 'ходов');
+}
+
+export function moveBudget(used: number, limit: number) {
+  return used + ' из ' + limit + (plurals.select(limit) === 'one' ? ' хода' : ' ходов');
+}
+
+export function pathSummary(path: Turn[]) {
+  const last = path.at(-1), shortest = last?.scenario?.shortest;
+  if (shortest == null || !last) return '';
+  const delta = path.length - shortest;
+  if (!last.won || delta < 0) return 'минимум ' + moves(shortest);
+  return delta === 0 ? 'оптимально' : '+' + moves(delta) + ' к минимуму ' + shortest;
+}

@@ -23,12 +23,15 @@ team_play:
   character_types:
     - key: deer
       title: Олень
+      title_accusative: Оленя
       description: Доставляет до 2 подарков. Может шагать по диагонали. Не лепит снежки.
     - key: elf
       title: Эльф
+      title_accusative: Эльфа
       description: Расчищает сугробы и прикрывает команду. Несёт до 3 подарков и 3 снежков. Бросает по прямой на 5 клеток.
     - key: grinch
       title: Гринч
+      title_accusative: Гринча
       description: Ставит сугробы на 45 ходов. Свои герои проходят сквозь них. Несёт до 10 снежков и бросает на 8 клеток, в том числе по диагонали. Подарки не берёт. В команде до двух Гринчей.
       maximum: 2
   demo_lineup: [deer, elf, grinch]

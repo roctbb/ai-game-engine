@@ -1,0 +1,28 @@
+{
+  "ui": {
+    "scoreboard": {
+      "entities": "teams",
+      "stun": "runner_frozen",
+      "legacyWeights": {
+        "stars_collected": 120,
+        "catches": 180
+      },
+      "labels": {
+        "stars_collected": "звёзды",
+        "catches": "поимки",
+        "runner_frozen": "заморозка"
+      }
+    },
+    "replay": {
+      "events": {
+        "star": "Взята звезда",
+        "caught": "Игрок пойман",
+        "runner_frozen": "Заморозка"
+      },
+      "problems": [
+        "caught"
+      ]
+    },
+    "turns": 110
+  }
+}

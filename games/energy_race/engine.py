@@ -40,7 +40,11 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     collected = {slot: 0 for slot in _SLOTS}
     invalid = {slot: 0 for slot in _SLOTS}
     turns = 0
-    frames = [_frame(0, "running", positions, walls, energy, chargers, batteries, collected, invalid, labels=role_name)]
+
+    def current_scores() -> dict[str, int]:
+        return {slot: collected[slot] * 100 + batteries[slot] - invalid[slot] * 10 for slot in _SLOTS}
+
+    frames = [_frame(0, "running", positions, walls, energy, chargers, batteries, collected, invalid, labels=role_name, slot_scores=current_scores())]
 
     for turn in range(_MAX_TURNS):
         if not energy:
@@ -75,10 +79,10 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
                 events.append({"type": "energy", "tick": turn + 1, "slot": slot})
 
         turns = turn + 1
-        frames.append(_frame(turns, "running", positions, walls, energy, chargers, batteries, collected, invalid, labels=role_name))
+        frames.append(_frame(turns, "running", positions, walls, energy, chargers, batteries, collected, invalid, labels=role_name, slot_scores=current_scores()))
 
     compile_errors = {slot: err for slot, (_fn, err) in bots.items() if err}
-    slot_scores = {slot: collected[slot] * 100 + batteries[slot] - invalid[slot] * 10 for slot in _SLOTS}
+    slot_scores = current_scores()
     scores = {role_team[slot]: max(0, slot_scores[slot]) for slot in _SLOTS}
     placements = _placements(role_team, slot_scores)
     metrics: dict[str, object] = {

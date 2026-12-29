@@ -1,0 +1,20 @@
+{
+  "ui": {
+    "renderer": {
+      "hud": {
+        "score": "Счёт",
+        "tick": "Ход"
+      }
+    },
+    "replay": {
+      "events": {
+        "base_destroyed": "База разрушена",
+        "enemy_leaked": "Прорыв противника",
+        "tower_built": "Построена башня"
+      },
+      "problems": [
+        "enemy_leaked"
+      ]
+    }
+  }
+}

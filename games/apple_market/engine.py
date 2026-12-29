@@ -61,7 +61,11 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     turns = 0
     winner_slot: str | None = None
     apples_spawned_total = len(apples)
-    frames = [_frame(0, "running", active_slots, positions, walls, apples, carrying, delivered, base_apples, juice, invalid, frozen, throws, apples_spawned_total, labels=role_name)]
+
+    def current_scores() -> dict[str, int]:
+        return {slot: juice[slot] * 1000 + base_apples[slot] * 120 + delivered[slot] * 10 + carrying[slot] * 30 + throws[slot] * 5 - invalid[slot] * 10 for slot in active_slots}
+
+    frames = [_frame(0, "running", active_slots, positions, walls, apples, carrying, delivered, base_apples, juice, invalid, frozen, throws, apples_spawned_total, labels=role_name, slot_scores=current_scores())]
 
     for turn in range(_MAX_TURNS):
         print_context["tick"] = turn
@@ -163,12 +167,12 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
                     "cells": [{"x": x, "y": y} for x, y in spawned_apples],
                 })
         turns = turn + 1
-        frames.append(_frame(turns, "finished" if winner_slot else "running", active_slots, positions, walls, apples, carrying, delivered, base_apples, juice, invalid, frozen, throws, apples_spawned_total, labels=role_name, projectiles=throw_events, spawned_apples=spawned_apples, winner_slot=winner_slot))
+        frames.append(_frame(turns, "finished" if winner_slot else "running", active_slots, positions, walls, apples, carrying, delivered, base_apples, juice, invalid, frozen, throws, apples_spawned_total, labels=role_name, projectiles=throw_events, spawned_apples=spawned_apples, winner_slot=winner_slot, slot_scores=current_scores()))
         if winner_slot is not None:
             break
 
     compile_errors = {slot: err for slot, (_fn, err) in bots.items() if err}
-    slot_scores = {slot: juice[slot] * 1000 + base_apples[slot] * 120 + delivered[slot] * 10 + carrying[slot] * 30 + throws[slot] * 5 - invalid[slot] * 10 for slot in active_slots}
+    slot_scores = current_scores()
     scores = {role_team[slot]: max(0, slot_scores[slot]) for slot in active_slots}
     placements = _placements(active_slots, role_team, slot_scores)
     best_slot = winner_slot or max(active_slots, key=lambda slot: (slot_scores[slot], juice[slot], base_apples[slot], delivered[slot]))

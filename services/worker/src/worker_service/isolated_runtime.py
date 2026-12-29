@@ -1,4 +1,4 @@
-"""One private process per winter hero. Only the judge owns the match.
+"""One private process per player slot. Only the judge owns the match.
 
 Started with -I and an anonymous context file. Fork before reading that file,
 then close every inherited descriptor in the players. The judge sends trusted
@@ -8,6 +8,7 @@ marshal or pickle. Replies are a command index plus optional bounded diagnostics
 
 from __future__ import annotations
 
+import ast
 import gc
 import importlib
 import json
@@ -34,13 +35,15 @@ else:
 
 MAX_REPLY = 192 * 1024
 WALL_SECONDS = 2.5
-FLAGS = ("board_only", "legacy", "old_ammo")
 EVENTS = {"bot_timeout", "bot_error", "bot_print"}
 
 
 def commands_for(game, player):
     commands = game["COMMANDS"]
-    return sorted(commands[player["role"]] if isinstance(commands, dict) else commands)
+    choices = sorted(commands[player["role"]] if isinstance(commands, dict) else commands)
+    if not 1 <= len(choices) <= 255 or game.get("IDLE_COMMAND", "stay") not in choices:
+        raise ValueError("Expected 1–255 commands including the idle command")
+    return choices
 
 
 def reply(index, events, disabled):
@@ -62,9 +65,12 @@ def reply(index, events, disabled):
 
 
 def load_game(engine):
-    path, code = engine
-    namespace = {"__file__": path, "__name__": "winter_engine"}
+    path, code, legacy_flags = engine
+    namespace = {"__file__": path, "__name__": "isolated_engine", "BOT_FLAGS": legacy_flags}
     exec(code, namespace)  # noqa: S102 - packaged engine under the game filter
+    flags = namespace["BOT_FLAGS"]
+    if len(flags) > 7 or any(not key.isidentifier() or key.startswith("_") for key in flags):
+        raise ValueError("Invalid bot flags")
     return namespace
 
 
@@ -103,14 +109,20 @@ def player_main(channel, engine, sandbox):
     source, player = receive()
     commands = commands_for(game, player)
     events = []
+    game["Bot"].idle_command = game.get("IDLE_COMMAND", "stay")
     bot = game["Bot"](source, player, events, load_code=checked_exec)
     reply(
-        sum(1 << i for i, key in enumerate(FLAGS) if getattr(bot, key, False)), events, bot.disabled
+        sum(1 << i for i, key in enumerate(game["BOT_FLAGS"]) if getattr(bot, key, False)), events, bot.disabled
     )
     while not bot.disabled:
-        tick, x, y, observation = receive()
-        columns, *state = marshal.loads(observation)
-        action = bot.choose(tick, x, y, [list(col) for col in columns], *state)
+        message = receive()
+        if len(message) == 2:
+            tick, args = message
+        else:
+            tick, x, y, observation = message
+            columns, *state = marshal.loads(observation)
+            args = (x, y, [list(col) for col in columns], *state)
+        action = bot.choose(tick, *args)
         reply(commands.index(action), events, bot.disabled)
 
 
@@ -185,24 +197,28 @@ def spawn(engine, sandbox):
 
 def bot_factory(game, channels):
     available = iter(channels)
-    # The forest supplies one shared view per team per tick. The sleigh game
-    # supplies a different view for every role, including legacy signatures.
+    # A shared observation may only be reused if the judge explicitly opts in.
+    idle = game.get("IDLE_COMMAND", "stay")
     shared_view = game.get("SHARED_TEAM_VIEW", False)
+    # Optional compact encoding for the (x, y, character grid, ...) protocol.
+    # Older judges opted into it implicitly via SHARED_TEAM_VIEW.
+    grid_view = game.get("GRID_OBSERVATION", shared_view)
     views = {}
 
     class RemoteBot(TeamBot):
         """Keep debug snapshots and event attribution on the judge side."""
 
         choose = game["Bot"].choose
+        idle_command = idle
 
         def __init__(self, source, player, events):
             super().__init__(player, events)
             self.channel = next(available)
             self.commands = commands_for(game, player)
             self.warnings = 0
-            identity = {k: player[k] for k in ("team_id", "slot", "role")}
+            identity = {k: player[k] for k in ("team_id", "slot", "role") if k in player}
             flags = self.exchange((source, identity), loading=True)
-            for i, key in enumerate(FLAGS):
+            for i, key in enumerate(game["BOT_FLAGS"]):
                 setattr(self, key, bool(flags & (1 << i)))
 
         def call(self, fn, *, loading=False):
@@ -210,7 +226,10 @@ def bot_factory(game, channels):
             # wall deadline covering the whole request including the response.
             return fn()
 
-        def move(self, x, y, field, *state):
+        def move(self, *args):
+            if not grid_view:
+                return self.exchange((self.tick, args))
+            x, y, field, *state = args
             team = self.player["team_id"]
             cached = views.get(team)
             if shared_view and cached and cached[0] == self.tick:
@@ -256,20 +275,35 @@ def bot_factory(game, channels):
                 if raw:
                     self.diagnostics(raw, loading)
                 if loading:
-                    if index >= 1 << len(FLAGS):
+                    if index >= 1 << len(game["BOT_FLAGS"]):
                         raise ValueError
                     return index
-                return "stay" if self.disabled else self.commands[index]
+                return idle if self.disabled else self.commands[index]
             except (OSError, EOFError, ValueError, IndexError, RecursionError):
                 self.disabled = True
                 self.replay_status = {"reason": "runtime", "turn": self.turn, "disabled": True}
                 self.event("bot_error", "Нет корректного ответа от процесса игрока. Бот отключён.")
-                return 0 if loading else "stay"
+                return 0 if loading else idle
             finally:
                 if self.disabled:
                     self.channel.close()
 
     return RemoteBot
+
+
+def legacy_bot_flags(source):
+    """Old isolated packages initialized compatibility flags directly in Bot.__init__."""
+    if b"BOT_FLAGS" in source:
+        return ()
+    return tuple(
+        target.attr
+        for cls in ast.parse(source).body if isinstance(cls, ast.ClassDef) and cls.name == "Bot"
+        for fn in cls.body if isinstance(fn, ast.FunctionDef) and fn.name == "__init__"
+        for node in fn.body if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant) and node.value.value is False
+        for target in node.targets if isinstance(target, ast.Attribute)
+        and isinstance(target.value, ast.Name) and target.value.id == "self"
+    )
 
 
 def main():
@@ -280,7 +314,9 @@ def main():
     # instructions run until the process-specific seccomp policy is active.
     for name in ("ast", "dataclasses", "typing", "random", "copy", "math", "heapq"):
         importlib.import_module(name)
-    engine = engine, compile(Path(engine).read_bytes(), engine, "exec", dont_inherit=True)
+    source = Path(engine).read_bytes()
+    engine = engine, compile(source, engine, "exec", dont_inherit=True), legacy_bot_flags(source)
+    del source
     gc.freeze()
     try:
         for _ in range(int(count)):
@@ -295,7 +331,7 @@ def main():
             context = json.load(stream)
         game = load_game(engine)
         if "bot_factory" not in game["run"].__code__.co_varnames:
-            raise RuntimeError("Frozen winter package requires an updated engine")
+            raise RuntimeError("Frozen isolated package requires an updated engine")
         result = game["run"](context, bot_factory=bot_factory(game, channels))
     finally:
         for channel in channels:

@@ -39,8 +39,8 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { boundedPreview, readableMetrics, record, replayMoments, type ReplayRecord } from '../lib/replayInsights';
-const props = withDefaults(defineProps<{ frames: ReplayRecord[]; events: ReplayRecord[]; frameIndex: number; locked?: boolean; actorNames?: Record<string, string> }>(), { locked: false, actorNames: () => ({}) });
+import { boundedPreview, readableMetrics, record, type ReplayMoment, type ReplayRecord } from '../lib/replayInsights';
+const props = withDefaults(defineProps<{ gameSlug?: string; moments: ReplayMoment[]; frames: ReplayRecord[]; events: ReplayRecord[]; frameIndex: number; locked?: boolean; actorNames?: Record<string, string> }>(), { locked: false, actorNames: () => ({}) });
 defineEmits<{ (e: 'seek', frame: number): void; (e: 'line', location: { line: number; role?: string }): void; (e: 'pause'): void }>();
 const active = ref('events');
 const errorsOnly = ref(false);
@@ -49,9 +49,8 @@ const tabs = [{ id: 'events', label: 'События' }, { id: 'state', label: '
 const currentTick = computed(() => Number(props.frames[props.frameIndex]?.tick ?? props.frameIndex));
 const frame = computed(() => record(props.frames[props.frameIndex]?.frame));
 const position = computed(() => typeof record(frame.value.position).x === 'number' ? record(frame.value.position) : null);
-const metrics = computed(() => readableMetrics(frame.value));
-const moments = computed(() => replayMoments(props.events.filter(e => !props.locked || Number(e.tick ?? 0) <= currentTick.value), props.frames));
-const filtered = computed(() => moments.value.filter(m => (!props.locked || m.frame <= props.frameIndex) && (!errorsOnly.value || m.tone === 'error')));
+const metrics = computed(() => readableMetrics(frame.value, props.gameSlug));
+const filtered = computed(() => props.moments.filter(m => (!props.locked || m.frame <= props.frameIndex) && (!errorsOnly.value || m.tone === 'error')));
 const eventCountLabel = computed(() => `${filtered.value.length} ${{ one: 'событие', few: 'события', many: 'событий', other: 'события', zero: 'событий', two: 'события' }[new Intl.PluralRules('ru').select(filtered.value.length)]}`);
 const visible = computed(() => filtered.value.slice(0, limit.value));
 const hasDebug = computed(() => props.events.some(e => e.type === 'debug_snapshot'));

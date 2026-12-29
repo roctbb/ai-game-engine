@@ -42,7 +42,7 @@
           <AppIcon name="check" />Я готов · {{ rules.titles[chosen] }}
         </button>
         <div v-else class="confirmed ready" role="status"><AppIcon name="lock" />Выбор зафиксирован · {{ rules.titles[chosen] }}</div>
-        <p v-if="!confirmed" class="hint">После подтверждения сменить героя нельзя. Если время истечёт, сыграет выбранная программа.</p>
+        <p v-if="!confirmed" class="hint">После подтверждения сменить роль нельзя. Если время истечёт, сыграет выбранная программа.</p>
         <p v-if="problem" role="alert" class="problem">{{ problem }}</p>
       </div>
       <div>

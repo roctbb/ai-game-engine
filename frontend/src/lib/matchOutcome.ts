@@ -1,3 +1,5 @@
+import { gameProfile } from './gameProfile';
+
 /** A match draw is separate from a tournament decision about who advances. */
 export function isMatchDraw(
   gameSlug: string | undefined,
@@ -7,8 +9,9 @@ export function isMatchDraw(
 ): boolean {
   if (metrics?.draw === true) return true;
   const participants = [...new Set(teamIds.filter(Boolean))];
-  return gameSlug === 'ttt_connect5_v1' && participants.length > 1 &&
-    participants.every(teamId => scores[teamId] === 0.5);
+  const score = gameProfile(gameSlug).drawScore;
+  return typeof score === 'number' && participants.length > 1 &&
+    participants.every(teamId => scores[teamId] === score);
 }
 
 export function matchScoreLabel(score: number | null): string {

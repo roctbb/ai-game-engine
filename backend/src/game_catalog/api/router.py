@@ -234,7 +234,6 @@ def get_game_templates(
             code=build_slot_template_code(
                 slot_key=slot.key,
                 code_api_mode=code_api_mode,
-                game_slug=game.slug,
                 package_root=manifest_path.parent if manifest is not None else None,
             ),
         )
@@ -259,6 +258,14 @@ def get_game_docs(
 ) -> GameDocumentationResponse:
     game = container.game_catalog.get_game(game_id)
     return _read_game_docs(game, include_readme=True)
+
+
+@public_docs_router.get("/presentation")
+def public_presentations(
+    container: ServiceContainer = Depends(get_container),
+) -> dict[str, dict[str, object]]:
+    """Also serves new packages installed after the current browser bundle was built."""
+    return container.game_catalog.presentations()
 
 
 @public_docs_router.get("/{game_slug}/docs")

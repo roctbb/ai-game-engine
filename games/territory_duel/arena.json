@@ -1,0 +1,20 @@
+{
+  "ui": {
+    "scoreboard": {
+      "legacyWeights": {
+        "area": 10,
+        "invalid_moves": -3
+      },
+      "labels": {
+        "area": "площадь",
+        "invalid_moves": "ошибки"
+      }
+    },
+    "replay": {
+      "events": {
+        "no_moves": "Нет доступных ходов"
+      }
+    },
+    "turns": 180
+  }
+}

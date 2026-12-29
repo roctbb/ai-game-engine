@@ -24,7 +24,7 @@ def play_scenario(source, role, case, layout=None):
         if step == 1:
             bot = game.bots[index] = Bot(source, hero, game.events)
             if not bot.disabled and not callable(bot.move):
-                frame["error"] = dict(kind="runtime", message="Не найдена функция make_move(x, y, field, state).")
+                frame["error"] = dict(kind="runtime", message="Не найдена функция хода из инструкции.")
                 yield "result", frame
                 return
         commands = game.actions()
@@ -33,11 +33,12 @@ def play_scenario(source, role, case, layout=None):
             frame["error"] = bot.failure or dict(kind="runtime", message="Превышено время на ход.")
             yield "result", frame
             return
-        score = game.scores()["A"]
+        team = hero["team_id"]
+        score = game.scores()[team]
         scenarios.advance(game, index, case, commands, frame)
         updated = scenarios.observe(game, index, meta)
         frame["post"] = updated.get("input", updated["state"])
-        frame.update(command=commands[index], end=hero["pos"], points=game.scores()["A"] - score)
+        frame.update(command=commands[index], end=hero["pos"], points=game.scores()[team] - score)
         yield "result", frame
         if frame["won"] or frame.get("stop"):
             return

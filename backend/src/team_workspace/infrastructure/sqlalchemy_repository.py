@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
 
@@ -22,6 +23,18 @@ class SqlAlchemyTeamRepository:
         with self._session_factory() as session:
             row = session.get(WorkspaceTeamOrm, team_id)
             return None if row is None else _map_team_from_orm(row)
+
+    def edit(self, team_id: str, change: Callable[[Team], None]) -> Team | None:
+        # All slots live in the same JSON column. Lock before reading, so two
+        # concurrent writes to different slots also preserve one another.
+        with self._session_factory.begin() as session:
+            row = session.get(WorkspaceTeamOrm, team_id, with_for_update=True)
+            if row is None:
+                return None
+            team = _map_team_from_orm(row)
+            change(team)
+            session.merge(_map_team_to_orm(team))
+            return team
 
     def team_names(self, ids: set[str]) -> dict[str, str]:
         query = select(WorkspaceTeamOrm.team_id, WorkspaceTeamOrm.name).where(WorkspaceTeamOrm.team_id.in_(ids))

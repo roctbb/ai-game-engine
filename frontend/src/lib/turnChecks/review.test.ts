@@ -136,26 +136,26 @@ describe('Контекст правого чата', () => {
 
 describe('Своя карта', () => {
   it('сохраняет обязательные объекты и различает берега у поворота', () => {
-    const map = initial(false);
-    expect(paint(map, false, 'hero1', [0, 1])).toBeTruthy();
-    expect(paint(map, false, 'tree', [2, 9])).toBeTruthy();
-    expect(paint(map, false, 'block', [4, 8])).toBe('');
-    expect(paint(map, false, 'block', [14, 8])).toBe('');
-    expect(marker(map, false, [4, 8])).toBe('w');
-    expect(marker(map, false, [14, 8])).toBe('W');
-    expect(paint(map, false, 'hero0', [14, 8])).toBeTruthy();
+    const map = initial(river.editor);
+    expect(paint(map, river.editor!, 'actor:1', [0, 1])).toBeTruthy();
+    expect(paint(map, river.editor!, 'trees', [2, 9])).toBeTruthy();
+    expect(paint(map, river.editor!, 'blocks', [4, 8])).toBe('');
+    expect(paint(map, river.editor!, 'blocks', [14, 8])).toBe('');
+    expect(marker(map, river.editor!, [4, 8])).toBe('w');
+    expect(marker(map, river.editor!, [14, 8])).toBe('W');
+    expect(paint(map, river.editor!, 'actor:0', [14, 8])).toBeTruthy();
   });
   it('не разрешает застроить домик, героя и поляну', () => {
-    const map = initial(true);
+    const map = initial(forest.editor);
     for (const pos of [
       [2, 2],
       [5, 3],
       [15, 15],
     ] as [number, number][])
-      expect(paint(map, true, 'block', pos)).toBeTruthy();
-    expect(paint(map, true, 'block', [9, 3])).toBe('');
+      expect(paint(map, forest.editor!, 'blocks', pos)).toBeTruthy();
+    expect(paint(map, forest.editor!, 'blocks', [9, 3])).toBe('');
     expect(map.giftsAt).toEqual([]);
-    expect(paint(map, true, 'erase', [9, 3])).toBe('');
-    expect(marker(map, true, [9, 3])).toBe('.');
+    expect(paint(map, forest.editor!, 'erase', [9, 3])).toBe('');
+    expect(marker(map, forest.editor!, [9, 3])).toBe('.');
   });
 });

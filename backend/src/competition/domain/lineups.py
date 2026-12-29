@@ -35,7 +35,7 @@ class LineupRules:
 
     def validate(self, roles: dict[str, str]) -> None:
         if set(roles) != set(self.slots) or not set(roles.values()) <= self.titles.keys():
-            raise InvariantViolationError("Проверьте состав команды и типы героев")
+            raise InvariantViolationError("Проверьте состав команды и выбранные роли")
         for key, limit in self.limits.items():
             if list(roles.values()).count(key) > limit:
                 raise InvariantViolationError(f"Достигнут лимит для роли «{self.titles[key]}» — {limit}")

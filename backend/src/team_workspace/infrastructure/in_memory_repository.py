@@ -1,17 +1,29 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from threading import RLock
+
 from team_workspace.domain.model import Team, TeamSnapshot
 
 
 class InMemoryTeamRepository:
     def __init__(self) -> None:
         self._items: dict[str, Team] = {}
+        self._lock = RLock()
 
     def save(self, team: Team) -> None:
-        self._items[team.team_id] = team
+        with self._lock:
+            self._items[team.team_id] = team
 
     def get(self, team_id: str) -> Team | None:
         return self._items.get(team_id)
+
+    def edit(self, team_id: str, change: Callable[[Team], None]) -> Team | None:
+        with self._lock:
+            team = self._items.get(team_id)
+            if team is not None:
+                change(team)
+            return team
 
     def team_names(self, ids: set[str]) -> dict[str, str]:
         return {key: item.name for key in ids if (item := self._items.get(key))}

@@ -1,0 +1,35 @@
+{
+  "ui": {
+    "route": {
+      "label": "На выбор",
+      "hint": "После гонки за кристаллами попробуйте ловушки. Их следующий ход виден на карте.",
+      "order": 2
+    },
+    "scoreboard": {
+      "legacyWeights": {
+        "collected": 100,
+        "trap_hits": -35,
+        "invalid_moves": -10
+      },
+      "labels": {
+        "collected": "собрано",
+        "trap_hits": "ловушки",
+        "invalid_moves": "ошибки"
+      }
+    },
+    "replay": {
+      "events": {
+        "coin": "Подобрана монета",
+        "trap": "Ловушка"
+      },
+      "metrics": {
+        "coins": "Монеты",
+        "collected": "Собрано"
+      },
+      "problems": [
+        "trap"
+      ]
+    },
+    "turns": 100
+  }
+}

@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from identity.domain.model import UserRole
-from shared.kernel import ForbiddenError, InvariantViolationError, NotFoundError, new_id
+from shared.kernel import ForbiddenError, InvariantViolationError, NotFoundError, StaleDraftError, new_id
 from team_workspace.domain.model import Team
 from training_lobby.domain.model import CrestId, LobbyAccess, LobbyStatus
 
@@ -62,6 +62,13 @@ def validate_source(source, function):
         any(isinstance(node, ast.FunctionDef) and node.name == function for node in tree.body),
         f"Добавьте функцию {function}",
     )
+
+
+def validate_role_source(source: str, config: dict, character: str, slot: str) -> None:
+    function = (config.get("role_functions", {}).get(character)
+                or config.get("slot_functions", {}).get(slot)
+                or config["function"])
+    validate_source(source, function)
 
 
 def cover_draft_key(slot: str) -> str:
@@ -206,11 +213,11 @@ class Roster:
             raise ForbiddenError("Программы участников доступны преподавателю и администратору")
         state = self.lobby.teams.get(team_id)
         if state is None or slot not in self.slots:
-            raise NotFoundError("Такого персонажа в лобби нет")
+            raise NotFoundError("Такой роли в лобби нет")
         team = self.workspace.get_team(team_id)
         role = team.lineup["characters"].get(slot)
         if not role:
-            raise NotFoundError("Участник ещё не выбрал персонажа")
+            raise NotFoundError("Участник ещё не выбрал роль")
         published = team.slots.get(slot)
         author = team.lineup["authors"].get(slot)
         draft = None
@@ -341,7 +348,7 @@ class Roster:
             team = deepcopy(self.workspace.get_team(tid))
             captain = team.captain_user_id == self.actor
             if action in ("choose", "draft", "publish", "leave"):
-                require(own == tid, "Можно изменять только своего персонажа")
+                require(own == tid, "Можно изменять только свою программу")
             elif not captain and not self.staff:
                 raise ForbiddenError("Действие доступно капитану")
             training = lobby.teams[tid].training_only
@@ -355,7 +362,7 @@ class Roster:
             draft_key = request.slot
             if action in ("choose", "draft", "publish"):
                 if training:
-                    require(request.slot in me["positions"], "Выберите персонажа команды")
+                    require(request.slot in me["positions"], "Выберите место в команде")
                     me = me["positions"][request.slot]
                 elif request.slot:
                     require(
@@ -420,13 +427,13 @@ class Roster:
                     (r for r in self.config["character_types"] if r["key"] == request.character),
                     None,
                 )
-                require(role, "Неизвестный тип персонажа")
+                require(role, "Неизвестная роль")
                 if me.get("character") == request.character:
                     return
                 require(
                     not role.get("maximum")
                     or list(characters.values()).count(request.character) < role["maximum"],
-                    "Достигнут лимит персонажей этого типа",
+                    "Лимит этой роли исчерпан",
                 )
                 team.switch_character(
                     me["slot"], request.character,
@@ -442,18 +449,16 @@ class Roster:
                         not training and self.config.get("closed_lineups")
                         and me.get("character") and me["character"] != request.character
                         and any(r["key"] == request.character for r in self.config["character_types"]),
-                        "Запасная программа для этого героя недоступна",
+                        "Для этой роли недоступна запасная программа",
                     )
                 else:
                     require(
                         me.get("character") == request.character,
-                        "Персонаж изменился, обновите страницу",
+                        "Роль изменилась, обновите страницу",
                     )
                 revision, code = self.repo.draft(lobby.lobby_id, self.actor, request.character, draft_key)
-                require(
-                    request.revision == revision,
-                    "Черновик изменён в другой вкладке. Скопируйте свой код и обновите страницу",
-                )
+                if request.revision != revision:
+                    raise StaleDraftError()
                 if action == "draft":
                     self.repo.save_draft(
                         lobby.lobby_id,
@@ -464,7 +469,7 @@ class Roster:
                         draft_key,
                     )
                     return
-                validate_source(code, self.config["function"])
+                validate_role_source(code, self.config, request.character, me["slot"])
                 if request.reserve:
                     team.publish_reserve(me["slot"], request.character, code, revision)
                 else:

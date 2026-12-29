@@ -56,20 +56,22 @@ def visible_result_payload(
         slots = list(metrics["slot_scores"])
     if isinstance(slots, list) and len(slots) == len(ordered_teams):
         aliases.update(str(slot) for slot, team_id in zip(slots, ordered_teams) if team_id in own_teams)
-    # Connect-five predates team-scoped diagnostics and uses two fixed source slots.
-    is_connect5 = bool(ordered_teams) and container.game_catalog.get_game(run.game_id).slug == "ttt_connect5_v1"
+    # Older packages attribute diagnostics by participant order instead of team id.
+    sources = run.execution_options.get("diagnostic_sources")
+    if sources is None and ordered_teams:
+        game = container.game_catalog.get_game(run.game_id)
+        sources = [item.model_dump() for item in container.game_catalog.features_for(game.slug).diagnostics]
     legacy_errors = set()
-    if is_connect5:
-        if ordered_teams[0] in own_teams:
-            aliases.update({"bot", "player", "1"})
-            if isinstance(metrics, dict) and metrics.get("compile_error"):
-                legacy_errors.add(str(metrics["compile_error"]))
-        if len(ordered_teams) > 1 and ordered_teams[1] in own_teams:
-            aliases.update({"_enemy_bot", "enemy", "-1"})
-            if isinstance(metrics, dict) and metrics.get("opponent_compile_error"):
-                legacy_errors.add(str(metrics["opponent_compile_error"]))
+    for team_id, source in zip(ordered_teams, sources or []):
+        if team_id not in own_teams:
+            continue
+        aliases.update(source["aliases"])
+        key = source.get("error")
+        if key and isinstance(metrics, dict) and metrics.get(key):
+            legacy_errors.add(str(metrics[key]))
+    version = container.game_catalog.get_version(run.game_id, run.snapshot_version_id or run.target_version_id)
     for team_id in own_teams:
-        aliases.update({f"{team_id}:driver", f"{team_id}:support"})
+        aliases.update(f"{team_id}:{slot.key}" for slot in version.required_slots)
     players = metrics.get("players") if isinstance(metrics, dict) else None
     if isinstance(players, list):
         for player in players:
@@ -77,7 +79,7 @@ def visible_result_payload(
                 aliases.update(str(player[key]) for key in ("id", "key", "role") if player.get(key) is not None)
 
     authors = {}
-    if payload.get("events") and container.game_catalog.get_version(run.game_id, run.snapshot_version_id or run.target_version_id).team_play:
+    if payload.get("events") and version.team_play:
         for rid in match.run_ids if match else (run.run_id,):
             participant = container.execution.get_run(rid, include_result_payload=False)
             if participant.snapshot_id:

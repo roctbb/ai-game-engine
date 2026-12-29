@@ -46,7 +46,7 @@ from execution.infrastructure.sqlalchemy_repository import (
 )
 from game_catalog.application.service import GameCatalogService
 from game_catalog.infrastructure.in_memory_repository import InMemoryGameRepository
-from game_catalog.infrastructure.manifest_loader import GameManifest, load_game_manifests
+from game_catalog.infrastructure.manifest_loader import GameManifest, load_game_manifests, retired_games
 from game_catalog.infrastructure.sqlalchemy_repository import SqlAlchemyGameRepository
 from identity.application.service import IdentityService
 from identity.infrastructure.in_memory_repository import InMemorySessionRepository
@@ -234,7 +234,11 @@ def _build_container() -> ServiceContainer:
         source_sync_repository=game_source_sync_repo,
         builder_gateway=builder_gateway,
     )
-    game_catalog = GameCatalogService(repository=game_repo)
+    games_root = get_games_root()
+    game_catalog = GameCatalogService(
+        repository=game_repo, retired=retired_games(games_root),
+        features={m.id: m.features for m in load_game_manifests(games_root)},
+    )
     spectator_replay = SpectatorReplayService(repository=replay_repo)
     team_workspace = TeamWorkspaceService(
         team_repository=team_repo,

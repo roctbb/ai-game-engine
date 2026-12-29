@@ -348,7 +348,7 @@ class TrainingLobbyService:
         game = self._game_catalog.get_game(data.game_id)
         if not game.is_multiplayer:
             raise InvariantViolationError("Лобби можно создать только для игры, а не для задачи")
-        if game.is_retired:
+        if self._game_catalog.is_retired(game.slug):
             raise InvariantViolationError("Пакет игры больше не поддерживается")
         lobby = Lobby.create(
             game_id=game.game_id,
@@ -890,7 +890,7 @@ class TrainingLobbyService:
     def _practice_team(self, lobby, uid, own, opponent, version, practice_character, practice_slot, bots):
         """Use the author's private draft with demo allies, leaving all published slots intact."""
         from copy import deepcopy
-        from training_lobby.application.roster import cover_draft_key, validate_source
+        from training_lobby.application.roster import cover_draft_key, validate_role_source
 
         member = lobby.roster["members"][uid]
         if lobby.teams[own.team_id].training_only:
@@ -899,8 +899,8 @@ class TrainingLobbyService:
             for index, (slot, position) in enumerate(member["positions"].items(), 1):
                 revision, code = self._repository.draft(lobby.lobby_id, uid, position["character"], slot)
                 if not code.strip():
-                    raise InvariantViolationError(f"Сохраните программу персонажа № {index}")
-                validate_source(code, version.team_play["function"])
+                    raise InvariantViolationError(f"Сохраните программу для места № {index}")
+                validate_role_source(code, version.team_play, position["character"], slot)
                 training.publish(slot, code).revision = revision
             return training
         position = member
@@ -908,19 +908,19 @@ class TrainingLobbyService:
         if practice_slot:
             position = member.get("covers", {}).get(practice_slot)
             if not position or not version.team_play.get("captain_fills_vacancies"):
-                raise InvariantViolationError("Выберите своего персонажа")
+                raise InvariantViolationError("Выберите свою роль")
             draft_key = cover_draft_key(practice_slot)
         role = position.get("character")
         if not role:
-            raise InvariantViolationError("Сначала выберите персонажа")
+            raise InvariantViolationError("Сначала выберите роль")
         if practice_character and practice_character != role:
             if not version.team_play.get("closed_lineups") or not any(
                 item["key"] == practice_character for item in version.team_play["character_types"]
             ):
-                raise InvariantViolationError("Проба с этим героем недоступна")
+                raise InvariantViolationError("Проба с этой ролью недоступна")
             role = practice_character
         revision, code = self._repository.draft(lobby.lobby_id, uid, role, draft_key)
-        validate_source(code, version.team_play["function"])
+        validate_role_source(code, version.team_play, role, position["slot"])
         demo = deepcopy(opponent)
         if bots:
             # Keep allies fixed when comparing a draft against different opponents.

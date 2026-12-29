@@ -58,6 +58,17 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     invalid = {slot: 0 for slot in active_slots}
     shots = {slot: 0 for slot in active_slots}
     turns = 0
+
+    def current_scores() -> dict[str, int]:
+        return {
+            slot: captures[slot] * 500
+            + (120 if flag.get("carrier") == slot else 0)
+            + shots[slot] * 3
+            + builds_left[slot] * 4
+            - invalid[slot] * 12
+            for slot in active_slots
+        }
+
     frames = [
         _frame(
             0,
@@ -74,6 +85,7 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
             [],
             shots,
             role_name,
+            slot_scores=current_scores(),
         )
     ]
 
@@ -192,18 +204,12 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
                 shots_this_turn,
                 shots,
                 role_name,
+                slot_scores=current_scores(),
             )
         )
 
     compile_errors = {slot: err for slot, (_fn, err) in bots.items() if err}
-    slot_scores = {
-        slot: captures[slot] * 500
-        + (120 if flag.get("carrier") == slot else 0)
-        + shots[slot] * 3
-        + builds_left[slot] * 4
-        - invalid[slot] * 12
-        for slot in active_slots
-    }
+    slot_scores = current_scores()
     scores = {role_team[slot]: max(0, slot_scores[slot]) for slot in active_slots}
     placements = _placements(active_slots, role_team, slot_scores)
     winner_slot = max(active_slots, key=lambda slot: (captures[slot], slot_scores[slot]))

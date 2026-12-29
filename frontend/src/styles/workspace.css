@@ -12,9 +12,11 @@
 .agp-viewer-card > .agp-replay-player { padding: .5rem .65rem .7rem; border-top: 1px solid var(--agp-border); border-radius: 0; }
 .agp-replay-track { flex: 1; min-width: 3rem; position: relative; display: grid; align-items: center; }
 .agp-replay-track .agp-player-range { width: 100%; }
-.agp-replay-markers { height: .45rem; position: relative; margin: 0 .4rem; }
-.agp-replay-marker { position: absolute; top: 0; width: .35rem; height: .45rem; padding: 0; border: 0; background: #39c7a8; border-radius: 2px; transform: translateX(-50%); }
-.agp-replay-marker--error { background: #fb927f; }
+.agp-replay-markers { height: 16px; position: relative; margin: 0 8px; }
+.agp-replay-marker { position: absolute; top: 0; width: 16px; height: 16px; padding: 0; border: 0; background: none; transform: translateX(-50%); display: grid; place-items: center; }
+.agp-replay-marker::before { content: ''; width: 7px; height: 7px; background: #1caa8c; border-radius: 50%; }
+.agp-replay-marker--leader::before { background: #dd9d17; border-radius: 1px; transform: rotate(45deg); }
+.agp-replay-marker--error::before { background: #eb6453; border-radius: 1px; height: 10px; }
 .agp-replay-marker:hover, .agp-replay-marker:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; z-index: 2; }
 .agp-analysis-disclosure { border-top: 1px solid var(--agp-border); background: var(--agp-surface); min-height: 0; }
 .agp-analysis-disclosure > summary { padding: .5rem .75rem; color: var(--agp-text-muted); font-size: .75rem; cursor: pointer; }

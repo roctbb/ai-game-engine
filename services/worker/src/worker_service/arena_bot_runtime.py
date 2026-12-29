@@ -81,6 +81,7 @@ class TeamBot(TurnBudget):
     """Common event and failure handling for games with individually scripted heroes."""
 
     turn_cpu_seconds = 1.0
+    idle_command = "stay"
 
     def __init__(self, player, events):
         super().__init__()
@@ -115,10 +116,10 @@ class TeamBot(TurnBudget):
 
     def call(self, fn, *, loading=False):
         if self.disabled:
-            return "stay"
+            return self.idle_command
         self.failure = None
         try:
-            return self.invoke(fn, self._timeout, fallback="stay", loading=loading)
+            return self.invoke(fn, self._timeout, fallback=self.idle_command, loading=loading)
         except Exception as error:
             self.disabled = True
             syntax = isinstance(error, SyntaxError) and error.filename == "<bot>"
@@ -133,4 +134,4 @@ class TeamBot(TurnBudget):
             self.replay_status = dict(reason=kind, turn=self.turn, disabled=True)
             self.failure = dict(kind=kind, line=line, message=message)
             self.event("bot_error", (f"Строка {line} · " if line else "") + message)
-            return "stay"
+            return self.idle_command

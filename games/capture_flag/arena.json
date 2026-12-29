@@ -1,0 +1,35 @@
+{
+  "ui": {
+    "scoreboard": {
+      "stun": "frozen",
+      "legacyWeights": {
+        "captures": 500,
+        "flag_carrier": 120,
+        "shots": 3,
+        "builds_left": 4,
+        "invalid_moves": -12
+      },
+      "labels": {
+        "captures": "захваты",
+        "shots": "выстрелы",
+        "builds_left": "строительство",
+        "invalid_moves": "ошибки",
+        "frozen": "заморозка"
+      }
+    },
+    "replay": {
+      "events": {
+        "capture": "Захват флага",
+        "flag_taken": "Флаг взят",
+        "shot_hit": "Попадание",
+        "wall_destroyed": "Стена разрушена"
+      }
+    },
+    "reference": {
+      "equalsView": {
+        "has_flag": "flag_carrier"
+      }
+    },
+    "turns": 180
+  }
+}

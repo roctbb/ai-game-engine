@@ -1,0 +1,15 @@
+{
+  "ui": {
+    "replay": {
+      "events": {
+        "support_boost": "Ускорение",
+        "compile_error_driver": "Ошибка Python",
+        "compile_error_support": "Ошибка Python",
+        "invalid_driver_action": "Недопустимая команда",
+        "invalid_support_action": "Недопустимая команда",
+        "shot": "Выстрел"
+      }
+    },
+    "turns": 120
+  }
+}

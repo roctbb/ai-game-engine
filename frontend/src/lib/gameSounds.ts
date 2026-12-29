@@ -1,15 +1,19 @@
+import { gameProfile } from './gameProfile';
+
 // The renderer chooses the instant of impact. Only the player owns an AudioContext,
 // so switching sandboxed renderers doesn't change the viewer's audio preference.
 const preference = 'agp_game_sound';
 
 export function supportsGameSound(slug?: string) {
-  return slug === 'enchanted_forest_v1' || slug === 'sleigh_chase_v1';
+  return Boolean(gameProfile(slug).sound);
 }
 
-export function isBlizzard(frame?: Record<string, unknown>) {
+export function hasWindSound(slug?: string, frame?: Record<string, unknown>) {
+  const active = gameProfile(slug).sound?.ambient;
+  if (!active) return false;
   const weather = frame?.weather;
-  return frame?.event === 'blizzard' || (
-    typeof weather === 'object' && weather !== null && 'kind' in weather && weather.kind === 'blizzard'
+  return frame?.event === active || (
+    typeof weather === 'object' && weather !== null && 'kind' in weather && weather.kind === active
   );
 }
 

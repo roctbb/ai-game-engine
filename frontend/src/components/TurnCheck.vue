@@ -44,7 +44,7 @@
               Проверено {{ series.length }} из {{ names.length }}. Пройдено {{ completed }}.
             </template>
             <template v-else>Пройдено {{ completed }} из {{ names.length }} сценариев.</template>
-            {{ reportOpen ? 'Свернуть таблицу' : 'Показать результаты и изменения с прошлой проверки' }}
+            {{ reportOpen ? 'Свернуть таблицу' : showDelta ? 'Показать результаты и изменения с прошлой проверки' : 'Показать результаты' }}
           </span>
         </div>
       </div>
@@ -58,7 +58,7 @@
       </div>
       <CheckMapEditor
         v-if="ui.editor && view === 'map'"
-        :forest="forest"
+        :schema="ui.editor" :tiles="ui.tiles" :empty="ui.empty"
         :role="character"
         :layout="layout"
         :names="ui.names"
@@ -69,20 +69,20 @@
       <CheckHistory
         v-else-if="view === 'history'"
         :attempts="attempts"
-        :shape="ui.shape"
+        :shape="ui.shape" :tiles="ui.tiles" :empty="ui.empty"
         :zoom="!!ui.focus"
         :initial="current?.title"
         @clear="clearHistory"
         @repeat="run({ title: $event })"
       />
       <template v-else>
-        <div v-if="showReport" v-show="reportOpen" :id="reportId" class="report" role="region" aria-label="Итоги сценариев и изменения с прошлой проверки">
+        <div v-if="showReport" v-show="reportOpen" :id="reportId" class="report" role="region" aria-label="Итоги сценариев">
           <table class="table table-sm">
             <thead>
               <tr>
                 <th>Сценарий</th>
                 <th>Итог</th>
-                <th>Изменения</th>
+                <th v-if="showDelta">Изменения</th>
               </tr>
             </thead>
             <tbody>
@@ -91,11 +91,11 @@
                   <button v-if="row.i >= 0" class="link" @click="selectReportRow(row.i)">{{ row.title }}</button
                   ><span v-else>{{ row.title }}</span>
                 </td>
-                <td>{{ row.status }}</td>
                 <td>
-                  <button v-if="row.i < 0" class="link" @click="run({ scenario: row.n })">{{ row.delta }}</button
-                  ><span v-else>{{ row.delta }}</span>
+                  {{ row.status }}
+                  <button v-if="row.i < 0" class="link" @click="run({ scenario: row.n })">Запустить</button>
                 </td>
+                <td v-if="showDelta">{{ row.delta }}</td>
               </tr>
             </tbody>
           </table>
@@ -132,19 +132,12 @@
                         : custom
                           ? 'Своя карта'
                           : last.won
-                            ? 'Цель достигнута'
+                            ? '✓ Цель достигнута'
                             : 'Цель не достигнута'
                   }}</strong>
-                  <span
-                    >Использовано ходов — {{ frames.length - (last.error ? 1 : 0) }} из
-                    {{ current.scenario.limit }}</span
-                  >
-                  <span v-if="current.scenario.shortest"
-                    >Кратчайший путь — {{ current.scenario.shortest }} ходов<template v-if="last.won">
-                      · лишних {{ frames.length - current.scenario.shortest }}</template
-                    ></span
-                  >
-                  <span v-if="stats.blocked">Шагов без перемещения — {{ stats.blocked }}</span>
+                  <span>{{ moveBudget(used, current.scenario.limit) }}</span>
+                  <span v-if="pathSummary(frames)">{{ pathSummary(frames) }}</span>
+                  <span v-if="stats.blocked">Без перемещения · {{ moves(stats.blocked) }}</span>
                   <span v-if="last.stop && last.stop !== current.note">{{ last.stop }}</span>
                 </div>
                 <button v-for="h in hints" :key="h.text" class="loop" @click="seek(h.at)">
@@ -177,7 +170,7 @@
                 {{ current.note }}
               </div>
               <dl v-if="current.end">
-                <dt>Герой</dt>
+                <dt>Позиция</dt>
                 <dd>
                   {{ coords(current.start)
                   }}<template v-if="!same(current.start, current.end)"> → {{ coords(current.end) }}</template>
@@ -225,13 +218,13 @@
                   </button>
                   <button :aria-pressed="!before" @click="before = false">После хода</button>
                 </template>
-                <button v-if="ui.focus" @click="full = !full">{{ full ? 'У героя' : 'Вся карта' }}</button>
+                <button v-if="ui.focus" @click="full = !full">{{ full ? 'К боту' : 'Вся карта' }}</button>
                 <button type="button" :aria-pressed="zoomed" :aria-label="zoomed ? 'Уменьшить карту' : 'Увеличить карту'" @click="zoomed = !zoomed">
                   <AppIcon :name="zoomed ? 'restore' : 'expand'" />
                 </button>
               </div>
               <div class="board-scroll" :class="{ zoomed }">
-              <svg :viewBox="viewBox" :class="{ forest }" role="img" aria-label="Карта хода с координатами">
+              <svg :viewBox="viewBox" :class="{ dense: ui.shape[0] > 28 }" role="img" aria-label="Карта хода с координатами">
                 <text v-for="y in rows" :key="'y' + y" :x="columns[0] * 24 - 13" :y="y * 24 + 16">{{ y }}</text>
                 <g v-for="x in columns" :key="x" :transform="'translate(' + 24 * x + ',0)'">
                   <text x="12" :y="rows[0] * 24 - 7">{{ x }}</text>
@@ -239,11 +232,11 @@
                     v-for="y in rows"
                     :key="y"
                     :transform="'translate(0,' + 24 * y + ')'"
-                    :data-cell="board[x][y]"
+                    :data-cell="board[x][y]" :data-tone="ui.tiles?.[board[x][y]]"
                     @click="selected = [x, y]"
                     :class="{ picked: selected?.[0] === x && selected?.[1] === y }"
                   >
-                    <title>field[{{ x }}][{{ y }}] = "{{ board[x][y] }}"</title>
+                    <title>{{ ui.grid }}[{{ x }}][{{ y }}] = "{{ board[x][y] }}"</title>
                     <rect width="23" height="23" rx="3" />
                     <text x="11.5" y="17">{{ board[x][y] === ui.empty ? '' : board[x][y] }}</text>
                   </g>
@@ -324,6 +317,7 @@ import type { CheckGame, Turn, Point, Plan, CheckPlan } from '../lib/turnChecks/
 import { checkContext, type CheckContext } from '../lib/turnChecks/checkContext';
 import { findings, inspect } from '../lib/turnChecks/analysis';
 import { initial } from '../lib/turnChecks/layout';
+import { moveBudget, moves, pathSummary } from '../lib/turnChecks/history';
 import { change, previous, record, saveHistory, type Attempt } from '../lib/turnChecks/history';
 import ActionMenu from './ActionMenu.vue';
 import CheckHistory from './CheckHistory.vue';
@@ -342,9 +336,9 @@ const props = defineProps<{
   canAsk?: boolean;
   waiting?: boolean;
   practiceBusy?: boolean;
+  canPractice?: boolean;
 }>();
 const ui = computed(() => turnCatalog.clients[props.game]);
-const forest = computed(() => ui.value.editor === 'forest');
 const full = ref(false);
 const zoomed = ref(false);
 const emit = defineEmits<{
@@ -368,6 +362,7 @@ const frames = computed(() =>
 );
 const current = computed(() => frames.value[step.value]);
 const last = computed(() => frames.value[frames.value.length - 1]);
+const used = computed(() => frames.value.length - Number(!!last.value?.error));
 const stats = computed(() => diagnose(frames.value, ui.value.vectors));
 const commands = computed(() => {
   const items = current.value?.state[ui.value.commandsField ?? 'actions'];
@@ -469,7 +464,7 @@ const path = computed(() => {
 });
 let controller: AbortController | undefined;
 const view = ref<'results' | 'map' | 'history'>('results');
-const layout = ref(initial(forest.value));
+const layout = ref(initial(ui.value.editor));
 let playedLayout = layout.value;
 const limited = ref(false);
 const custom = ref(false);
@@ -517,14 +512,15 @@ const reportId = useId();
 const reportOpen = ref(false);
 const showReport = computed(() => view.value === 'results' && !custom.value && names.value.length > 0 &&
   (series.value.length > 0 || !!failure.value));
+const showDelta = computed(() => endings.value.some(turn => !!previous(prior.value, turn.title)));
 const report = computed(() =>
   names.value.map((title, n) => {
     const i = endings.value.findIndex((t) => t.scenario?.index === n);
     const old = previous(prior.value, title);
-    if (i < 0) return { title, n, i, status: 'Не проверено', delta: 'Запустить' };
+    if (i < 0) return { title, n, i, status: 'Не проверено', delta: '—' };
     const now = record(series.value[i]);
     if (interrupted.value === n) return { title, n, i, status: 'Прервано', delta: '—' };
-    return { title, n, i, status: now.status + ' · ' + now.steps + ' ход.', delta: change(now, old) };
+    return { title, n, i, status: now.status + ' · ' + moves(now.steps), delta: change(now, old) };
   })
 );
 const detail = ref<HTMLElement>();
@@ -557,7 +553,7 @@ const checkActions = computed(() => [
   { id: 'all', label: 'Проверить все ситуации' },
   ...(ui.value.editor ? [{ id: 'map', label: 'Своя карта' }] : []),
   { id: 'history', label: 'История проверок' },
-  { id: 'practice', label: 'Проверить с ботами', disabled: props.practiceBusy },
+  ...(props.canPractice ? [{ id: 'practice', label: 'Проверить с ботами', disabled: props.practiceBusy }] : []),
 ]);
 function chooseCheck(id: string) {
   if (id === 'all') return void run();
@@ -649,19 +645,33 @@ async function run(plan?: CheckPlan) {
   await loaded;
   if (controller?.signal !== signal) return;
   if (running.value) interrupted.value = (running.value as Turn).scenario?.index;
-  const mode = !!series.value.length && (!results.value.length || multi.value || !!failure.value);
-  const list = mode ? endings.value : results.value;
-  select(mode, failure.value ? Math.max(0, list.length - 1) : savedPosition(mode));
+  prior.value = attempts.value;
+  const oneError = results.value.findIndex(t => !!t.error);
+  const failed = series.value.findIndex(ts => !ts.at(-1)?.won || !!ts.at(-1)?.error);
+  const unavailable = results.value.findIndex(t => t.available === false);
+  if (!failure.value && oneError >= 0) {
+    select(false, oneError);
+  } else if (!failure.value && failed >= 0 && !custom.value) {
+    select(true, failed);
+    const problem = findings(frames.value, ui.value)[0];
+    if (problem) seek(problem.at);
+  } else if (!failure.value && unavailable >= 0) {
+    select(false, unavailable);
+  } else {
+    const mode = !!series.value.length && (!results.value.length || multi.value || !!failure.value);
+    const list = mode ? endings.value : results.value;
+    select(mode, failure.value ? Math.max(0, list.length - 1) : savedPosition(mode));
+  }
   initialTurn = current.value;
   reportOpen.value = Boolean(failure.value);
   busy.value = false;
-  prior.value = attempts.value;
   if (!failure.value && !custom.value && series.value.length) {
     const entry = { at: Date.now(), records: series.value.map(record) };
     void persist([entry, ...attempts.value].slice(0, 8));
   }
   if (!signal.aborted && (!failure.value || last.value?.timedOut)) {
-    const turn = review.value.turn;
+    const turn = current.value && !current.value.automatic && (oneError >= 0 || failed >= 0 || unavailable >= 0)
+      ? current.value : review.value.turn;
     if (turn && !turn.automatic) emit('checked', observation(turn));
   }
 }
@@ -809,13 +819,17 @@ figcaption span {
   color: var(--agp-success);
 }
 .summary {
-  display: grid;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .1rem .25rem;
   margin-bottom: 0.55rem;
-  font-size: 0.88rem;
+  font-size: .8125rem;
   color: var(--agp-text-muted);
 }
+.summary span::before { content: '· '; }
 .summary strong {
-  font-size: 1rem;
+  font-size: inherit;
   color: var(--agp-text);
 }
 .loop {
@@ -846,7 +860,7 @@ button[aria-pressed='true'] {
 }
 .review {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
   gap: 1.25rem;
 }
 .outcome,
@@ -950,41 +964,14 @@ text {
   font-size: 16px;
   fill: #1c498f;
 }
-[data-cell='~'] rect,
-[data-cell='@'] rect {
-  fill: #a7dbff;
-}
-[data-cell='T'] rect {
-  fill: #a4d5ba;
-}
-[data-cell='W'] rect {
-  fill: #aed1ee;
-}
-[data-cell='P' i] rect,
-[data-cell='B'] rect {
-  fill: #ffda84;
-}
-.forest [data-cell='#'] rect {
-  fill: #a4d5ba;
-}
-.forest [data-cell='*'] rect {
-  fill: #ffda84;
-}
-.forest :is([data-cell='b'], [data-cell='H']) rect {
-  fill: #d7cefb;
-}
-.forest :is([data-cell='1'], [data-cell='2'], [data-cell='3']) rect {
-  fill: #aed1ee;
-}
-.forest text {
-  font-size: 15px;
-}
-.switch {
-  flex-wrap: wrap;
-}
-:is([data-cell='e'], [data-cell='s'], [data-cell='g']) text {
-  fill: #a33345;
-}
+[data-tone='water'] rect { fill: #a7dbff; }
+[data-tone='green'] rect { fill: #a4d5ba; }
+[data-tone='ice'] rect { fill: #aed1ee; }
+[data-tone='gold'] rect { fill: #ffda84; }
+[data-tone='base'] rect { fill: #d7cefb; }
+[data-tone='enemy'] text { fill: #a33345; }
+.dense text { font-size: 15px; }
+.switch { flex-wrap: wrap; }
 .origin {
   stroke: #255be7;
   --key: #255be7;

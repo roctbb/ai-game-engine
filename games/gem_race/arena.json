@@ -1,0 +1,31 @@
+{
+  "ui": {
+    "route": {
+      "label": "Базовая гонка",
+      "hint": "Дальше выберите «Гонку энергии» или «Монеты и ловушки».",
+      "order": 1
+    },
+    "reference": {
+      "view": "red"
+    },
+    "scoreboard": {
+      "legacyWeights": {
+        "collected": 100,
+        "invalid_moves": -10
+      },
+      "labels": {
+        "collected": "собрано",
+        "invalid_moves": "ошибки"
+      }
+    },
+    "replay": {
+      "events": {
+        "gem": "Взят кристалл"
+      },
+      "metrics": {
+        "collected": "Собрано"
+      }
+    },
+    "turns": 90
+  }
+}

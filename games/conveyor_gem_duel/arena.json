@@ -1,0 +1,34 @@
+{
+  "ui": {
+    "route": {
+      "label": "После «Побега с конвейеров»",
+      "hint": "Учтите, где закончит ход соперник."
+    },
+    "scoreboard": {
+      "legacyWeights": {
+        "collected": 100,
+        "conveyor_steps": 2,
+        "invalid_moves": -10
+      },
+      "labels": {
+        "collected": "собрано",
+        "conveyor_steps": "на конвейере",
+        "invalid_moves": "ошибки"
+      }
+    },
+    "replay": {
+      "events": {
+        "gem": "Взят кристалл"
+      },
+      "metrics": {
+        "collected": "Собрано"
+      }
+    },
+    "reference": {
+      "perPlayer": {
+        "score": "collected"
+      }
+    },
+    "turns": 85
+  }
+}

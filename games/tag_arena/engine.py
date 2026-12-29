@@ -55,7 +55,14 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     invalid = {f"{team}_{role}": 0 for team in teams for role in _ROLES}
     frozen = {team: 0 for team in teams}
     turns = 0
-    frames = [_frame(0, "running", teams, positions, walls, stars, collected, catches, invalid, frozen, role_team, role_name, [])]
+
+    def current_scores() -> dict[str, int]:
+        return {
+            team: collected[team] * 120 + catches[team] * 180 + (_MAX_TURNS - turns) // 2 - sum(invalid[f"{team}_{role}"] for role in _ROLES) * 10
+            for team in teams
+        }
+
+    frames = [_frame(0, "running", teams, positions, walls, stars, collected, catches, invalid, frozen, role_team, role_name, [], slot_scores=current_scores())]
 
     for turn in range(_MAX_TURNS):
         if not stars:
@@ -100,13 +107,10 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
                 events.append({"type": "star", "tick": turn + 1, "team": team, "count": collected[team]})
 
         turns = turn + 1
-        frames.append(_frame(turns, "running", teams, positions, walls, stars, collected, catches, invalid, frozen, role_team, role_name, caught_events))
+        frames.append(_frame(turns, "running", teams, positions, walls, stars, collected, catches, invalid, frozen, role_team, role_name, caught_events, slot_scores=current_scores()))
 
     compile_errors = {f"{team}_{role}": err for (team, role), (_fn, err) in bots.items() if err}
-    slot_scores = {
-        team: collected[team] * 120 + catches[team] * 180 + (_MAX_TURNS - turns) // 2 - sum(invalid[f"{team}_{role}"] for role in _ROLES) * 10
-        for team in teams
-    }
+    slot_scores = current_scores()
     scores = {role_team[team]: max(0, slot_scores[team]) for team in teams}
     placements = _placements(teams, role_team, slot_scores)
     winner_slot = max(teams, key=lambda team: (slot_scores[team], collected[team], catches[team]))

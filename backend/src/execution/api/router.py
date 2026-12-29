@@ -930,7 +930,7 @@ def get_run_execution_context(
 
     debug_trace = run.run_kind is RunKind.SINGLE_TASK and options.get("debug_trace") is True
     if (run.run_kind is RunKind.TRAINING_MATCH and run.lobby_id
-            and game.slug in {"sleigh_chase_v1", "enchanted_forest_v1"}
+            and options.get("training_debug", container.game_catalog.features_for(game.slug).training_debug) is True
             and len(settings.arena_tutor_secret) >= 32):
         lobby = container.training_lobby.get_lobby(run.lobby_id)
         debug_trace = lobby.effective_tutor_mode in {"learn", "debug"}

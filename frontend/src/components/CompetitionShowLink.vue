@@ -5,7 +5,7 @@
     :to="{ name: 'competition-show', params: { competitionId: competition.competition_id } }"
   >
     <AppIcon name="play" />
-    {{ staff ? 'Открыть экран ведущего' : competition.lineup_rules && competition.status !== 'completed' ? 'Выбор героя и показ' : 'Смотреть показ' }}
+    {{ staff ? 'Открыть экран ведущего' : competition.lineup_rules && competition.status !== 'completed' ? 'Выбор роли и показ' : 'Смотреть показ' }}
   </RouterLink>
 </template>
 <script setup lang="ts">

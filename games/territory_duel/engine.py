@@ -46,7 +46,12 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
     invalid = {slot: 0 for slot in active_slots}
     turns = 0
     stopped_reason = "turn_limit"
-    frames = [_frame(0, "running", active_slots, walls, ownership, positions, invalid, labels=role_name)]
+
+    def current_scores() -> dict[str, int]:
+        area = {slot: sum(1 for owner in ownership.values() if owner == slot) for slot in active_slots}
+        return {slot: area[slot] * 10 - invalid[slot] * 3 for slot in active_slots}
+
+    frames = [_frame(0, "running", active_slots, walls, ownership, positions, invalid, labels=role_name, slot_scores=current_scores())]
 
     for turn in range(_MAX_TURNS):
         if not _has_any_expansion_move(active_slots, positions, walls, ownership):
@@ -81,11 +86,11 @@ def run(context: dict[str, Any] | None = None) -> dict[str, object]:
         for slot in active_slots:
             ownership[positions[slot]] = slot
         turns = turn + 1
-        frames.append(_frame(turns, "running", active_slots, walls, ownership, positions, invalid, labels=role_name))
+        frames.append(_frame(turns, "running", active_slots, walls, ownership, positions, invalid, labels=role_name, slot_scores=current_scores()))
 
     area = {slot: sum(1 for owner in ownership.values() if owner == slot) for slot in active_slots}
     compile_errors = {slot: err for slot, (_fn, err) in bots.items() if err}
-    slot_scores = {slot: area[slot] * 10 - invalid[slot] * 3 for slot in active_slots}
+    slot_scores = current_scores()
     scores = {role_team[slot]: max(0, slot_scores[slot]) for slot in active_slots}
     placements = _placements(active_slots, role_team, slot_scores)
     winner_slot = max(active_slots, key=lambda slot: (slot_scores[slot], area[slot]))

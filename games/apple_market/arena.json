@@ -1,0 +1,47 @@
+{
+  "ui": {
+    "scoreboard": {
+      "stun": "frozen",
+      "legacyWeights": {
+        "juice": 1000,
+        "base_apples": 120,
+        "delivered": 10,
+        "carrying": 30,
+        "throws": 5,
+        "invalid_moves": -10
+      },
+      "labels": {
+        "juice": "сок",
+        "base_apples": "на базе",
+        "delivered": "доставлено",
+        "carrying": "несёт",
+        "throws": "броски",
+        "invalid_moves": "ошибки",
+        "frozen": "заморозка"
+      }
+    },
+    "replay": {
+      "events": {
+        "apple": "Подобрано яблоко",
+        "juice_made": "Приготовлен сок",
+        "juice_win": "Победа по количеству сока",
+        "stolen": "Кража",
+        "freeze": "Заморозка",
+        "delivered": "Доставка"
+      },
+      "metrics": {
+        "apples": "Яблоки",
+        "delivered": "Доставлено"
+      }
+    },
+    "reference": {
+      "perPlayer": {
+        "carrying": "carrying"
+      },
+      "fields": {
+        "bases": "base_info"
+      }
+    },
+    "turns": 1200
+  }
+}

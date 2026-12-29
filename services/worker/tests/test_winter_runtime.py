@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from worker_service import game_runtime
-from worker_service import winter_runtime as runtime
+from worker_service import isolated_runtime as runtime
 
 GAMES = Path(__file__).resolve().parents[3] / "games"
 SLOTS = ("p1", "p2", "p3")

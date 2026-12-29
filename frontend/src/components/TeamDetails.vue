@@ -34,7 +34,7 @@
                 team.bot
                   ? roleName(player.character)
                   : team.training_only
-                    ? 'Персонаж ' + (index + 1)
+                    ? 'Место ' + (index + 1)
                     : player.covered ? 'Место ' + player.seatNumber + ' · ' + player.name : player.name
               }}</strong>
               <span v-if="!team.bot"> · {{ roleName(player.character) }}</span>
@@ -61,7 +61,7 @@
                 :disabled="busy"
                 @click="emit('edit', player.slot)"
               >
-                {{ player.character ? 'Открыть редактор' : 'Выбрать персонажа' }}
+                {{ player.character ? 'Открыть редактор' : 'Выбрать роль' }}
               </button>
               <ActionMenu
                 v-if="canManage && !team.training_only && player.uid && player.uid !== team.captain"
@@ -197,7 +197,7 @@ function memberAction(action: string, player: Player) {
       ? 'Исключить участника «' + player.name + '» из команды?'
       : 'Передать капитанство участнику «' + player.name + '»?' +
         (props.players.some(p => p.covered && p.character)
-          ? ' Новому капитану нужно будет заново выбрать героев и опубликовать код за свободные места. Черновики останутся у прежнего капитана.'
+          ? ' Новому капитану нужно будет заново выбрать роли и опубликовать код за свободные места. Черновики останутся у прежнего капитана.'
           : '');
   if (window.confirm(question)) act(action, { target: player.uid });
 }

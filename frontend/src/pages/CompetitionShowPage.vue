@@ -283,7 +283,7 @@ import AppIcon from '../components/AppIcon.vue';
 import LineupDesk from '../components/LineupDesk.vue';
 import ArenaBot from '../components/ArenaBot.vue';
 import MatchSound from '../components/MatchSound.vue';
-import { isBlizzard, supportsGameSound } from '../lib/gameSounds';
+import { hasWindSound, supportsGameSound } from '../lib/gameSounds';
 import ProjectedMatch from '../components/show/ProjectedMatch.vue';
 import StageBackdrop from '../components/show/StageBackdrop.vue';
 import ShowResults from '../components/show/ShowResults.vue';
@@ -300,7 +300,7 @@ const { view, show, game, frame, index, elapsed, busy, error, staff, reconnectin
 const phase = computed(() => show.value?.phase);
 const playing = computed(() => phase.value === 'playing');
 const blizzard = computed(() => playing.value && !show.value?.paused_at && !reconnecting.value &&
-  !error.value && isBlizzard(frame.value?.frame));
+  !error.value && hasWindSound(game.value?.slug, frame.value?.frame));
 const rules = computed(() => view.value?.competition.lineup_rules);
 const choosing = computed(() => phase.value === 'selection');
 const timeLeft = computed(() => Math.max(0, Math.ceil(((show.value?.duration_ms ?? 0) - elapsed.value) / 1000)));
@@ -348,7 +348,7 @@ const waiting = computed(() => {
       if (rules.value && !revealed.value) return 'Ждём открытия выбора';
       return show.value?.frame_count ? 'Ждём начала показа матча' : 'Идёт расчёт матча';
     case 'selection':
-      return 'Команды выбирают героев';
+      return 'Команды выбирают роли';
     case 'playing':
       return 'Идёт матч · ' + show.value?.speed + '×';
     case 'issue':

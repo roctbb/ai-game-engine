@@ -1,3 +1,8 @@
+declare module 'virtual:arena-game-profiles' {
+  const catalog: Record<string, import('../gameProfile').GameProfile>;
+  export default catalog;
+}
+
 declare module 'virtual:arena-turn-catalog' {
   export interface CheckUI {
     shape: [number, number];
@@ -7,7 +12,8 @@ declare module 'virtual:arena-turn-catalog' {
     commandsField?: string;
     vectors?: Record<string, [number, number]>;
     waitCommand?: string;
-    editor?: 'forest' | 'river';
+    editor?: import('./layout').EditorSchema;
+    tiles?: Record<string, string>;
     names?: Record<string, string>;
     commandsTitle?: string;
     focus?: [number, number];

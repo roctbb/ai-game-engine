@@ -5,6 +5,7 @@ Player code keeps its existing signature, globals and restricted builtins.
 """
 from __future__ import annotations
 
+import ast
 import builtins
 from contextlib import redirect_stdout
 import dis
@@ -273,24 +274,49 @@ def execute(entrypoint: str) -> None:
     print(json.dumps(payload, ensure_ascii=False))
 
 
-def start_winter_runtime(engine: Path, sandbox: bool) -> None:
-    """Replace the interpreter for winter games. Other packages use execute()."""
-    winter = {"enchanted_forest", "sleigh_chase"}
+def isolated_processes(engine: Path, context: dict) -> int:
+    """Read the frozen package only. Nothing from it executes before sandboxing."""
+    entry = Path(context.get("engine_entrypoint") or engine.name)
+    if entry.is_absolute() or ".." in entry.parts or not entry.parts or len(entry.parts) > len(engine.parents):
+        raise ValueError("Invalid engine entrypoint")
+    root = engine.parents[len(entry.parts) - 1]
+    if root / entry != engine:
+        raise ValueError("Mismatched engine entrypoint")
+    profile = root / "arena.json"
+    config = json.loads(profile.read_bytes()).get("isolated_bots") if profile.is_file() else None
+    participants = context.get("participants") or []
+    if config is not None:
+        slots, minimum, maximum = (config[key] for key in ("slots", "min_players", "max_players"))
+        if any(type(n) is not int for n in (slots, minimum, maximum)):
+            raise ValueError("Invalid isolated bot limits")
+    else:
+        # Previously frozen packages predate arena.json. A judge with an explicit
+        # bot_factory argument must still run in isolated processes, even after a rename.
+        source = engine.read_bytes()
+        if b"bot_factory" not in source:
+            return 0
+        if not any(
+            isinstance(f, ast.FunctionDef) and f.name == "run"
+            and any(arg.arg == "bot_factory" for arg in (*f.args.args, *f.args.kwonlyargs))
+            for f in ast.parse(source).body
+        ):
+            return 0
+        slots = max((len(p.get("codes_by_slot", {})) for p in participants),
+                    default=len(context.get("codes_by_slot", {})))
+        minimum, maximum = 2, 32 // max(1, slots)
+    count = len(participants) or minimum
+    if (not 1 <= minimum <= count <= maximum or slots < 1 or slots * maximum > 32
+            or len({p["team_id"] for p in participants}) != len(participants)):
+        raise ValueError("Invalid isolated match roster")
+    return count * slots
+
+
+def start_isolated_runtime(engine: Path, sandbox: bool) -> None:
     package = os.environ.get("AGP_CONTEXT_PATH")
     raw = Path(package).read_bytes() if package else os.environ.get("AGP_RUN_CONTEXT", "{}").encode()
-    context = json.loads(raw)
-    # Frozen packages are unpacked into anonymous directories.
-    manifest = engine.with_name("manifest.yaml")
-    if context.get("game_package_dir") not in winter and engine.parent.name not in winter:
-        if not manifest.is_file() or not any(
-            line.strip() in {"id: enchanted_forest_v1", "id: sleigh_chase_v1"}
-            for line in manifest.read_text(encoding="utf-8").splitlines()
-        ):
-            return
-    participants = context.get("participants") or []
-    count = len(participants) or 2
-    if not 2 <= count <= 4 or len({p["team_id"] for p in participants}) != len(participants):
-        raise ValueError("Invalid winter match roster")
+    count = isolated_processes(engine, json.loads(raw))
+    if not count:
+        return
     # Start clean before forking. No player inherits the context, source
     # strings, worker environment or a live judge object.
     with tempfile.TemporaryFile() as stream:
@@ -298,8 +324,8 @@ def start_winter_runtime(engine: Path, sandbox: bool) -> None:
         stream.seek(0)
         os.set_inheritable(stream.fileno(), True)
         command = [
-            sys.executable, "-I", "-B", str(Path(__file__).with_name("winter_runtime.py")),
-            str(engine), str(stream.fileno()), str(count * 3), str(int(sandbox)),
+            sys.executable, "-I", "-B", str(Path(__file__).with_name("isolated_runtime.py")),
+            str(engine), str(stream.fileno()), str(count), str(int(sandbox)),
         ]
         limit = os.getenv("AGP_OUTPUT_LIMIT_BYTES", str(64 * 1024 * 1024))
         os.execve(sys.executable, command, {"AGP_OUTPUT_LIMIT_BYTES": limit})
@@ -307,7 +333,7 @@ def start_winter_runtime(engine: Path, sandbox: bool) -> None:
 
 if __name__ == "__main__":
     sandbox = sys.argv[2:] == ["--sandbox"]
-    start_winter_runtime(Path(sys.argv[1]).resolve(), sandbox)
+    start_isolated_runtime(Path(sys.argv[1]).resolve(), sandbox)
     if sandbox:
         restrict_game_process()
     execute(sys.argv[1])

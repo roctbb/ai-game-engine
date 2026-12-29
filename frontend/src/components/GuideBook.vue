@@ -335,25 +335,6 @@ summary:hover,
     max-height: none;
   }
 }
-[data-game='sleigh_chase_v1'] :deep(button[data-symbol='P']:not([aria-pressed='true'])),
-[data-game='sleigh_chase_v1'] :deep(button[data-symbol='B' i]:not([aria-pressed='true'])) {
-  color: #683308;
-  background: #ffe294;
-  font-weight: 800;
-}
-[data-game='sleigh_chase_v1'] :deep(button[data-symbol='T']:not([aria-pressed='true'])) {
-  color: #fff;
-  background: #27725d;
-}
-[data-game='sleigh_chase_v1'] :deep(button[data-symbol='~']:not([aria-pressed='true'])) {
-  background: #b7e5ff;
-  color: #226186;
-}
-[data-game='sleigh_chase_v1'] :deep(button[data-symbol='@']:not([aria-pressed='true'])) {
-  background: #fff1f0;
-  color: #ac2917;
-  font-weight: 800;
-}
 .page-head,
 .paging {
   display: flex;

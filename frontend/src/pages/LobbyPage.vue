@@ -10,6 +10,9 @@
       :slot="activeSlotKey || 'rules'" :policy="lobby.tutor_mode" :code="editorCode"
       :rules-only="activeTab !== 'code' || !canEditSelectedCode || !activeSlotKey"
       :selection="tutorEditor?.selectedLines" @line="tutorEditor?.focusLine($event)" />
+    <DraftComparison v-if="conflict && comparing && activeTab === 'code' && !showPlayerCodeDialog"
+      :remote="conflict" :local="editorCode" :title="activeSlotKey" :busy="isSavingCode"
+      :locked="!canEditSelectedCode" @close="comparing = false" @remote="takeServerCode" @local="keepLocalCode" />
     <header v-if="activeTab === 'code'" class="arena-lobby-workbar"><button class="agp-back-link" aria-label="К лобби" @click="activeTab = 'lobby'"><AppIcon name="back" /></button><h1>{{ lobby?.title }}</h1><span class="small text-muted">{{ isSavingCode ? 'Сохраняем…' : isDirty ? 'Черновик' : formatTime(activeSlot?.updated_at) }}</span><button class="btn btn-outline-secondary" :aria-pressed="rulesOpen" @click="toggleEditorReference">Условие</button><button v-if="showStopAction" class="btn btn-outline-danger" :disabled="!canStop || isBusy" @click="stop">Выйти из очереди</button><button v-else class="btn btn-primary" :disabled="!canPlay || isBusy" @click="play">В очередь</button></header>
     <header v-else-if="activeTab === 'game'" class="arena-live-workbar">
       <button class="agp-back-link" aria-label="К лобби" @click="activeTab = 'lobby'"><AppIcon name="back" /></button>
@@ -210,12 +213,17 @@
                 />
               </label>
               <CompetitionPresentationPicker v-model="competitionPresentationMode" small class="lobby-competition-setting lobby-competition-setting--wide" />
+              <small v-if="firstRoundEstimate" class="lobby-competition-setting--wide round-estimate" role="status">
+                <strong>Первый раунд ≈ {{ firstRoundEstimate.duration }}</strong><template v-if="firstRoundEstimate.fast"> при 1× · {{ firstRoundEstimate.fast }} при 2×</template>
+                · {{ firstRoundEstimate.matches }} {{ countWord(firstRoundEstimate.matches, 'матч', 'матча', 'матчей') }}
+                {{ firstRoundEstimate.observed ? 'по прошлым играм' : 'по лимиту ходов' }}. Без пауз и переигровок.
+              </small>
               <label class="lobby-competition-setting lobby-competition-setting--wide">
                 <span>При ничьей</span>
                 <select v-model="competitionTieBreakPolicy" class="form-select form-select-sm">
                   <option value="manual">Ручное решение</option>
                   <option value="shared_advancement">Пропустить всех с равным результатом</option>
-                  <option v-if="game?.slug === 'ttt_connect5_v1'" value="replay_then_shared">До 3 партий, затем проходят оба</option>
+                  <option v-if="gameProfile(game?.slug).replayDraws" value="replay_then_shared">До 3 партий, затем проходят оба</option>
                 </select>
               </label>
               <label class="lobby-competition-setting lobby-competition-setting--wide">
@@ -345,8 +353,11 @@
           </RouterLink>
         </aside>
 
-        <article class="agp-card p-3 lobby-editor">
+        <article class="agp-card p-3 lobby-editor" :class="{ 'expanded-editor': writing }">
           <div class="lobby-editor-toolbar arena-lobby-editor-head"><select v-if="slotStates.length > 1" :value="activeSlotKey" class="form-select form-select-sm" aria-label="Файл бота" @change="selectSlot(($event.target as HTMLSelectElement).value)"><option v-for="slot in slotStates" :key="slot.slot_key" :value="slot.slot_key">{{ slot.slot_key }}</option></select><strong v-else>strategy.py</strong>
+            <button v-if="conflict" class="btn btn-sm btn-outline-danger" @click="comparing = true">Сравнить версии</button>
+            <small v-else-if="draftFailed && isDirty" class="text-danger">Нет копии в браузере</small>
+            <EditorFocus v-model="writing" />
             <details class="arena-file-menu"><summary aria-label="Меню файла">⋯</summary><div><button :disabled="!activeTemplate || !canEditSelectedCode" @click="applyTemplate">Вставить шаблон</button><button v-if="replacementUndo !== null" @click="undoCodeReplacement">Отменить замену</button><button v-if="canUseDemoStrategy" :disabled="!activeDemoStrategy || !canEditSelectedCode" @click="applyDemoStrategy">Пример стратегии</button><button :disabled="!canSaveCode" @click="saveCode">Сохранить</button></div></details></div>
           <CodeEditor ref="tutorEditor" v-model="editorCode" :readonly="activeTab !== 'code' || !activeSlotKey || !canEditSelectedCode" @run="play" />
         </article>
@@ -590,6 +601,12 @@
 </template>
 
 <script setup lang="ts">
+import EditorFocus from '../components/EditorFocus.vue';
+import DraftComparison from '../components/DraftComparison.vue';
+import { useSlotDraft } from '../lib/useSlotDraft';
+import { framePlayers } from '../lib/framePlayers';
+import { gameProfile } from '../lib/gameProfile';
+import { firstRoundMatches, seriesEstimate } from '../lib/teamLobby';
 import { countWord } from '../lib/countWord';
 import LobbyHero from '../components/LobbyHero.vue';
 import DeletedLobbyNotice from '../components/DeletedLobbyNotice.vue';
@@ -738,6 +755,7 @@ interface EmbeddedGameFrame {
 
 const route = useRoute();
 const router = useRouter();
+const writing = ref(false);
 const tutorEditor = ref<InstanceType<typeof CodeEditor>>();
 const sessionStore = useSessionStore();
 
@@ -783,6 +801,8 @@ const editorCode = ref('');
 const replacementUndo = ref<string | null>(null);
 function undoCodeReplacement(): void { if (replacementUndo.value !== null) { editorCode.value = replacementUndo.value; replacementUndo.value = null; } }
 const savedCode = ref('');
+const slotDraft = useSlotDraft(editorCode, savedCode);
+const { conflict, comparing, failed: draftFailed } = slotDraft;
 const selectedCodeTeamId = ref('');
 const isHydratingEditor = ref(false);
 const isLoading = ref(false);
@@ -801,7 +821,7 @@ const accessInput = ref<HTMLInputElement>();
 const competitionMatchSize = ref(2);
 const competitionAdvanceTopK = ref(1);
 const competitionTieBreakPolicy = ref<TieBreakPolicy>('manual');
-watch(() => game.value?.slug, slug => { competitionTieBreakPolicy.value = slug === 'ttt_connect5_v1' ? 'replay_then_shared' : 'manual'; });
+watch(() => game.value?.slug, slug => { competitionTieBreakPolicy.value = gameProfile(slug).replayDraws ? 'replay_then_shared' : 'manual'; });
 const competitionCodePolicy = ref<CompetitionCodePolicy>('locked_on_start');
 const competitionPresentationMode = ref<CompetitionPresentationMode>('sequential');
 const lastGameRunId = ref('');
@@ -864,6 +884,16 @@ const canStartCompetition = computed(() =>
   !isBusy.value && !activeCompetition.value && roster.count >= competitionMinMatchSize.value,
 );
 const competitionMaxMatchSize = computed(() => game.value?.max_players_per_match ?? 64);
+const firstRoundEstimate = computed(() => {
+  const size = Math.min(competitionMaxMatchSize.value, Math.max(competitionMinMatchSize.value, competitionMatchSize.value));
+  const matches = firstRoundMatches(roster.count, competitionMinMatchSize.value, size);
+  const mode = competitionPresentationMode.value;
+  const timing = (speed: number) => seriesEstimate(matches, mode, speed, false, lobby.value?.cycle_frame_ms ?? 500,
+    lobby.value?.archived_match_groups ?? [], gameProfile(game.value?.slug).turns);
+  const normal = timing(1);
+  if (!normal) return;
+  return { ...normal, fast: mode === 'hosted' ? timing(2)?.duration : undefined };
+});
 const competitionMatchSizeFixed = computed(() => competitionMinMatchSize.value === competitionMaxMatchSize.value);
 const competitionMatchSizeLabel = computed(() =>
   competitionMatchSizeFixed.value ? 'Размер матча' : 'Максимум в матче',
@@ -928,7 +958,7 @@ const canSaveCode = computed(() =>
     codeWorkspaceTeamId.value &&
       activeSlotKey.value &&
       isDirty.value &&
-      !isSavingCode.value &&
+      !isSavingCode.value && !conflict.value &&
       canEditSelectedCode.value,
   ),
 );
@@ -1521,7 +1551,7 @@ const codeStateLabel = computed(() => {
 
 const canAutosaveCode = computed(() =>
   Boolean(
-    !deleted.value && codeWorkspaceTeamId.value &&
+    !deleted.value && !conflict.value && codeWorkspaceTeamId.value &&
       activeSlotKey.value &&
       canEditSelectedCode.value &&
       editorCode.value !== savedCode.value,
@@ -1956,7 +1986,8 @@ function teamLabel(teamId: string): string {
 function collectFrameGamePlayers(message: EmbeddedGameFrame): Record<string, unknown>[] {
   const frame = message.frame;
   const byId = new Map<string, Record<string, unknown>>();
-  collectRoleMapGamePlayers(byId, message);
+  const rows = isRecord(frame) ? framePlayers(frame, message.participants, game.value?.slug) : [];
+  if (rows.length) return rows;
 
   const visit = (value: unknown): void => {
     if (Array.isArray(value)) {
@@ -1974,8 +2005,6 @@ function collectFrameGamePlayers(message: EmbeddedGameFrame): Record<string, unk
         value.life !== undefined ||
         value.hp !== undefined ||
         value.shield !== undefined ||
-        value.coins !== undefined ||
-        value.food_eaten !== undefined ||
         value.alive !== undefined
       );
     if (hasPlayerShape) {
@@ -1986,94 +2015,7 @@ function collectFrameGamePlayers(message: EmbeddedGameFrame): Record<string, unk
   };
 
   visit(frame);
-  collectSnakeGamePlayers(byId, message);
   return [...byId.values()];
-}
-
-function collectRoleMapGamePlayers(byId: Map<string, Record<string, unknown>>, message: EmbeddedGameFrame): void {
-  const frame = isRecord(message.frame) ? message.frame : {};
-  const positions = isRecord(frame.positions) ? frame.positions : null;
-  if (!positions) return;
-  const roleEntries = Object.entries(positions).filter(([, value]) => isRecord(value) || Array.isArray(value));
-  if (!roleEntries.length) return;
-
-  const batteries = isRecord(frame.batteries) ? frame.batteries : {};
-  const collected = isRecord(frame.collected) ? frame.collected : {};
-  const carrying = isRecord(frame.carrying) ? frame.carrying : {};
-  const delivered = isRecord(frame.delivered) ? frame.delivered : {};
-  const throws = isRecord(frame.throws) ? frame.throws : {};
-  const frozen = isRecord(frame.frozen) ? frame.frozen : {};
-  const labels = isRecord(frame.labels) ? frame.labels : {};
-  const invalidMoves = isRecord(frame.invalid_moves) ? frame.invalid_moves : {};
-  const slotScores = isRecord(frame.slot_scores) ? frame.slot_scores : {};
-  roleEntries.forEach(([role], index) => {
-    const label = typeof labels[role] === 'string' ? labels[role] : '';
-    const participant = message.participants[index]
-      ?? message.participants.find((item) => item.display_name === label);
-    const teamId = participant?.team_id ?? role;
-    const collectedValue = numericFrameValue(collected[role]) ?? 0;
-    const carryingValue = numericFrameValue(carrying[role]) ?? 0;
-    const deliveredValue = numericFrameValue(delivered[role]) ?? 0;
-    const throwsValue = numericFrameValue(throws[role]) ?? 0;
-    const frozenValue = numericFrameValue(frozen[role]) ?? 0;
-    const batteryValue = numericFrameValue(batteries[role]);
-    const invalidValue = numericFrameValue(invalidMoves[role]) ?? 0;
-    const score = numericFrameValue(slotScores[role])
-      ?? (
-        Object.keys(delivered).length || Object.keys(carrying).length || Object.keys(throws).length
-          ? Math.max(0, deliveredValue * 120 + carryingValue * 30 + throwsValue * 5 - invalidValue * 10)
-          : Math.max(0, collectedValue * 100 + (batteryValue ?? 0) - invalidValue * 10)
-      );
-    upsertFrameGamePlayer(byId, teamId, {
-      team_id: teamId,
-      name: participant?.display_name || label || role,
-      role,
-      score,
-      battery: batteryValue,
-      collected: collectedValue,
-      carrying: carryingValue,
-      delivered: deliveredValue,
-      throws: throwsValue,
-      frozen: frozenValue,
-      invalid_moves: invalidValue,
-      alive: batteryValue === null ? true : batteryValue > 0,
-    });
-  });
-}
-
-function collectSnakeGamePlayers(byId: Map<string, Record<string, unknown>>, message: EmbeddedGameFrame): void {
-  const frame = isRecord(message.frame) ? message.frame : {};
-  const snakes = isRecord(frame.snakes) ? frame.snakes : null;
-  if (!snakes) return;
-
-  const slotScores = isRecord(frame.slot_scores) ? frame.slot_scores : {};
-  Object.entries(snakes).forEach(([role, raw], index) => {
-    if (!isRecord(raw)) return;
-    const participant = message.participants[index];
-    const teamId = typeof raw.team_id === 'string' && raw.team_id
-      ? raw.team_id
-      : participant?.team_id ?? role;
-    const food = numericFrameValue(raw.food_eaten) ?? 0;
-    const invalid = numericFrameValue(raw.invalid_moves) ?? 0;
-    const length = Array.isArray(raw.body) ? raw.body.length : null;
-    const alive = typeof raw.alive === 'boolean' ? raw.alive : true;
-    const score = numericFrameValue(raw.score)
-      ?? numericFrameValue(slotScores[role])
-      ?? Math.max(0, food * 100 + (length ?? 0) * 5 + (alive ? 30 : 0) - invalid * 10);
-
-    upsertFrameGamePlayer(byId, teamId, {
-      team_id: teamId,
-      name: typeof raw.name === 'string' && raw.name ? raw.name : participant?.display_name || role,
-      role,
-      score,
-      food_eaten: food,
-      length,
-      invalid_moves: invalid,
-      direction: typeof raw.direction === 'string' ? raw.direction : '',
-      alive,
-      life: length,
-    });
-  });
 }
 
 function upsertFrameGamePlayer(byId: Map<string, Record<string, unknown>>, id: string, next: Record<string, unknown>): void {
@@ -2114,8 +2056,8 @@ function buildCurrentGameStatFromFrame(
     status: message.phase === 'finished' ? (alive ? 'финиш' : 'выбыл') : alive ? 'в игре' : 'выбыл',
     score: framePlayerScoreLabel(player),
     scoreValue,
-    lifePercent: percentFrameValue(life, 50),
-    shieldPercent: percentFrameValue(shield, 25),
+    lifePercent: percentFrameValue(life, gameProfile(game.value?.slug).scoreboard?.lifeMax ?? 50),
+    shieldPercent: percentFrameValue(shield, gameProfile(game.value?.slug).scoreboard?.shieldMax ?? 25),
     meta: framePlayerMetaLabel(player),
     isSelf: teamId === lobby.value?.my_team_id,
   };
@@ -2219,23 +2161,9 @@ function framePlayerScoreLabel(player: Record<string, unknown>): string {
     parts.push(scoreLabel(score));
   }
 
-  const details: Array<[string, string]> = [
-    ['очки', 'points'],
-    ['монеты', 'coins'],
-    ['энергия', 'collected'],
-    ['доставлено', 'delivered'],
-    ['несет', 'carrying'],
-    ['броски', 'throws'],
-    ['еда', 'food_eaten'],
-    ['длина', 'length'],
-    ['заряд', 'battery'],
-    ['заморозка', 'frozen'],
-    ['жизни', 'life'],
-    ['хиты', 'hits'],
-    ['урон', 'damage'],
-    ['ошибки', 'invalid_moves'],
-  ];
-  for (const [label, key] of details) {
+  const details = { points: 'очки', life: 'жизни', hits: 'хиты', damage: 'урон',
+    ...gameProfile(game.value?.slug).scoreboard?.labels };
+  for (const [key, label] of Object.entries(details)) {
     const value = numericFrameValue(player[key]);
     if (key === 'points' && score !== null && (scoreSource === 'points' || value === score)) continue;
     if (value !== null) {
@@ -2399,59 +2327,54 @@ function codeDraftKey(teamId: string, slotKey: string): string {
   ].join(':');
 }
 
-function readCodeDraft(teamId: string, slotKey: string): string | null {
-  try {
-    return localStorage.getItem(codeDraftKey(teamId, slotKey));
-  } catch {
-    return null;
-  }
+function takeServerCode() {
+  clearCodeAutosave();
+  slotDraft.useRemote();
+  errorMessage.value = '';
 }
 
-function writeCodeDraft(teamId: string, slotKey: string, code: string): void {
-  try {
-    localStorage.setItem(codeDraftKey(teamId, slotKey), code);
-  } catch {
-    // Autosave is still attempted through the API; local draft is best effort.
-  }
-}
-
-function clearCodeDraft(teamId: string, slotKey: string): void {
-  try {
-    localStorage.removeItem(codeDraftKey(teamId, slotKey));
-  } catch {
-    // Ignore storage errors.
-  }
+async function keepLocalCode() {
+  if (!canEditSelectedCode.value || isSavingCode.value) return;
+  slotDraft.useLocal();
+  await flushCodeAutosave();
 }
 
 function persistCurrentCodeDraft(): void {
-  const teamId = codeWorkspaceTeamId.value;
-  const slotKey = activeSlotKey.value;
-  if (!teamId || !slotKey || !canEditSelectedCode.value || editorCode.value === savedCode.value) return;
-  writeCodeDraft(teamId, slotKey, editorCode.value);
+  if (canEditSelectedCode.value && !isHydratingEditor.value) slotDraft.persist();
 }
 
+let savingSlot: Promise<void> | undefined;
 async function persistCode(slotKey: string, code: string): Promise<void> {
   const teamId = codeWorkspaceTeamId.value;
-  if (!teamId || !slotKey || !canEditSelectedCode.value) return;
+  if (!teamId || !slotKey || !canEditSelectedCode.value || conflict.value) return;
+  const revision = slotDraft.revision();
+  const current = () => teamId === codeWorkspaceTeamId.value && activeSlotKey.value === slotKey;
   isSavingCode.value = true;
   errorMessage.value = '';
   try {
     await updateSlotCode({
-      team_id: teamId,
-      slot_key: slotKey,
-      actor_user_id: sessionStore.nickname,
-      code,
+      team_id: teamId, slot_key: slotKey, actor_user_id: sessionStore.nickname,
+      code, expected_revision: revision,
     });
-    const slot = workspace.value?.slot_states.find((item) => item.slot_key === slotKey);
+    if (!current()) return;
+    slotDraft.savedRevision(codeDraftKey(teamId, slotKey), code, revision + 1);
+    const slot = activeSlot.value;
     if (slot) {
       slot.code = code;
-      const fresh = await getWorkspace(teamId);
-      const freshSlot = fresh.slot_states.find(item => item.slot_key === slotKey);
-      if (freshSlot) { slot.updated_at = freshSlot.updated_at; slot.revision = freshSlot.revision; }
+      slot.revision = revision + 1;
+      slot.updated_at = new Date().toISOString();
     }
-    if (activeSlotKey.value === slotKey) savedCode.value = code;
-    clearCodeDraft(teamId, slotKey);
   } catch (error) {
+    if (!current()) return;
+    if (error instanceof ApiError && error.code === 'stale_draft') {
+      try {
+        const fresh = await getWorkspace(teamId);
+        if (!current()) return;
+        workspace.value = fresh;
+        slotDraft.check(activeSlot.value ?? undefined);
+        return;
+      } catch { /* The tab copy survives a failed refresh. */ }
+    }
     errorMessage.value = error instanceof Error ? error.message : 'Не удалось сохранить код';
   } finally {
     isSavingCode.value = false;
@@ -2460,17 +2383,17 @@ async function persistCode(slotKey: string, code: string): Promise<void> {
 
 async function flushCodeAutosave(): Promise<void> {
   clearCodeAutosave();
+  while (savingSlot) await savingSlot;
   if (!canAutosaveCode.value) return;
-  await persistCode(activeSlotKey.value, editorCode.value);
+  savingSlot = persistCode(activeSlotKey.value, editorCode.value);
+  try { await savingSlot; } finally { savingSlot = undefined; }
 }
 
 function scheduleCodeAutosave(): void {
   clearCodeAutosave();
-  if (!canAutosaveCode.value) return;
   persistCurrentCodeDraft();
-  codeAutosaveHandle = setTimeout(() => {
-    void flushCodeAutosave();
-  }, 900);
+  if (!canAutosaveCode.value) return;
+  codeAutosaveHandle = setTimeout(() => { void flushCodeAutosave(); }, 900);
 }
 
 function flushCodeAutosaveOnPageHide(): void {
@@ -2478,31 +2401,26 @@ function flushCodeAutosaveOnPageHide(): void {
   persistCurrentCodeDraft();
   const teamId = codeWorkspaceTeamId.value;
   const slotKey = activeSlotKey.value;
-  if (!teamId || !slotKey || !canAutosaveCode.value) return;
+  if (!teamId || !slotKey || !canAutosaveCode.value || savingSlot) return;
   updateSlotCodeKeepalive({
-    team_id: teamId,
-    slot_key: slotKey,
-    actor_user_id: sessionStore.nickname,
-    code: editorCode.value,
+    team_id: teamId, slot_key: slotKey, actor_user_id: sessionStore.nickname,
+    code: editorCode.value, expected_revision: slotDraft.revision(),
   });
 }
 
 async function selectSlot(slotKey: string): Promise<void> {
+  if (activeSlotKey.value === slotKey && workspace.value?.team_id === codeWorkspaceTeamId.value) return;
   await flushCodeAutosave();
   const slot = slotStates.value.find((item) => item.slot_key === slotKey);
-  const serverCode = slot?.code ?? '';
   const teamId = codeWorkspaceTeamId.value;
-  const draftCode = teamId ? readCodeDraft(teamId, slotKey) : null;
-  if (teamId && draftCode !== null && draftCode === serverCode) {
-    clearCodeDraft(teamId, slotKey);
-  }
   isHydratingEditor.value = true;
   activeSlotKey.value = slotKey;
-  editorCode.value = draftCode ?? serverCode;
-  savedCode.value = serverCode;
+  replacementUndo.value = null;
+  slotDraft.open(teamId && teamId === lobby.value?.my_team_id && !showPlayerCodeDialog.value
+    ? codeDraftKey(teamId, slotKey) : '', slot);
   requestAnimationFrame(() => {
     isHydratingEditor.value = false;
-    if (draftCode !== null && draftCode !== serverCode) scheduleCodeAutosave();
+    if (isDirty.value) scheduleCodeAutosave();
   });
 }
 
@@ -2585,25 +2503,21 @@ async function refreshWorkspace(): Promise<void> {
     savedCode.value = '';
     return;
   }
-  workspace.value = await getWorkspace(teamId);
-  if (!activeSlotKey.value && workspace.value.slot_states[0]) {
-    await selectSlot(workspace.value.slot_states[0].slot_key);
-  } else if (activeSlotKey.value) {
-    const slot = workspace.value.slot_states.find((item) => item.slot_key === activeSlotKey.value);
-    const wasDirty = isDirty.value;
-    const serverCode = slot?.code ?? '';
-    const draftCode = readCodeDraft(teamId, activeSlotKey.value);
-    if (draftCode !== null && draftCode === serverCode) {
-      clearCodeDraft(teamId, activeSlotKey.value);
-    }
-    savedCode.value = serverCode;
-    if (!wasDirty) {
+  const fresh = await getWorkspace(teamId);
+  if (teamId !== codeWorkspaceTeamId.value) return;
+  const changedTeam = workspace.value?.team_id !== teamId;
+  workspace.value = fresh;
+  if (changedTeam) activeSlotKey.value = '';
+  if (!activeSlotKey.value && fresh.slot_states[0]) {
+    await selectSlot(fresh.slot_states[0].slot_key);
+  } else if (activeSlotKey.value && !isSavingCode.value) {
+    const slot = activeSlot.value ?? undefined;
+    if (isDirty.value || conflict.value) {
+      if ((slot?.revision ?? 0) > slotDraft.revision()) slotDraft.check(slot);
+    } else if ((slot?.revision ?? 0) > slotDraft.revision()) {
       isHydratingEditor.value = true;
-      editorCode.value = draftCode ?? serverCode;
-      requestAnimationFrame(() => {
-        isHydratingEditor.value = false;
-        if (draftCode !== null && draftCode !== serverCode) scheduleCodeAutosave();
-      });
+      slotDraft.open(canEditSelectedCode.value ? codeDraftKey(teamId, activeSlotKey.value) : '', slot);
+      requestAnimationFrame(() => { isHydratingEditor.value = false; });
     }
   }
 }
@@ -2786,8 +2700,7 @@ async function retryGuardAccess(): Promise<void> {
 
 async function saveCode(): Promise<void> {
   if (!codeWorkspaceTeamId.value || !activeSlotKey.value) return;
-  clearCodeAutosave();
-  await persistCode(activeSlotKey.value, editorCode.value);
+  await flushCodeAutosave();
   await refreshWorkspace();
 }
 
@@ -2876,6 +2789,7 @@ async function deleteLobbyByTeacher(): Promise<void> {
 }
 
 async function play(): Promise<void> {
+  writing.value = false;
   if (!lobby.value || isBusy.value || !canUseTrainingQueue.value) return;
   isBusy.value = true;
   errorMessage.value = '';
@@ -3052,6 +2966,7 @@ watch(editorCode, () => {
 });
 
 watch(activeTab, (nextTab, previousTab) => {
+  writing.value = false;
   // TeamLobby owns its tabs. A direct link can arrive before the lobby type is known.
   if (lobby.value?.team_play) return;
   const tab = nextTab === 'lobby' ? undefined : nextTab;
@@ -3472,6 +3387,11 @@ function handlePlayerAction(action: string): void {
   gap: 12px;
 }
 
+.round-estimate {
+  background: var(--agp-primary-soft);
+  border-radius: .6rem;
+  padding: .5rem .7rem;
+}
 .lobby-competition-setting--wide {
   grid-column: 1 / -1;
 }

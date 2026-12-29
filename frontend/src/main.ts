@@ -3,7 +3,8 @@ import { createPinia } from 'pinia';
 import { createApp } from 'vue';
 
 import App from './App.vue';
-import { storeSessionId } from './lib/api';
+import { request, storeSessionId } from './lib/api';
+import { installProfiles, type GameProfile } from './lib/gameProfile';
 import { router } from './router';
 import { useSessionStore } from './stores/session';
 import './style.css';
@@ -20,18 +21,24 @@ const pinia = createPinia();
 app.use(pinia);
 app.directive('dialog-focus', dialogFocus);
 
+// Only public presentation data. A rolling deployment may still serve an
+// older API. Keep the bundled defaults available in that case.
+const profilesReady = request<Record<string, GameProfile>>('/public/games/presentation', {
+  credentials: 'omit', signal: AbortSignal.timeout?.(1800),
+}).then(installProfiles).catch(() => undefined);
+
 const sessionStore = useSessionStore(pinia);
 let sessionReady: Promise<void> | undefined;
 
 router.beforeEach(async (to) => {
-  if (to.name === 'public-game-docs') return true;
+  if (to.name === 'public-game-docs') { await profilesReady; return true; }
 
   const callbackSessionId = (Array.isArray(to.query.session_id)
     ? to.query.session_id[0]
     : to.query.session_id)?.trim();
   if (callbackSessionId) storeSessionId(callbackSessionId);
   sessionReady ??= sessionStore.bootstrap();
-  await sessionReady;
+  await Promise.all([sessionReady, profilesReady]);
 
   if (callbackSessionId) {
     await sessionStore.refreshMe();

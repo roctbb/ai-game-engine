@@ -1,0 +1,43 @@
+{
+  "training_debug": true,
+  "isolated_bots": {
+    "slots": 3,
+    "min_players": 2,
+    "max_players": 2
+  },
+  "ui": {
+    "botDescriptions": {
+      "easy": "Эльф ждёт, пока подарок упадёт. Гринч охраняет центр.",
+      "medium": "Эльф заранее выходит к саням. Гринч целится в курьера и выбитые подарки.",
+      "hard": "Эльф уклоняется от бросков, снеговик сопровождает его, а Гринч учитывает укрытия."
+    },
+    "sound": {
+      "ambient": "blizzard"
+    },
+    "turns": 300,
+    "palette": {
+      ".": "muted",
+      "#": "green",
+      "1": "blue",
+      "2": "blue",
+      "3": "blue",
+      "*": "star",
+      "P": "gold",
+      "B": "gold",
+      "b": "gold",
+      "T": "green",
+      "~": "water",
+      "@": "danger"
+    },
+    "replay": {
+      "effects": {
+        "pickup": "Взят подарок",
+        "deliver": "Доставка подарка",
+        "shot.hit": "Попадание",
+        "shot.gift": "Попадание по подарку",
+        "expire": "Подарок исчез"
+      }
+    },
+    "gridName": "field"
+  }
+}

@@ -1,3 +1,4 @@
+import { rendererAsset } from './gameProfile';
 import { createRequestCache } from './requestCache';
 import { proveInClassroom } from './guardProof';
 
@@ -8,7 +9,7 @@ export type UserRole = 'student' | 'teacher' | 'admin';
 export type AuthProvider = 'dev' | 'geekclass';
 
 export interface GameVersionDto {
-  team_play?: { captain_fills_vacancies?: boolean; character_types: { key: string; title: string }[]; demo_lineup: string[] } | null;
+  team_play?: { frame_ms?: number; captain_fills_vacancies?: boolean; character_types: { key: string; title: string }[]; demo_lineup: string[] } | null;
   version_id: string;
   semver: string;
   required_slot_keys: string[];
@@ -814,8 +815,9 @@ export function getGameDocs(gameId: string): Promise<GameDocumentationDto> {
   return request<GameDocumentationDto>(`/games/${encodeURIComponent(gameId)}/docs`);
 }
 
-export function getRendererPreview(gameSlug: string): Promise<RendererPreviewDto> {
-  return request<RendererPreviewDto>(`/renderers/${encodeURIComponent(gameSlug)}/renderer/preview.json`);
+export async function getRendererPreview(gameSlug: string): Promise<RendererPreviewDto | null> {
+  const url = rendererAsset(gameSlug, 'preview');
+  return url ? request<RendererPreviewDto>(url) : null;
 }
 
 export function updateGameCatalogMetadata(payload: {
@@ -860,12 +862,14 @@ export function updateSlotCode(payload: {
   slot_key: string;
   actor_user_id: string;
   code: string;
+  expected_revision?: number;
 }): Promise<TeamDto> {
   return request<TeamDto>(`/teams/${encodeURIComponent(payload.team_id)}/slots/${encodeURIComponent(payload.slot_key)}`, {
     method: 'PUT',
     body: JSON.stringify({
       actor_user_id: payload.actor_user_id,
       code: payload.code,
+      expected_revision: payload.expected_revision,
     }),
   });
 }
@@ -875,6 +879,7 @@ export function updateSlotCodeKeepalive(payload: {
   slot_key: string;
   actor_user_id: string;
   code: string;
+  expected_revision?: number;
 }): boolean {
   try {
     void request<TeamDto>(
@@ -884,6 +889,7 @@ export function updateSlotCodeKeepalive(payload: {
         body: JSON.stringify({
           actor_user_id: payload.actor_user_id,
           code: payload.code,
+          expected_revision: payload.expected_revision,
         }),
         keepalive: true,
       },

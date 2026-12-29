@@ -2,7 +2,7 @@
   <figure class="example" :class="{ expanded, illustrated: grid.image, photo }">
     <img v-if="grid.image" :key="grid.image" hidden alt="" :src="grid.image" @load="checkFrame" />
     <figcaption>
-      <strong v-if="grid.image" aria-live="polite">field[{{ x }}][{{ y }}] → "{{ grid.rows[y][x] }}"</strong>
+      <strong v-if="grid.image && gridName" aria-live="polite">{{ gridName }}[{{ x }}][{{ y }}] → "{{ grid.rows[y][x] }}"</strong>
       <span v-else aria-live="polite">
         Клетка <strong>({{ x }}, {{ y }})</strong> · <b>{{ grid.rows[y][x] }}</b>
       </span>
@@ -37,6 +37,7 @@
                 :aria-label="grid.rows[row][col] + ' (' + col + ', ' + row + ')'"
                 :aria-pressed="x === col && y === row"
                 :tabindex="x === col && y === row ? 0 : -1"
+                :data-tone="photo ? undefined : palette?.[grid.rows[row][col]]"
                 :data-symbol="photo ? undefined : grid.rows[row][col]"
                 :style="cellImage(col, row)"
                 @click="select(col, row)"
@@ -57,10 +58,13 @@
   </figure>
 </template>
 <script setup lang="ts">
+import { gameProfile } from '../lib/gameProfile';
 import { computed, nextTick, ref, watch } from 'vue';
 import { gridChecks, type CoordinateGrid } from '../lib/markdown';
 
-const props = defineProps<{ grid: CoordinateGrid }>();
+const props = defineProps<{ grid: CoordinateGrid; gameSlug?: string }>();
+const gridName = computed(() => gameProfile(props.gameSlug).gridName);
+const palette = computed(() => gameProfile(props.gameSlug).palette);
 const viewport = ref<HTMLDivElement>();
 const expanded = ref(false);
 const x = ref(props.grid.x),
@@ -279,19 +283,15 @@ td button {
   box-shadow: inset 0 0 0 0.5px #35608028;
   font: inherit;
 }
-td button[data-symbol='.'] {
+td button[data-tone='muted'] {
   color: #81a1b5;
 }
-td button[data-symbol='#'] {
-  color: #f5fff9;
-  background: #26796c;
-}
-td button:is([data-symbol='1'], [data-symbol='2'], [data-symbol='3']) {
+td button[data-tone='blue'] {
   color: #09375e;
   background: #71d5fa;
   font-weight: 800;
 }
-td button[data-symbol='*'] {
+td button[data-tone='star'] {
   color: #864000;
   background: #ffdf80;
   font-size: 1.4em;
@@ -303,6 +303,10 @@ td button[data-symbol='*'] {
     inset 0 0 0 80px #4785ed42,
     inset 0 0 0 0.5px #2354ad66;
 }
+td button[data-tone='gold'] { color: #683308; background: #ffe294; font-weight: 800; }
+td button[data-tone='green'] { color: #fff; background: #27725d; }
+td button[data-tone='water'] { background: #b7e5ff; color: #226186; }
+td button[data-tone='danger'] { background: #fff1f0; color: #ac2917; font-weight: 800; }
 td button[aria-pressed='true'] {
   background: #2456bd;
   color: #fff;

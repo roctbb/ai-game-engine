@@ -1,3 +1,4 @@
+import { gameProfile } from './gameProfile';
 import { replayHold } from './replayTiming';
 
 export function rendererUrl(url?: string | null) {
@@ -9,12 +10,12 @@ export function rendererInit(
   gameId: string,
   gameSlug: string,
   mode: string,
-  runId: string,
+  runId: string | null,
   playerNames?: Record<string, Record<string, string>>,
 ) {
   return {
     type: 'agp.renderer.init',
-    payload: { gameId, gameSlug, mode, runId, ...(playerNames && { playerNames }) },
+    payload: { gameId, gameSlug, mode, runId, presentation: gameProfile(gameSlug).renderer, ...(playerNames && { playerNames }) },
   };
 }
 

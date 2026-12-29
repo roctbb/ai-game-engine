@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isBlizzard, playSound, saveSound, soundEnabled, startBlizzard, supportsGameSound } from './gameSounds';
+import { hasWindSound, playSound, saveSound, soundEnabled, startBlizzard, supportsGameSound } from './gameSounds';
 
 describe('game sounds', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -28,11 +28,11 @@ describe('game sounds', () => {
   });
 
   it('only plays wind for a current storm in either game, never for a forecast', () => {
-    expect(isBlizzard({ event: 'blizzard', next_event: 'snowfall' })).toBe(true);
-    expect(isBlizzard({ weather: { kind: 'blizzard', left: 1 } })).toBe(true);
-    expect(isBlizzard({ event: 'gifts', next_event: 'blizzard' })).toBe(false);
-    expect(isBlizzard({ weather: { kind: 'wind', next: 'blizzard' } })).toBe(false);
-    expect(isBlizzard()).toBe(false);
+    expect(hasWindSound('sleigh_chase_v1', { event: 'blizzard', next_event: 'snowfall' })).toBe(true);
+    expect(hasWindSound('sleigh_chase_v1', { weather: { kind: 'blizzard', left: 1 } })).toBe(true);
+    expect(hasWindSound('sleigh_chase_v1', { event: 'gifts', next_event: 'blizzard' })).toBe(false);
+    expect(hasWindSound('sleigh_chase_v1', { weather: { kind: 'wind', next: 'blizzard' } })).toBe(false);
+    expect(hasWindSound('sleigh_chase_v1', )).toBe(false);
   });
 
   it('fades the storm in and stops the entire loop after fading out', () => {

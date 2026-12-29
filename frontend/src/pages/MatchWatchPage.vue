@@ -87,11 +87,11 @@
           <iframe v-if="safeRendererUrl" ref="rendererFrameRef" :key="rendererKey" :src="safeRendererUrl" title="Визуализация игры" sandbox="allow-scripts" @load="onRendererLoad"></iframe>
           <p v-else class="text-muted m-3">Для этой игры визуализация не настроена.</p>
         </div>
-        <ReplayControls v-if="!isEmbedded && !isQueuedDuel && !(overlay && fieldFullscreen)" v-model:frame-index="replayFrameIndex" v-model:delay="replaySpeedMs" class="arena-match-playback" :frame-count="replayFrames.length" :playing="replayIsPlaying" :can-play="canPlayReplay" :can-step-backward="canStepBackward" :can-step-forward="canStepForward" :seek-disabled="firstReplayLockActive" :live="firstReplayLockActive" describe-frame :live-label="firstShowWaiting ? 'Подготовка' : 'Управление появится после показа'" :markers="watchMoments" @toggle="toggleReplayPlay" @step="stepReplay" />
+        <ReplayControls v-if="!isEmbedded && !isQueuedDuel && !(overlay && fieldFullscreen)" v-model:frame-index="replayFrameIndex" v-model:delay="replaySpeedMs" class="arena-match-playback" :frame-count="replayFrames.length" :playing="replayIsPlaying" :can-play="canPlayReplay" :can-step-backward="canStepBackward" :can-step-forward="canStepForward" :seek-disabled="firstReplayLockActive" :live="firstReplayLockActive" describe-frame :live-label="firstShowWaiting ? 'Подготовка' : 'Управление появится после показа'" :markers="watchMoments" :actor-names="eventActorNames" @toggle="toggleReplayPlay" @step="stepReplay" />
         <p v-if="replayError && !isEmbedded" class="text-danger small m-2 replay-error" role="alert">{{ replayError }}</p>
         <div v-if="!overlay || panel === 'insights' || panel === 'console'" :class="overlay ? 'match-hud-panel' : 'match-panes'">
           <button v-if="overlay" class="btn btn-sm match-hud-close" aria-label="Закрыть панель" @click="panel = null"><AppIcon name="close"/></button>
-          <component :is="overlay ? 'section' : 'details'" v-if="!isEmbedded && replayFrames.length && (!overlay || panel === 'insights')" class="arena-match-insights"><summary v-if="!overlay">Разбор хода</summary><strong v-else class="match-panel-title">Разбор хода</strong><ReplayInsights @pause="stopReplayPlayback()" :frames="replay?.frames ?? []" :events="replay?.events ?? []" :frame-index="replayFrameIndex" :locked="firstReplayLockActive" :actor-names="eventActorNames" @seek="seekMoment" @line="openRunLine" /></component>
+          <component :is="overlay ? 'section' : 'details'" v-if="!isEmbedded && replayFrames.length && (!overlay || panel === 'insights')" class="arena-match-insights"><summary v-if="!overlay">Разбор хода</summary><strong v-else class="match-panel-title">Разбор хода</strong><ReplayInsights :game-slug="watchContext?.game_slug" :moments="watchMoments" @pause="stopReplayPlayback()" :frames="replay?.frames ?? []" :events="replay?.events ?? []" :frame-index="replayFrameIndex" :locked="firstReplayLockActive" :actor-names="eventActorNames" @seek="seekMoment" @line="openRunLine" /></component>
         <BotConsole v-if="showBotConsole && (!overlay || panel === 'console')" :expanded="overlay" initially-collapsed label="Консоль и события">
           <div v-if="!currentConsoleLines.length" class="agp-bot-console-empty">Вывод отсутствует</div>
           <div v-for="line in currentConsoleLines" :key="line.id" class="agp-bot-console-line"><span v-if="line.role" class="agp-bot-console-role">{{ line.role }}</span><span class="mono agp-bot-console-message">{{ line.message }}</span></div>
@@ -132,6 +132,8 @@
 </template>
 
 <script setup lang="ts">
+import { framePlayers } from '../lib/framePlayers';
+import { gameProfile } from '../lib/gameProfile';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { type TutorMode } from '../lib/api';
 import { errorTick, frameIndex } from '../lib/tutor';
@@ -147,7 +149,7 @@ import { formatTime } from '../lib/attemptPresentation';
 import AppIcon from '../components/AppIcon.vue';
 import BotConsole from '../components/BotConsole.vue';
 import MatchSound from '../components/MatchSound.vue';
-import { isBlizzard, supportsGameSound } from '../lib/gameSounds';
+import { hasWindSound, supportsGameSound } from '../lib/gameSounds';
 import ReplayControls from '../components/ReplayControls.vue';
 import ReplayInsights from '../components/ReplayInsights.vue';
 import { replayMoments } from '../lib/replayInsights';
@@ -224,7 +226,10 @@ interface MatchPlayerStat {
 
 const route = useRoute();
 const router = useRouter();
-const watchMoments = computed(() => replayMoments((replay.value?.events ?? []).filter(e => !firstReplayLockActive.value || Number(e.tick ?? 0) <= replayFrameTick.value), replay.value?.frames ?? []).filter(moment => !firstReplayLockActive.value || moment.frame <= replayFrameIndex.value));
+const watchMoments = computed(() => replayMoments(
+  replay.value?.events ?? [], replay.value?.frames ?? [], watchContext.value?.game_slug,
+  firstReplayLockActive.value ? replayFrameIndex.value : undefined,
+));
 const currentBotError = computed(() => watchMoments.value.filter(moment => moment.label.startsWith('Ошибка Python') && moment.tick <= replayFrameTick.value).slice(-1)[0] ?? null);
 const currentBotErrorSkipped = computed(() => {
   const error = currentBotError.value;
@@ -449,7 +454,7 @@ async function askAboutMatch(failed: boolean) {
   if (actor?.slot && actor.slot in sourceCodes.value) sourceSlot.value = actor.slot;
   tutorPrompt.value = problem
     ? { question: 'Объясни ошибку' + (problem.line ? ' в строке ' + problem.line : '') + ' этого запуска. Как её проверить?' }
-    : { question: 'Что произошло на этом ходу? Сравни команду моего героя с результатом и объясни правило.' };
+    : { question: 'Что произошло на этом ходу? Сравни команду моего бота с результатом и объясни правило.' };
 }
 
 const isReplayLoading = ref(false);
@@ -581,14 +586,16 @@ const participantNamesByTeam = computed<Record<string, string>>(() => {
 const eventActorNames = computed<Record<string, string>>(() => {
   const names = { ...participantNamesByTeam.value };
   const first = replayFrames.value[0]?.frame ?? {};
-  const snakes = isRecord(first.snakes) ? first.snakes : {};
-  for (const [role, raw] of Object.entries(snakes)) {
-    if (isRecord(raw)) names[role] = names[String(raw.team_id)] || String(raw.name || role);
+  for (const player of framePlayers(first, watchContext.value?.participants ?? [], watchContext.value?.game_slug)) {
+    names[player.role] = names[player.team_id] ?? player.name;
+  }
+  for (const [slot, team] of Object.entries(isRecord(first.team_ids) ? first.team_ids : {})) {
+    if (names[String(team)]) names[slot] = names[String(team)];
   }
   const positions = isRecord(first.positions) ? first.positions : {};
   Object.keys(positions).forEach((role, index) => {
     const participant = watchContext.value?.participants[index];
-    if (participant) names[role] = participant.display_name;
+    if (participant && !names[role]) names[role] = participant.display_name;
   });
   return names;
 });
@@ -708,7 +715,7 @@ const isReplayAtLastFrame = computed(
 );
 const showWinnerBanner = computed(() => replayFrames.value.length > 0 && isReplayAtLastFrame.value && !firstReplayLockActive.value);
 const blizzard = computed(() => rendererReady.value && !firstShowWaiting.value && !isReplayAtLastFrame.value &&
-  (replayIsPlaying.value || followingFirstShow.value) && isBlizzard(currentReplayFrame.value?.frame));
+  (replayIsPlaying.value || followingFirstShow.value) && hasWindSound(watchContext.value?.game_slug, currentReplayFrame.value?.frame));
 const replayIsDraw = computed(() => {
   const metrics = replay.value?.summary?.metrics ?? run.value?.result_payload?.metrics;
   const scores = replayScoresByTeam();
@@ -807,12 +814,16 @@ function normalizeTick(value: unknown, fallback: number): number {
 }
 
 function collectFrameStats(players: Map<string, MatchPlayerStat>, frame: unknown): void {
-  if (watchContext.value?.team_play && isRecord(frame) && isRecord(frame.scores)) {
-    for (const [teamId, score] of Object.entries(frame.scores)) {
-      players.set(teamId, buildPlayerStat({ id: teamId, name: playerDisplayName(teamId, teamId), teamId,
-        score: numericOrNull(score), life: null, shield: null, alive: true, place: summaryPlaceFor(teamId) }));
-    }
-  } else collectFramePlayers(players, frame);
+  const rows = isRecord(frame)
+    ? framePlayers(frame, watchContext.value?.participants ?? [], watchContext.value?.game_slug) : [];
+  if (!rows.length) return collectFramePlayers(players, frame);
+  for (const row of rows) {
+    const teamId = row.team_id;
+    players.set(teamId, buildPlayerStat({
+      id: teamId, name: row.name, teamId, score: row.score, life: row.life, shield: row.shield,
+      alive: row.alive, place: summaryPlaceFor(teamId),
+    }));
+  }
 }
 
 function collectFramePlayers(players: Map<string, MatchPlayerStat>, value: unknown): void {
@@ -822,9 +833,6 @@ function collectFramePlayers(players: Map<string, MatchPlayerStat>, value: unkno
   }
   if (!isRecord(value)) return;
 
-  collectRoleMapFramePlayers(players, value);
-  collectSnakeFramePlayers(players, value);
-
   const nameRaw = value.name ?? value.player ?? value.role ?? value.key;
   const hasPlayerShape =
     nameRaw !== undefined &&
@@ -833,8 +841,6 @@ function collectFramePlayers(players: Map<string, MatchPlayerStat>, value: unkno
       value.points !== undefined ||
       value.life !== undefined ||
       value.hp !== undefined ||
-      value.coins !== undefined ||
-      value.food_eaten !== undefined ||
       value.alive !== undefined
     );
   if (hasPlayerShape) {
@@ -845,7 +851,7 @@ function collectFramePlayers(players: Map<string, MatchPlayerStat>, value: unkno
       name: playerDisplayName(teamId, String(nameRaw)),
       teamId,
       score: numericOrNull(value.score ?? value.points),
-      life: numericOrNull(value.life ?? value.hp ?? (Array.isArray(value.body) ? value.body.length : null)),
+      life: numericOrNull(value.life ?? value.hp),
       shield: numericOrNull(value.shield),
       alive: booleanOrDefault(value.alive, numericOrNull(value.life ?? value.hp) !== 0),
       place: summaryPlaceFor(id),
@@ -853,84 +859,6 @@ function collectFramePlayers(players: Map<string, MatchPlayerStat>, value: unkno
   }
 
   Object.values(value).forEach((item) => collectFramePlayers(players, item));
-}
-
-function collectRoleMapFramePlayers(players: Map<string, MatchPlayerStat>, frame: Record<string, unknown>): void {
-  const positions = isRecord(frame.positions) ? frame.positions : null;
-  if (!positions) return;
-  const roleEntries = Object.entries(positions).filter(([, value]) => isRecord(value) || Array.isArray(value));
-  if (!roleEntries.length) return;
-
-  const batteries = isRecord(frame.batteries) ? frame.batteries : {};
-  const collected = isRecord(frame.collected) ? frame.collected : {};
-  const carrying = isRecord(frame.carrying) ? frame.carrying : {};
-  const delivered = isRecord(frame.delivered) ? frame.delivered : {};
-  const throws = isRecord(frame.throws) ? frame.throws : {};
-  const frozen = isRecord(frame.frozen) ? frame.frozen : {};
-  const labels = isRecord(frame.labels) ? frame.labels : {};
-  const invalidMoves = isRecord(frame.invalid_moves) ? frame.invalid_moves : {};
-  const slotScores = isRecord(frame.slot_scores) ? frame.slot_scores : {};
-  roleEntries.forEach(([role], index) => {
-    const label = typeof labels[role] === 'string' ? labels[role] : '';
-    const participant = watchContext.value?.participants[index]
-      ?? watchContext.value?.participants.find((item) => item.display_name === label);
-    const teamId = participant?.team_id ?? role;
-    const collectedValue = numericOrNull(collected[role]) ?? 0;
-    const carryingValue = numericOrNull(carrying[role]) ?? 0;
-    const deliveredValue = numericOrNull(delivered[role]) ?? 0;
-    const throwsValue = numericOrNull(throws[role]) ?? 0;
-    const frozenValue = numericOrNull(frozen[role]) ?? 0;
-    const batteryValue = numericOrNull(batteries[role]);
-    const invalidValue = numericOrNull(invalidMoves[role]) ?? 0;
-    const score = numericOrNull(slotScores[role])
-      ?? (
-        Object.keys(delivered).length || Object.keys(carrying).length || Object.keys(throws).length
-          ? Math.max(0, deliveredValue * 120 + carryingValue * 30 + throwsValue * 5 - invalidValue * 10)
-          : Math.max(0, collectedValue * 100 + (batteryValue ?? 0) - invalidValue * 10)
-      );
-    upsertPlayerStat(players, buildPlayerStat({
-      id: teamId,
-      name: participant?.display_name || label || role,
-      teamId,
-      score,
-      life: batteryValue ?? (frozenValue > 0 ? 0 : null),
-      shield: null,
-      alive: batteryValue === null ? true : batteryValue > 0,
-      place: summaryPlaceFor(teamId),
-    }));
-  });
-}
-
-function collectSnakeFramePlayers(players: Map<string, MatchPlayerStat>, frame: Record<string, unknown>): void {
-  const snakes = isRecord(frame.snakes) ? frame.snakes : null;
-  if (!snakes) return;
-
-  const slotScores = isRecord(frame.slot_scores) ? frame.slot_scores : {};
-  Object.entries(snakes).forEach(([role, raw], index) => {
-    if (!isRecord(raw)) return;
-    const participant = watchContext.value?.participants[index];
-    const teamId = typeof raw.team_id === 'string' && raw.team_id
-      ? raw.team_id
-      : participant?.team_id ?? role;
-    const food = numericOrNull(raw.food_eaten) ?? 0;
-    const invalid = numericOrNull(raw.invalid_moves) ?? 0;
-    const length = Array.isArray(raw.body) ? raw.body.length : null;
-    const alive = booleanOrDefault(raw.alive, true);
-    const score = numericOrNull(raw.score)
-      ?? numericOrNull(slotScores[role])
-      ?? Math.max(0, food * 100 + (length ?? 0) * 5 + (alive ? 30 : 0) - invalid * 10);
-
-    upsertPlayerStat(players, buildPlayerStat({
-      id: teamId,
-      name: typeof raw.name === 'string' && raw.name ? raw.name : participant?.display_name || role,
-      teamId,
-      score,
-      life: length,
-      shield: null,
-      alive,
-      place: summaryPlaceFor(teamId),
-    }));
-  });
 }
 
 function collectSummaryPlayers(players: Map<string, MatchPlayerStat>): void {
@@ -977,8 +905,8 @@ function mergeSummaryPlacements(players: Map<string, MatchPlayerStat>): void {
   const scores = isRecord(replay.value?.summary?.scores) ? replay.value.summary.scores : {};
   const placements = isRecord(replay.value?.summary?.placements) ? replay.value.summary.placements : {};
   for (const [id, player] of players.entries()) {
-    const score = player.score ?? numericOrNull(scores[id]);
-    const place = watchContext.value?.game_slug === 'ttt_connect5_v1' && replayIsDraw.value
+    const score = numericOrNull(scores[id]) ?? player.score;
+    const place = gameProfile(watchContext.value?.game_slug).replayDraws && replayIsDraw.value
       ? 1 : player.place ?? numericOrNull(placements[id]);
     players.set(id, {
       ...player,
@@ -1065,8 +993,8 @@ function buildPlayerStat(input: {
     scoreLabel: matchScoreLabel(input.score),
     life: input.life,
     shield: input.shield,
-    lifePercent: percentFromValue(input.life, 50),
-    shieldPercent: percentFromValue(input.shield, 25),
+    lifePercent: percentFromValue(input.life, gameProfile(watchContext.value?.game_slug).scoreboard?.lifeMax ?? 50),
+    shieldPercent: percentFromValue(input.shield, gameProfile(watchContext.value?.game_slug).scoreboard?.shieldMax ?? 25),
     alive: input.alive,
     isSelf,
   };
@@ -1247,7 +1175,7 @@ function formatEventType(type: string): string {
     runtime_error: 'ошибка выполнения',
     compile_error: 'ошибка кода',
   };
-  return labels[type] ?? type.replace(/_/g, ' ');
+  return gameProfile(watchContext.value?.game_slug).replay?.events?.[type] ?? labels[type] ?? type.replace(/_/g, ' ');
 }
 
 function formatMoveDetail(raw: Record<string, unknown>, actionAlreadyShown: boolean): string {

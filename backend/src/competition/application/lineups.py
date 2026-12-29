@@ -50,7 +50,7 @@ class ClosedLineups:
                 if version.team_play.get("captain_fills_vacancies"):
                     individual = [uid for uid in individual if uid != team.captain_user_id]
                 if set(authors) != set(rules.slots) or len(set(individual)) != len(individual):
-                    raise InvariantViolationError("У каждого героя должен быть автор")
+                    raise InvariantViolationError("У каждой программы должен быть автор")
             library = self.workspace.capture(team, version, include_reserves=True)
             entrant = competition.entrants[tid]
             entrant.program_snapshot_id = library.snapshot_id
@@ -122,7 +122,7 @@ class ClosedLineups:
     ) -> bool:
         participant = self.participant(competition, team_id, subject)
         if not participant:
-            raise ForbiddenError("Выбирать героя могут только участники этого матча")
+            raise ForbiddenError("Выбирать роль могут только участники этого матча")
         library, default_slot = participant
         slot = slot or default_slot
         if library.authors.get(slot) != subject:

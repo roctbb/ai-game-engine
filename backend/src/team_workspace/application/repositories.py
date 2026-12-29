@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol
 
 from team_workspace.domain.model import Team, TeamSnapshot
@@ -10,6 +11,10 @@ class TeamRepository(Protocol):
         ...
 
     def get(self, team_id: str) -> Team | None:
+        ...
+
+    def edit(self, team_id: str, change: Callable[[Team], None]) -> Team | None:
+        """Read and update the same team within one critical section."""
         ...
 
     def team_names(self, ids: set[str]) -> dict[str, str]: ...

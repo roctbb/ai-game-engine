@@ -1,4 +1,7 @@
 <template>
+  <DraftComparison v-if="conflict && comparing && !isReviewMode" :remote="conflict" :local="editorCode"
+    :title="selectedSlotKey" :busy="isSaving" :locked="false" @close="comparing = false"
+    @remote="takeServerDraft" @local="keepLocalDraft" />
   <section
     class="arena-workspace"
     :class="{
@@ -69,16 +72,24 @@
           : `${splitRatio}fr 8px ${100 - splitRatio}fr`,
       }"
     >
-      <article class="arena-code-pane agp-card">
+      <article class="arena-code-pane agp-card" :class="{ 'expanded-editor': writing }">
         <Teleport to="#task-file-tools" :disabled="!inlineFile">
         <header class="arena-pane-head">
-          <strong>strategy.py<span v-if="isReviewMode && diagnostic" class="arena-review-file-error" role="img" :aria-label="'Ошибка кода' + (diagnostic.line ? ', строка ' + diagnostic.line : '')">×</span></strong>
+          <select v-if="!isReviewMode && taskSlots.length > 1" class="form-select form-select-sm w-auto"
+            :value="selectedSlotKey" :disabled="isSaving || isLaunching" aria-label="Программа задачи" @change="changeTaskSlot">
+            <option v-for="slot in taskSlots" :key="slot.slot_key" :value="slot.slot_key">
+              {{ templates?.templates.find(item => item.slot_key === slot.slot_key)?.title || slot.slot_key }}
+            </option>
+          </select>
+          <strong v-else>strategy.py<span v-if="isReviewMode && diagnostic" class="arena-review-file-error" role="img" :aria-label="'Ошибка кода' + (diagnostic.line ? ', строка ' + diagnostic.line : '')">×</span></strong>
           <ArenaTutor v-if="game && !isInspecting" :game-id="game.game_id" :slot="isReviewMode ? reviewSlot : selectedSlotKey"
             :code="isReviewMode ? reviewCode : editorCode" :run-id="isReviewMode ? currentRun?.run_id : undefined"
             :tick="currentReplayFrame?.tick" @pause="stopReplayPlayback" @seek="seekTutorTick"
             :prompt="tutorPrompt" @mode="tutorMode = $event" @prepared="tutorPrompt = undefined"
             :selection="(isReviewMode ? tutorEditor : codeEditorRef)?.selectedLines" @line="(isReviewMode ? tutorEditor : codeEditorRef)?.focusLine($event)" />
           <span v-if="isReviewMode" class="arena-review-code-meta"><time>Код {{ formatTime(reviewCapturedAt) }}</time><span>только чтение</span></span>
+          <button v-if="conflict && !isReviewMode" class="btn btn-sm btn-outline-danger" @click="comparing = true">Сравнить версии</button>
+          <EditorFocus v-if="!isReviewMode" v-model="writing" />
           <details v-if="!isReviewMode" class="arena-file-menu">
             <summary aria-label="Меню файла">⋯</summary>
             <div>
@@ -201,6 +212,8 @@
             sandbox="allow-scripts"
             @load="sendRendererInit"
           ></iframe>
+          <pre v-else-if="currentReplayFrame" class="p-3 overflow-auto">{{ JSON.stringify(boundedPreview(currentReplayFrame.frame), null, 2) }}</pre>
+          <p v-else-if="!isReplayLoading" class="small text-muted p-3">Здесь появятся данные запуска.</p>
           <div v-if="isReplayLoading" class="arena-field-loading">
             <SnakeLoader label="Загрузка повтора" />
           </div>
@@ -237,6 +250,7 @@
           >
             <summary>Разбор хода</summary>
             <ReplayInsights
+              :moments="moments" :game-slug="game?.slug"
               @pause="stopReplayPlayback()"
               :frames="replay?.frames ?? []"
               :events="replay?.events ?? []"
@@ -272,6 +286,10 @@
 </template>
 
 <script setup lang="ts">
+import EditorFocus from '../components/EditorFocus.vue';
+import DraftComparison from '../components/DraftComparison.vue';
+import { useSlotDraft } from '../lib/useSlotDraft';
+import { rendererInit } from '../lib/rendererProtocol';
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import ActionMenu, { type ActionMenuItem } from '../components/ActionMenu.vue';
 import { attemptPresentation, codeErrorHint } from '../lib/attemptPresentation';
@@ -297,6 +315,7 @@ import {
 } from "../lib/replayPlayback";
 import { isShortcutInput } from "../lib/keyboard";
 import {
+  ApiError,
   createTeam,
   getGame,
   getGameDocs,
@@ -320,6 +339,8 @@ import {
   type TeamDto,
   type TeamWorkspaceDto,
 } from "../lib/api";
+import { rendererAsset } from "../lib/gameProfile";
+import { boundedPreview } from "../lib/replayInsights";
 import { sanitizeForPostMessage } from "../lib/postMessage";
 import { loadTeamMapping, saveTeamMapping } from "../lib/teamMapping";
 import { useSessionStore } from "../stores/session";
@@ -403,7 +424,9 @@ const previousRun = ref<RunDto | null>(null);
 const analysisOpen = ref(false);
 const replacementUndo = ref<string | null>(null);
 const draftSavedAt = ref("");
-const draftStorageFailed = ref(false);
+const slotDraft = useSlotDraft(editorCode, savedCode);
+const { conflict, comparing, failed: draftStorageFailed } = slotDraft;
+const taskSlots = computed(() => workspace.value?.slot_states.filter(slot => slot.state !== 'incompatible') ?? []);
 const reviewingRunCode = ref(false);
 const tutorEditor = ref<InstanceType<typeof CodeEditor>>();
 const reviewCode = ref("");
@@ -454,6 +477,9 @@ const canTakeSnapshot = computed(
 );
 function takeSnapshot(): void {
   if (!canTakeSnapshot.value) return;
+  if (reviewSlot.value !== selectedSlotKey.value && taskSlots.value.some(s => s.slot_key === reviewSlot.value)) {
+    syncEditorFromWorkspace(workspace.value!, reviewSlot.value);
+  }
   replacementUndo.value = editorCode.value;
   editorCode.value = reviewCode.value;
   resumeDraft();
@@ -465,6 +491,7 @@ function inspectAdjacent(delta: number): void {
 
 const draftStateLabel = computed(() => {
   if (isSaving.value) return "Сохраняем…";
+  if (conflict.value) return "Две версии";
   if (!savedCode.value && editorCode.value === selectedTemplateCode.value)
     return "Стартовый шаблон";
   if (!isDirty.value)
@@ -479,7 +506,7 @@ const draftStateLabel = computed(() => {
     : "Черновик";
 });
 const moments = computed(() =>
-  replayMoments(replay.value?.events ?? [], replay.value?.frames ?? []),
+  replayMoments(replay.value?.events ?? [], replay.value?.frames ?? [], game.value?.slug),
 );
 const referenceFrame = computed(
   () =>
@@ -538,7 +565,9 @@ const mobilePanel = ref<
 const mobileMedia = window.matchMedia("(max-width: 900px)");
 const fileMedia = window.matchMedia("(min-width: 375px)");
 const fitsFile = ref(fileMedia.matches);
-const inlineFile = computed(() => isMobile.value && fitsFile.value && !isReviewMode.value &&
+const writing = ref(false);
+watch([mobilePanel, conditionPanelOpen, isReviewMode], () => { writing.value = false; });
+const inlineFile = computed(() => !writing.value && isMobile.value && fitsFile.value && !isReviewMode.value &&
   mobilePanel.value === "code" && !conditionPanelOpen.value);
 watch(mobilePanel, (panel) => {
   conditionPanelOpen.value = panel === "reference";
@@ -551,9 +580,10 @@ let isPollingRun = false;
 let pendingRunPoll = false;
 let runPollingToken = 0;
 
-const rendererUrl = computed(() =>
-  game.value ? `/api/v1/renderers/${game.value.slug}/renderer/index.html` : "",
-);
+const rendererUrl = computed(() => {
+  const path = game.value && rendererAsset(game.value.slug, "rendererEntry");
+  return path ? "/api/v1" + path : "";
+});
 const selectedTemplateCode = computed(
   () =>
     templates.value?.templates.find(
@@ -580,7 +610,7 @@ const canLaunch = computed(
         selectedSlotKey.value &&
         editorCode.value.trim(),
     ) &&
-    !isLaunching.value &&
+    !conflict.value && !isSaving.value && !isLaunching.value &&
     !isBootstrapping.value &&
     !isRestarting.value &&
     !isRunActive.value,
@@ -1159,35 +1189,32 @@ function taskDraftKey(): string {
   return `agp_task_code_draft:${sessionStore.nickname}:${gameIdFromRoute()}:${selectedSlotKey.value}`;
 }
 
-function syncEditorFromWorkspace(payload: TeamWorkspaceDto): void {
-  selectedSlotKey.value = payload.slot_states[0]?.slot_key ?? "";
-  const selectedSlot = payload.slot_states.find(
-    (slot) => slot.slot_key === selectedSlotKey.value,
-  );
-  const initialCode =
-    selectedSlot?.code ??
-    selectedTemplateCode.value ??
-    firstDemoCode.value ??
-    "";
-  savedCode.value = selectedSlot?.code ?? "";
-  let restoredCode = initialCode;
-  try {
-    const draft = JSON.parse(localStorage.getItem(taskDraftKey()) ?? "null");
-    if (
-      draft &&
-      draft.base === savedCode.value &&
-      typeof draft.code === "string"
-    )
-      restoredCode = draft.code;
-    if (draft?.savedAt)
-      draftSavedAt.value = new Date(draft.savedAt).toLocaleTimeString("ru-RU", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-  } catch {
-    draftStorageFailed.value = true;
-  }
-  editorCode.value = restoredCode;
+function syncEditorFromWorkspace(payload: TeamWorkspaceDto, key = taskSlots.value[0]?.slot_key ?? ''): void {
+  selectedSlotKey.value = key;
+  const slot = payload.slot_states.find(item => item.slot_key === key);
+  replacementUndo.value = null;
+  const date = slotDraft.open(taskDraftKey(), slot, selectedTemplateCode.value || firstDemoCode.value || '');
+  draftSavedAt.value = date ? new Date(date).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "";
+}
+
+async function changeTaskSlot(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const next = select.value;
+  select.value = selectedSlotKey.value;
+  if (!workspace.value || isSaving.value || isLaunching.value || next === selectedSlotKey.value) return;
+  if (isDirty.value && editorCode.value.trim() && !await saveCode()) return;
+  syncEditorFromWorkspace(workspace.value, next);
+}
+
+function takeServerDraft() {
+  errorMessage.value = '';
+  slotDraft.useRemote();
+}
+
+async function keepLocalDraft() {
+  if (!conflict.value || isSaving.value) return;
+  slotDraft.useLocal();
+  await saveCode();
 }
 
 function undoReplacement(): void {
@@ -1367,32 +1394,49 @@ function applyDemo(): void {
   editorCode.value = firstDemoCode.value;
 }
 
-async function saveCode(): Promise<void> {
-  if (isReviewMode.value || !teamId.value || !selectedSlotKey.value || !editorCode.value.trim())
-    return;
-  const code = editorCode.value;
+async function saveCode(): Promise<boolean> {
+  if (conflict.value) { comparing.value = true; return false; }
+  if (isReviewMode.value || isSaving.value || !teamId.value || !selectedSlotKey.value || !editorCode.value.trim())
+    return false;
+  const code = editorCode.value, id = teamId.value, key = selectedSlotKey.value;
+  const storage = taskDraftKey(), revision = slotDraft.revision();
+  const current = () => id === teamId.value && key === selectedSlotKey.value;
   isSaving.value = true;
   errorMessage.value = "";
   try {
     await updateSlotCode({
-      team_id: teamId.value,
-      slot_key: selectedSlotKey.value,
-      actor_user_id: sessionStore.nickname,
-      code,
+      team_id: id, slot_key: key, actor_user_id: sessionStore.nickname,
+      code, expected_revision: revision,
     });
-    savedCode.value = code;
-    workspace.value = await getWorkspace(teamId.value);
+    if (!current()) return false;
+    slotDraft.savedRevision(storage, code, revision + 1);
+    const fresh = await getWorkspace(id);
+    if (!current()) return false;
+    workspace.value = fresh;
+    const slot = fresh.slot_states.find(item => item.slot_key === key);
+    if ((slot?.revision ?? 0) > revision + 1) slotDraft.check(slot);
+    return !conflict.value && editorCode.value === code;
   } catch (error) {
-    errorMessage.value =
-      error instanceof Error ? error.message : "Не удалось сохранить код";
-    throw error;
+    if (!current()) return false;
+    if (error instanceof ApiError && error.code === 'stale_draft') {
+      try {
+        const fresh = await getWorkspace(id);
+        if (!current()) return false;
+        workspace.value = fresh;
+        slotDraft.check(fresh.slot_states.find(item => item.slot_key === key));
+        return !conflict.value;
+      } catch { /* Leave the local copy intact if the network is down. */ }
+    }
+    errorMessage.value = error instanceof Error ? error.message : "Не удалось сохранить код";
+    return false;
   } finally {
     isSaving.value = false;
   }
 }
 
 async function launchRun(repeatRunId?: string): Promise<void> {
-  if (!game.value || !teamId.value || isRunActive.value) return;
+  if (conflict.value) { comparing.value = true; return; }
+  if (!game.value || !teamId.value || isRunActive.value || isLaunching.value || isSaving.value) return;
   previousRun.value =
     repeatRunId && currentRun.value
       ? {
@@ -1412,7 +1456,13 @@ async function launchRun(repeatRunId?: string): Promise<void> {
   replay.value = null;
   replayError.value = "";
   try {
-    await saveCode();
+    if (!await saveCode()) return;
+    const missing = taskSlots.value.find(slot => slot.required && !slot.code?.trim());
+    if (missing && workspace.value) {
+      syncEditorFromWorkspace(workspace.value, missing.slot_key);
+      launchNotice.value = 'Заполните следующую обязательную программу перед запуском.';
+      return;
+    }
     currentRun.value = await startSingleTaskRun({
       game_id: game.value.game_id,
       team_id: teamId.value,
@@ -1634,15 +1684,7 @@ function sendToRenderer(message: Record<string, unknown>): void {
 
 function sendRendererInit(): void {
   if (!game.value) return;
-  sendToRenderer({
-    type: "agp.renderer.init",
-    payload: {
-      gameId: game.value.game_id,
-      gameSlug: game.value.slug,
-      mode: "single_task",
-      runId: currentRun.value?.run_id ?? null,
-    },
-  });
+  sendToRenderer(rendererInit(game.value.game_id, game.value.slug, 'single_task', currentRun.value?.run_id ?? null));
   sendRendererState();
 }
 
@@ -1741,26 +1783,8 @@ function attemptStatusLabel(status: RunDto["status"]): string {
 
 watch([editorCode, savedCode], () => {
   if (isReviewMode.value || isBootstrapping.value || !selectedSlotKey.value) return;
-  try {
-    if (editorCode.value === savedCode.value)
-      localStorage.removeItem(taskDraftKey());
-    else
-      localStorage.setItem(
-        taskDraftKey(),
-        JSON.stringify({
-          code: editorCode.value,
-          base: savedCode.value,
-          savedAt: new Date().toISOString(),
-        }),
-      );
-    draftStorageFailed.value = false;
-    draftSavedAt.value = new Date().toLocaleTimeString("ru-RU", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    draftStorageFailed.value = true;
-  }
+  slotDraft.persist();
+  draftSavedAt.value = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 });
 
 watch(replayFrameIndex, () => {

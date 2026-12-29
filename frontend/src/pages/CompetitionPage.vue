@@ -92,7 +92,7 @@
             <select v-model="draftTieBreakPolicy" class="form-select mono">
               <option value="manual">Ручное решение</option>
               <option value="shared_advancement">Пропустить всех с равным результатом</option>
-              <option v-if="gameSlug === 'ttt_connect5_v1'" value="replay_then_shared">До 3 партий, затем проходят оба</option>
+              <option v-if="gameProfile(gameSlug).replayDraws" value="replay_then_shared">До 3 партий, затем проходят оба</option>
             </select>
           </div>
           <div class="col-md-3">
@@ -441,6 +441,7 @@
 </template>
 
 <script setup lang="ts">
+import { gameProfile } from '../lib/gameProfile';
 import CompetitionPresentationPicker from '../components/CompetitionPresentationPicker.vue';
 import { showStatus } from '../lib/competitionShow';
 import LineupDesk from '../components/LineupDesk.vue';

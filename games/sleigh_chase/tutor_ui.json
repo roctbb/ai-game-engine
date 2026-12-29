@@ -1,5 +1,6 @@
 {
-  "editor": "river",
+  "tiles": {"~": "water", "@": "water", "T": "green", "W": "ice", "w": "ice", "P": "gold", "p": "gold", "B": "gold", "b": "base", "e": "enemy", "s": "enemy", "g": "enemy"},
+  "editor": "grid",
   "commandsTitle": "Доступные команды",
   "names": {
     ".": "Свободно", "T": "Дерево", "~": "Лёд", "@": "Сани",

@@ -260,14 +260,14 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
         if member.get("slot") != question.slot:
             member = member.get("covers", {}).get(question.slot, {})
         if not member.get("character"):
-            raise ForbiddenError("Выберите своего персонажа")
+            raise ForbiddenError("Выберите свою роль")
         character = member["character"]
         if question.character and question.character != character:
             config = version.team_play or {}
             if not config.get("closed_lineups") or question.character not in {
                 r["key"] for r in config["character_types"]
             }:
-                raise ForbiddenError("Этот персонаж недоступен")
+                raise ForbiddenError("Эта роль недоступна")
             character = question.character
         if question.check:
             check = _validate_check(question.check, guide.profile)
@@ -275,7 +275,7 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
                 raise ForbiddenError("Исправление доступно только в учебном режиме")
             role = guide.profile.local_check.role_field
             if role and check["state"].get(role) != character:
-                raise InvariantViolationError("Выберите проверку текущего персонажа")
+                raise InvariantViolationError("Выберите проверку текущей роли")
             turn = {"source": "local_check", **check}
     if not standalone and question.focus_lines:
         first, last = question.focus_lines

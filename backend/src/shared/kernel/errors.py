@@ -23,6 +23,13 @@ class InvariantViolationError(DomainError):
     code = "invariant_violation"
 
 
+class StaleDraftError(InvariantViolationError):
+    code = "stale_draft"
+
+    def __init__(self) -> None:
+        super().__init__("Черновик изменён в другой вкладке. Сравните версии перед сохранением.")
+
+
 class ForbiddenError(DomainError):
     code = "forbidden"
 

@@ -2,52 +2,22 @@
   <div class="designer">
     <section>
       <h3>Своя карта</h3>
-      <p>Выберите героя или предмет и нажмите на клетку. Остальные герои во время проверки ждут.</p>
-      <label
-        >Что поставить
+      <p v-if="schema.hint">{{ schema.hint }}</p>
+      <label>Что поставить
         <select v-model="tool" class="form-select form-select-sm">
-          <option v-for="(hero, i) in labels" :key="i" :value="'hero' + i">
-            {{ symbols(forest)[i] }} · {{ hero }} {{ i === own ? '(ваш)' : i > 2 ? '(соперник)' : '' }}
+          <option v-for="(actor, i) in schema.actors" :key="i" :value="'actor:' + i">
+            {{ actor.symbol }} · {{ actor.label }} {{ i === own ? '(ваш)' : actor.enemy ? '(соперник)' : '' }}
           </option>
-          <option value="tree">Дерево</option>
-          <option value="gift">Подарок</option>
-          <option value="block">{{ forest ? 'Сугроб соперника' : 'Блок' }}</option>
+          <option v-for="layer in schema.layers" :key="layer.key" :value="layer.key">{{ layer.label }}</option>
           <option value="erase">Ластик</option>
         </select>
       </label>
-      <label v-if="forest && role !== 'grinch'"
-        >Подарков у героя
-        <select v-model.number="map.gifts" class="form-select form-select-sm">
-          <option v-for="i in role === 'deer' ? 3 : 4" :key="i" :value="i - 1">{{ i - 1 }}</option>
+      <label v-for="field in fields" :key="field.key">{{ field.label }}
+        <select v-model.number="map[field.key]" class="form-select form-select-sm">
+          <option v-for="n in field.values" :key="n" :value="n">{{ field.options?.[n] ?? n }}</option>
         </select>
       </label>
-      <label v-if="!forest"
-        >Где подарок
-        <select v-model.number="map.gifts" class="form-select form-select-sm">
-          <option :value="0">На поле</option>
-          <option :value="1">У нашего эльфа</option>
-          <option :value="2">У соперника</option>
-        </select>
-      </label>
-      <label v-if="!forest || role !== 'deer'"
-        >Снежки {{ forest ? 'героя' : 'нашего Гринча' }}
-        <select v-model.number="map.ammo" class="form-select form-select-sm">
-          <option v-for="i in maxAmmo + 1" :key="i" :value="i - 1">{{ i - 1 }}</option>
-        </select>
-      </label>
-      <label v-if="!forest"
-        >Снег нашей команды
-        <select v-model.number="map.snow" class="form-select form-select-sm">
-          <option v-for="i in 17" :key="i" :value="i - 1">{{ i - 1 }}</option>
-        </select>
-      </label>
-      <label
-        >Ходов
-        <select v-model.number="map.limit" class="form-select form-select-sm">
-          <option v-for="n in [1, 5, 10, 20]" :key="n" :value="n">{{ n }}</option>
-        </select>
-      </label>
-      <div role="status">{{ issue || message || 'Ваш герой в синей рамке.' }}</div>
+      <div role="status">{{ issue || message || (own >= 0 ? 'Ваш бот в синей рамке.' : '') }}</div>
       <button class="btn btn-primary" :disabled="!!issue" @click="emit('play', JSON.parse(JSON.stringify(map)))">
         Запустить на карте
       </button>
@@ -70,16 +40,16 @@
             :title="cell.label"
             :aria-label="cell.label"
             :class="{
-              mine: same(map.players[own], cell.p),
-              enemy: map.players.slice(3).some((q) => same(q, cell.p)),
+              mine: own >= 0 && same(map.players[own], cell.p),
+              enemy: cell.enemy,
             }"
-            :data-tile="cell.char"
+            :data-tile="tiles?.[cell.char]"
             @mouseenter="cursor = cell.p"
             @focus="activeCell = cursor = cell.p"
             @keydown="stepCell($event, cell.p)"
             @click="draw(cell.p)"
           >
-            {{ cell.char === '.' ? '' : cell.char }}
+            {{ cell.char === empty ? '' : cell.char }}
           </button>
         </div>
       </div>
@@ -88,22 +58,23 @@
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { initial, land, marker, paint, roles, symbols, type Layout } from '../lib/turnChecks/layout';
+import { controls, initial, layoutIssue, marker, paint, type EditorSchema, type Layout } from '../lib/turnChecks/layout';
 import { same } from '../lib/turnChecks/replay';
 import type { Point } from '../lib/turnChecks/runChecks';
-const props = defineProps<{ forest: boolean; role: string; layout: Layout; names?: Record<string, string> }>();
+const props = defineProps<{
+  schema: EditorSchema; role: string; layout: Layout; names?: Record<string, string>;
+  tiles?: Record<string, string>; empty?: string;
+}>();
 const emit = defineEmits<{ play: [Layout]; edit: [Layout] }>();
-const labels = props.forest
-  ? ['Олень', 'Эльф', 'Гринч', 'Олень', 'Эльф', 'Гринч']
-  : ['Эльф', 'Гринч', 'Снеговик', 'Эльф', 'Гринч', 'Снеговик'];
-const own = roles(props.forest).indexOf(props.role);
+const { schema } = props;
+const fields = controls(schema, props.role);
+const own = schema.actors.findIndex(actor => !actor.enemy && actor.role === props.role);
 const map = ref<Layout>(JSON.parse(JSON.stringify(props.layout)));
-const maxAmmo = props.forest ? (props.role === 'elf' ? 3 : 10) : 2;
-const width = props.forest ? 33 : 21;
+const width = schema.terrain[0].length;
 const zoom = ref(false),
-  tool = ref('hero' + own),
+  tool = ref(own === -1 ? 'erase' : 'actor:' + own),
   message = ref(''),
-  cursor = ref<Point>(map.value.players[own]);
+  cursor = ref<Point>(map.value.players[own] ?? [0, 0]);
 const activeCell = ref<Point>(cursor.value);
 const undoStack = ref<string[]>([]);
 let restoring = '';
@@ -121,7 +92,7 @@ function undo() {
 }
 function draw(point: Point) {
   cursor.value = activeCell.value = point;
-  message.value = paint(map.value, props.forest, tool.value, point);
+  message.value = paint(map.value, schema, tool.value, point);
 }
 function stepCell(event: KeyboardEvent, [x, y]: Point) {
   const offset: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowUp: -width, ArrowDown: width };
@@ -133,28 +104,20 @@ function stepCell(event: KeyboardEvent, [x, y]: Point) {
 }
 function cellName(p: Point, char: string) {
   const hero = map.value.players.findIndex(q => same(p, q));
-  const name = hero < 0 ? props.names?.[char] ?? char : labels[hero] + (hero === own ? ' · ваш' : hero > 2 ? ' · соперник' : ' · союзник');
+  const name = hero < 0 ? props.names?.[char] ?? char : schema.actors[hero].label + (hero === own ? ' · ваш' : schema.actors[hero].enemy ? ' · соперник' : ' · союзник');
   return '(' + p.join(', ') + ') · ' + name;
 }
-const cursorLabel = computed(() => cellName(cursor.value, marker(map.value, props.forest, cursor.value)));
+const cursorLabel = computed(() => cellName(cursor.value, marker(map.value, schema, cursor.value)));
 function reset() {
-  map.value = initial(props.forest);
+  map.value = initial(schema);
   message.value = '';
 }
-const issue = computed(() => {
-  const m = map.value;
-  if (props.forest) return '';
-  if (m.gifts && land(false, m.players[(m.gifts - 1) * 3]) === 'b')
-    return 'Переставьте эльфа с подарком за пределы базы.';
-  if (!m.gifts && (!m.giftsAt.length || marker(m, false, m.giftsAt[0]) !== 'P'))
-    return 'Поставьте подарок на свободную клетку.';
-  return '';
-});
+const issue = computed(() => layoutIssue(map.value, schema));
 const cells = computed(() =>
-  Array.from({ length: width * (props.forest ? 33 : 17) }, (_, i) => {
+  Array.from({ length: width * schema.terrain.length }, (_, i) => {
     const p: Point = [i % width, Math.floor(i / width)];
-    const char = marker(map.value, props.forest, p);
-    return { p, char, label: cellName(p, char) };
+    const char = marker(map.value, schema, p);
+    return { p, char, label: cellName(p, char), enemy: schema.actors[map.value.players.findIndex(q => same(q, p))]?.enemy };
   })
 );
 </script>
@@ -210,16 +173,16 @@ section button {
   outline: 2px solid #ee8200;
   z-index: 1;
 }
-.grid button:is([data-tile='#'], [data-tile='T']) {
+.grid button[data-tile='green'] {
   background: #9cd8b2;
 }
-.grid button:is([data-tile='*'], [data-tile='P']) {
+.grid button[data-tile='gold'] {
   background: #ffde92;
 }
-.grid button:is([data-tile='3'], [data-tile='W' i], [data-tile='~']) {
+.grid button:is([data-tile='ice'], [data-tile='water']) {
   background: #99d9ff;
 }
-.grid button[data-tile='b'] {
+.grid button[data-tile='base'] {
   background: #d7cefb;
 }
 .grid button.mine {

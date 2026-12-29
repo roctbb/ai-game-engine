@@ -26,7 +26,7 @@
       </div>
       <CodeEditor :key="selected" :model-value="version.code" readonly />
     </template>
-    <small v-else class="text-muted">У этого персонажа пока нет сохранённой программы.</small>
+    <small v-else class="text-muted">Для этой роли пока нет сохранённой программы.</small>
   </section>
 </template>
 <script setup lang="ts">

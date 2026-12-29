@@ -4,6 +4,8 @@ import {
   activePosition,
   programVersion,
   publishLabel,
+  readiness,
+  firstRoundMatches, seriesEstimate,
   fullRoles,
   templateSlot,
   draftKey,
@@ -211,10 +213,46 @@ describe('командное лобби', () => {
 });
 
 it('names the publishing target and distinguishes draft, reserve and playing versions', () => {
-  expect(publishLabel('Олень', 1)).toBe('Опубликовать Оленя · место 1');
-  expect(publishLabel('Неизвестный герой')).toBe('Опубликовать код');
+  expect(publishLabel({ title_accusative: 'Оленя' }, 1)).toBe('Опубликовать Оленя · место 1');
+  expect(publishLabel({})).toBe('Опубликовать код');
   expect(programVersion({ revision: 1, published: 1 }, false)).toEqual({ label: 'Играет v1', detail: 'изменений нет' });
   expect(programVersion({ revision: 3, published: 1 }, true)).toEqual({ label: 'Черновик v3', detail: 'в запасе v1' });
   expect(programVersion({ revision: 2 }, false)).toEqual({ label: 'Черновик v2', detail: 'не опубликовано' });
   expect(programVersion({ revision: 0 }, true)).toEqual({ label: 'Стартовый шаблон', detail: 'не опубликовано' });
+});
+
+describe('roster and presentation for a new game', () => {
+  it('does not guess the inflection or reveal hidden roles', () => {
+    const port: Roster = {
+      ...roster, size: 2, staff: false, me: 'a1',
+      types: [{ title: 'Старший штурман', key: 'pilot', description: '' }],
+    };
+    const pending = { ...team, ready: false };
+    const seats = ['bridge', 'watch'];
+    const crew = [{ slot: 'bridge', name: 'Ира', character: 'pilot' }];
+    expect(readiness(pending, crew, seats, port)).toEqual([
+      'Место 1 · Старший штурман · код не опубликован', 'Свободно место 2',
+    ]);
+    expect(readiness(pending, crew, seats, { ...port, me: 'free' })).toEqual(['Свободно место 2']);
+    expect(readiness(pending, crew, seats, { ...port, me: 'free', staff: true })).toHaveLength(2);
+    expect(readiness(team, crew, seats, port)).toEqual([]);
+    expect(publishLabel(port.types[0])).toBe('Опубликовать код');
+    expect(publishLabel({ title_accusative: 'Старшего штурмана' }, 2)).toBe('Опубликовать Старшего штурмана · место 2');
+  });
+  it('excludes byes, supports variable team counts and shows seconds for short games', () => {
+    expect(firstRoundMatches(7, 2, 2)).toBe(3);
+    expect(firstRoundMatches(7, 3, 5)).toBe(2);
+    expect(firstRoundMatches(5, 3, 4)).toBe(1);
+    expect(firstRoundMatches(2, 3, 5)).toBe(0);
+    expect(seriesEstimate(1, 'sequential', 1, false, 500, [], 90)?.duration).toBe('47 с');
+  });
+  it('uses the game tempo and the median of played matches, without speeding up selection', () => {
+    const archive = [101, 51, 151].map(replay_frame_count => ({ replay_frame_count, kind: 'duel' } as LobbyMatchGroupDto));
+    expect(seriesEstimate(10, 'hosted', 2, false, 457, archive, 900)).toMatchObject({
+      duration: '6 мин', turns: 100, observed: 3, clock: 2,
+    });
+    expect(seriesEstimate(10, 'hosted', 2, true, 457, [], 100)?.duration).toEqual('10 мин');
+    expect(seriesEstimate(10, 'instant', 1, false, 457, archive)).toBeUndefined();
+    expect(seriesEstimate(10, 'hosted', 2, true, 100, [])).toBeUndefined();
+  });
 });

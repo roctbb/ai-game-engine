@@ -7,7 +7,7 @@ import tokenize
 from dataclasses import dataclass, field
 from copy import deepcopy
 
-from shared.kernel import ForbiddenError, InvariantViolationError, new_id, utc_now
+from shared.kernel import ForbiddenError, InvariantViolationError, StaleDraftError, new_id, utc_now
 
 
 @dataclass(slots=True)
@@ -53,7 +53,7 @@ class TeamSnapshot:
         for slot in self.codes_by_slot:
             program = self.programs_for(slot).get(characters.get(slot, ""))
             if program is None:
-                raise InvariantViolationError("Для этого героя нет опубликованной программы")
+                raise InvariantViolationError("Для этой роли нет опубликованной программы")
             programs[slot] = program
         return TeamSnapshot(
             snapshot_id=new_id("snap"),
@@ -93,9 +93,14 @@ class Team:
             captain_user_id=captain_user_id,
         )
 
-    def update_slot_code(self, actor_user_id: str, slot_key: str, code: str) -> TeamSlotCode:
+    def update_slot_code(
+        self, actor_user_id: str, slot_key: str, code: str, expected_revision: int | None = None,
+    ) -> TeamSlotCode:
         if self.lobby_id or actor_user_id != self.captain_user_id:
             raise ForbiddenError("Редактировать код может только капитан")
+        previous = self.slots.get(slot_key)
+        if expected_revision is not None and expected_revision != (previous.revision if previous else 0):
+            raise StaleDraftError()
         return self.publish(slot_key, code)
 
     @staticmethod

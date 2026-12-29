@@ -1,0 +1,33 @@
+{
+  "ui": {
+    "route": {
+      "label": "После задачи «Конь собирает монеты»",
+      "hint": "Успейте к цели раньше соперника."
+    },
+    "scoreboard": {
+      "legacyWeights": {
+        "collected": 100,
+        "invalid_moves": -10
+      },
+      "labels": {
+        "collected": "собрано",
+        "invalid_moves": "ошибки"
+      }
+    },
+    "replay": {
+      "events": {
+        "blocked_jump": "Прыжок заблокирован",
+        "star": "Взята звезда"
+      },
+      "metrics": {
+        "collected": "Собрано"
+      }
+    },
+    "reference": {
+      "perPlayer": {
+        "score": "collected"
+      }
+    },
+    "turns": 70
+  }
+}

@@ -11,11 +11,8 @@ export interface Position {
   reserves?: Record<string, Position>;
 }
 
-export function publishLabel(hero: string, seat?: number): string {
-  const name = new Map([
-    ['Олень', 'Оленя'], ['Эльф', 'Эльфа'], ['Гринч', 'Гринча'], ['Снеговик', 'Снеговика'],
-  ]).get(hero);
-  const title = name ? 'Опубликовать ' + name : 'Опубликовать код';
+export function publishLabel(role?: { title_accusative?: string | null }, seat?: number): string {
+  const title = role?.title_accusative ? 'Опубликовать ' + role.title_accusative : 'Опубликовать код';
   return seat ? title + ' · место ' + seat : title;
 }
 
@@ -58,7 +55,7 @@ export interface Roster {
   teams: Team[];
   members: Record<string, Member>;
   invites: Record<string, { team_id: string; to: string }>;
-  types: { key: string; title: string; description: string; maximum?: number | null }[];
+  types: { key: string; title: string; title_accusative?: string | null; description: string; maximum?: number | null }[];
 }
 
 export interface Player extends Position {
@@ -289,4 +286,53 @@ function tournamentMatches(s: CompetitionDto, teamId: string, own?: string): Mat
       ];
     }),
   );
+}
+
+/** One actionable message per empty position. Program titles stay in the nominative. */
+export function readiness(team: Team, players: Player[], slots: string[], roster: Roster) {
+  if (team.ready || team.bot) return [];
+  const own = roster.members[roster.me]?.team_id === team.id;
+  const disclose = own || roster.staff;
+  const issues: string[] = [];
+  for (const [i, slot] of slots.entries()) {
+    const player = players.find(p => p.slot === slot);
+    const seat = 'Место ' + (i + 1);
+    if (!player || (player.covered && !player.character)) {
+      issues.push('Свободно место ' + (i + 1));
+    } else if (!disclose) {
+      continue;
+    } else if (!player.character) {
+      issues.push(seat + ' · выберите роль');
+    } else if (!player.published) {
+      const title = roster.types.find(t => t.key === player.character)?.title;
+      issues.push([seat, title, 'код не опубликован'].filter(Boolean).join(' · '));
+    }
+  }
+  return issues.length ? issues : ['Подготовка программ'];
+}
+
+/** Match the server's first round partition. Byes get no playback time. */
+export function firstRoundMatches(total: number, minimum: number, maximum: number) {
+  if (![total, minimum, maximum].every(Number.isSafeInteger) || minimum < 2 || maximum < minimum || total < minimum) return 0;
+  const groups = Math.ceil(total / maximum);
+  return groups * minimum <= total ? groups : groups - 1;
+}
+
+// Series have one match per entrant. Only the replay is accelerated by the
+// presenter. Countdown, choice and result timers run at real time.
+export function seriesEstimate(matches: number, mode: string, speed: number, selection: boolean,
+  frameMs: number, archive: readonly LobbyMatchGroupDto[], fallbackTurns?: number) {
+  if (!matches || mode === 'instant') return;
+  const recent = archive.filter(group => group.replay_frame_count > 1 && group.kind !== 'practice')
+    .slice(0, 20).map(group => group.replay_frame_count - 1).sort((a, b) => a - b);
+  const turns = recent.length ? recent[Math.floor(recent.length / 2)] : fallbackTurns;
+  if (!turns) return;
+  const hosted = mode === 'hosted';
+  const clock = hosted ? Math.max(1, speed) : 1;
+  const overhead = hosted ? 3000 + 850 + 5000 + 6500 + (selection ? 20000 : 0) : 2000;
+  const seconds = Math.max(1, Math.round(matches * (turns * frameMs / clock + overhead) / 1000));
+  const minutes = Math.round(seconds / 60);
+  const duration = seconds < 60 ? seconds + ' с' : minutes < 60 ? minutes + ' мин' :
+    Math.floor(minutes / 60) + ' ч' + (minutes % 60 ? ' ' + minutes % 60 + ' мин' : '');
+  return { duration, matches, turns, clock, observed: recent.length };
 }
