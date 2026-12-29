@@ -1,5 +1,7 @@
 # AI-GAME-ENGINE
 
+[Как добавить игру в Арену](docs/GAME_PACKAGE_RU.md) · [Интерфейсы и снимки](docs/ui-catalog/README.md) · [Обновление через GitHub](scripts/arena_release/README.md)
+
 [Нейрослав через GeekClass — настройка и проверка перед хакатоном](docs/ARENA_TUTOR.md)
 
 [Командный хакатон «Заколдованный лес» — проведение, правила и техническая проверка](docs/ENCHANTED_FOREST_TEAMS.md)
