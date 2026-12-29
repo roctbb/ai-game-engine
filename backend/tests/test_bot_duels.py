@@ -72,7 +72,41 @@ def test_bot_duel_validation(client, container, teacher_headers):
     for payload in ({}, {"bot_difficulty": "expert"}, {"bot_difficulty": "easy"},
                     {"bot_difficulty": "easy", "opponent_team_id": "someone", "practice": True}):
         assert 400 <= client.post(url + "/duels", headers=headers, json=payload).status_code < 500
-    assert client.post(url + "/duels", headers=other, json={"bot_difficulty": "hard"}).status_code == 403
+    unready = client.post(url + "/duels", headers=other, json={"bot_difficulty": "hard"})
+    assert unready.status_code == 422 and "опубликуйте все программы" in unready.text
+    assert client.post(url + "/duels", headers=other, json={"opponent_team_id": "someone"}).status_code == 403
+    outsider, _, _ = player(client, url, "spectator")
+    assert client.post(url + "/duels", headers=outsider, json={"bot_difficulty": "easy"}).status_code == 403
+
+
+@pytest.mark.parametrize("slug, roles", [FOREST, SLEIGH])
+def test_each_member_can_play_all_published_programs_against_bots(client, container, teacher_headers, slug, roles):
+    url = create_lobby(client, container, teacher_headers, slug)
+    members = [player(client, url, f"author{i}") for i in range(3)]
+    _, uid, captain = members[0]
+    team = captain("create", name="North")["members"][uid]["team_id"]
+    for _, target, act in members[1:]:
+        act("accept", target=next(iter(captain("invite", target=target)["invites"])))
+    for i, (_, _, act) in enumerate(members):
+        publish(act, f"published-{i}", character=roles[i])
+        act("draft", character=roles[i], revision=1, code="def make_move(*args): return 'up'  # private")
+
+    for i in (1, 2, 0):
+        headers = members[i][0]
+        level = ("easy", "medium", "hard")[i]
+        result = client.post(url + "/duels", headers=headers, json={"bot_difficulty": level})
+        assert result.is_success, result.text
+        run = container.execution.get_run(result.json()["run_id"])
+        options = run.execution_options
+        assert not options["practice"] and options["bot_difficulty"] == level
+        snapshot = container.team_workspace.get_snapshot(options["duel_snapshot_ids"][team])
+        assert {k: v.split("# ")[-1].strip() for k, v in snapshot.codes_by_slot.items()} == {
+            "p1": "published-0", "p2": "published-1", "p3": "published-2",
+        }
+        assert snapshot.lineup["authors"] == {f"p{j + 1}": member[1] for j, member in enumerate(members)}
+        if i == 1:  # The first match starts immediately. Later duels wait in the queue.
+            response = client.get(f"/api/v1/runs/{run.run_id}/code", headers=headers)
+            assert response.json()["codes_by_slot"] == {"p2": snapshot.codes_by_slot["p2"]}
 
 
 def test_independent_opponents_and_saved_snapshots(client, container, teacher_headers, execution_sessions):

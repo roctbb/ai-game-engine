@@ -819,6 +819,8 @@ class TrainingLobbyService:
             if practice and team_id == own:
                 continue
             if not team.compatibility(version.required_slot_keys).compatible:
+                if bots:
+                    raise InvariantViolationError("Для дуэли с ботами опубликуйте все программы команды")
                 raise InvariantViolationError("Для дуэли нужно заполнить код обоих игроков")
         if self._duel_queue is not None:
             runs = self._duel_queue.active(lobby_id)

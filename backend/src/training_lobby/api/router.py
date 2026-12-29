@@ -765,12 +765,15 @@ def create_duel(lobby_id: str, request: DuelRequest, session: AppSession = Depen
         if _has_lobby_locking_competition(container, lobby_id):
             raise InvariantViolationError("Дуэль недоступна до завершения соревнования")
         lobby = container.training_lobby.get_lobby(lobby_id)
-        if lobby.roster is not None:
-            own = lobby.member_team(session.subject)
-            if not own or (not request.practice and container.team_workspace.get_team(own).captain_user_id != session.subject):
-                raise ForbiddenError("На дуэль вызывает капитан")
         if (request.opponent_team_id is None) == (request.bot_difficulty is None):
             raise InvariantViolationError("Выберите либо команду соперника, либо сложность ботов")
+        if lobby.roster is not None:
+            own = lobby.member_team(session.subject)
+            if not own:
+                raise ForbiddenError("Для дуэли вступите в команду")
+            if request.opponent_team_id is not None and not request.practice:
+                if container.team_workspace.get_team(own).captain_user_id != session.subject:
+                    raise ForbiddenError("Другую команду может вызвать только капитан")
         bots = None
         if request.bot_difficulty:
             if lobby.roster is None:

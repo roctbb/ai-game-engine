@@ -153,6 +153,8 @@
           :tournaments="teamTournaments(series, detail.id, own?.id)"
           @action="act"
           :duel-available="canChallenge(detail)"
+          :bot-duel-available="detail === own && duelsOpen"
+          @bot-duel="openBots('team')"
           @manage="selectTeamAction($event, detail)"
           @preview="viewingCode = $event"
           @duel="duel({ opponent_team_id: detail.id }, false)"
@@ -167,16 +169,14 @@
           :highlight="own?.id"
         />
         <div v-if="own && !data.locked" class="rowline small text-muted">
-          <span v-if="own.ready">
-            В очереди {{ queueSize }}. <template v-if="!captain && supportsDuel">На дуэль вызывает капитан.</template>
-          </span>
+          <span v-if="own.ready">В очереди {{ queueSize }}.</span>
           <span v-else>
             Опубликовано программ — {{ publishedCount }} из {{ data.size }}.
             <template v-if="canInvite && hasCovers">Пригласите игроков или опубликуйте код за свободные места.</template>
             <template v-else-if="canInvite">Пригласите игроков из списка «Без команды».</template>
             <template v-else>Для матча опубликуйте все программы.</template>
           </span>
-          <button v-if="captain && own.ready && supportsDuel" class="btn btn-outline-primary" :disabled="busy" @click="openBots('team')">
+          <button v-if="own.ready && duelsOpen" class="btn btn-outline-primary" :disabled="busy" @click="openBots('team')">
             Дуэль с ботами
           </button>
           <RouterLink v-if="needsPublication && !own.training_only" :to="tabTarget('code')">
@@ -741,9 +741,10 @@ const pending = computed(() => new Map((data.value?.teams ?? []).map(t => [
 const issues = (t: Team) => t.queued || lobby.value.playing_team_ids.includes(t.id) ? [] : pending.value.get(t.id) ?? [];
 const status = (t: Team) => issues(t)[0] ?? statusText(t, lobby.value, participants(t).length, slots.value.length);
 const supportsDuel = computed(() => !!data.value && data.value.bounds[0] <= 2 && data.value.bounds[1] >= 2);
+const duelsOpen = computed(() => supportsDuel.value && !data.value?.locked &&
+  lobby.value.kind === 'training' && ['open', 'running'].includes(lobby.value.status));
 function canChallenge(team: Team) {
-  return supportsDuel.value && !!own.value && captain.value && !data.value?.locked && own.value.id !== team.id &&
-    lobby.value.kind === 'training' && ['open', 'running'].includes(lobby.value.status) &&
+  return duelsOpen.value && !!own.value && captain.value && own.value.id !== team.id &&
     own.value.ready && team.ready && !lobby.value.playing_team_ids.includes(team.id) &&
     !lobby.value.playing_team_ids.includes(own.value.id);
 }

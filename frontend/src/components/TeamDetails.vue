@@ -2,11 +2,18 @@
   <div class="detail">
     <div class="detail-head">
       <RouterLink :to="{ path: route.path }" class="all-teams"><AppIcon name="back" />Все команды</RouterLink>
-      <button v-if="duelAvailable" class="btn btn-primary" :disabled="busy" @click="emit('duel')">
+      <div v-if="botDuelAvailable" class="actions">
+        <small v-if="!team.ready" id="bot-duel-requirement" class="text-muted">Опубликуйте все программы команды.</small>
+        <button type="button" class="btn btn-primary" :disabled="busy || !team.ready"
+          :aria-describedby="team.ready ? undefined : 'bot-duel-requirement'" @click="emit('botDuel')">
+          Дуэль с ботами
+        </button>
+      </div>
+      <button v-else-if="duelAvailable" class="btn btn-primary" :disabled="busy" @click="emit('duel')">
         Вызвать на дуэль
       </button>
       <small v-else-if="own && own !== team && !data.locked" class="text-muted">
-        <template v-if="!captain">На дуэль вызывает капитан вашей команды.</template>
+        <template v-if="!captain">Другую команду может вызвать только капитан.</template>
         <template v-else-if="!own.ready">Для дуэли опубликуйте все программы своей команды.</template>
         <template v-else-if="!team.ready">Соперник ещё не опубликовал все программы.</template>
         <template v-else>Дуэль доступна в открытой тренировке, когда обе команды свободны.</template>
@@ -151,6 +158,7 @@ const props = defineProps<{
   own?: Team;
   captain: boolean;
   duelAvailable: boolean;
+  botDuelAvailable: boolean;
   busy: boolean;
   path: string;
   current: MatchRow[];
@@ -160,7 +168,7 @@ const props = defineProps<{
   roleName: (role?: string) => string;
   version: (p: Player) => string;
 }>();
-const emit = defineEmits<{ action: [action: string, extra: object]; manage: [action: string]; preview: [open: boolean]; duel: []; edit: [slot: string] }>();
+const emit = defineEmits<{ action: [action: string, extra: object]; manage: [action: string]; preview: [open: boolean]; duel: []; botDuel: []; edit: [slot: string] }>();
 const route = useRoute(),
   slot = ref('');
 const viewer = ref<InstanceType<typeof TeamCodePreview>>();
