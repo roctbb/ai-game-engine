@@ -144,7 +144,10 @@ def test_forest_role_and_home_questions_have_current_public_sources():
         assert "Мой персонаж" not in article
     result = request("Напиши функцию кратчайшего пути для возвращения домой")
     assert result["intent"] == "chat"
-    assert {"Карта", "Словарь state"} <= result["chapters"].keys()
+    assert {"Карта", "Подарки и очки"} <= result["chapters"].keys()
+    assert 'state["bases"]' in result["chapters"]["Подарки и очки"]
+    assert "Сдавать подарки" in result["chapters"]["Подарки и очки"]
+    assert sum(map(len, result["chapters"].values())) <= 7500
     assert any("bases" in check for check in result["turn"]["rule_checks"])
     gifts = request("Как называется переменная с количеством подарков в инвентаре?")
     assert "gifts" in gifts["chapters"]["Словарь state"]
