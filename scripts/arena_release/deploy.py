@@ -31,7 +31,7 @@ PORT = re.compile(r'127\.0\.0\.1:[0-9]{2,5}')
 IMAGES = re.compile(r'^(  (' + '|'.join(KINDS) + r'):\n    image: )(\S+)$', re.M)
 HISTORY_AFTER = '0030_lobby_publications (head)'
 HISTORY_MIGRATION = 'backend/alembic/versions/0030_lobby_publications.py'
-HISTORY_SHA256 = 'ef74ebcf00fce90a185753b2dba328c59ce632159fc89be0327f11b04495f772'
+HISTORY_SHA256 = '4fa65bd908827d90f537fd5f476fdc20a440164766078406d2c1469ab8bd79c3'
 TUTOR_BEFORE = '0028_lobby_tutor_model (head)'
 TUTOR_AFTER = '0029_tutor_draft_mark (head)'
 TUTOR_MIGRATION = 'backend/alembic/versions/0029_tutor_draft_mark.py'
@@ -340,6 +340,8 @@ def warm(tags, names, expected):
     api, web = names
     # Lifespan off prevents duplicate background tasks and automatic matchmaking.
     compose('run', '--no-deps', '--detach', '--rm', '--pull', 'never', '--no-TTY', '--name', api,
+            '-e', 'CORE_REPOSITORY_AUTO_CREATE_TABLES=false', '-e', 'EXECUTION_REPOSITORY_AUTO_CREATE_TABLES=false',
+            '-e', 'SESSION_REPOSITORY_AUTO_CREATE_TABLES=false',
             '--entrypoint', 'uvicorn', API, 'app.main:app', '--app-dir', 'src', '--host', '0.0.0.0',
             '--port', '8000', '--workers', '1', '--no-access-log', '--lifespan', 'off')
     instance = state(api)

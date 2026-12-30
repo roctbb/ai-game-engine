@@ -244,3 +244,27 @@ def test_private_history_restore_and_conflicts(client, container, teacher_header
     assert me["covers"]["p3"]["reserves"]["elf"]["code"] == base + "\n"
     assert me["covers"]["p3"]["reserves"]["elf"]["draft_published"]
     assert me["code"] == data["code"]
+
+
+@pytest.mark.parametrize("warm", [False, True])
+def test_migrate_private_history_before_or_after_api_warmup(execution_sessions, warm):
+    import runpy
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    import sqlalchemy as sa
+    from training_lobby.infrastructure.sqlalchemy_models import LobbyPublicationOrm
+
+    upgrade = runpy.run_path(str(Path(__file__).parents[1] / "alembic/versions/0030_lobby_publications.py"))["upgrade"]
+    with execution_sessions.begin() as session:
+        conn = session.connection()
+        table = LobbyPublicationOrm.__table__
+        if not warm:
+            table.drop(conn)
+        with Operations.context(MigrationContext.configure(conn)):
+            upgrade()
+            conn.execute(table.insert(), dict(lobby_id="l", team_id="t", slot="p1", character="elf",
+                                               subject="author", revision=1, code="# test", origin="published"))
+            with pytest.raises(RuntimeError, match="existing publication history"):
+                upgrade()
+            assert conn.scalar(sa.select(table.c.revision)) == 1

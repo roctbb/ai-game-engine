@@ -8,6 +8,9 @@ branch_labels = depends_on = None
 
 
 def upgrade():
+    # A previous warm API may have created the empty ORM schema before Alembic.
+    # Never seed over records or silently accept an incompatible table.
+    db = op.get_bind()
     history = op.create_table(
         "lobby_code_publications",
         sa.Column("id", sa.Integer, primary_key=True),
@@ -20,10 +23,15 @@ def upgrade():
         sa.Column("code", sa.Text, nullable=False),
         sa.Column("origin", sa.String(16), nullable=False),
         sa.Column("recorded_at", sa.DateTime(timezone=True)),
+        if_not_exists=True,
     )
     op.create_index("ix_lobby_publication_history", history.name,
-                    ["lobby_id", "team_id", "subject", "slot", "character", "id"])
-    db = op.get_bind()
+                    ["lobby_id", "team_id", "subject", "slot", "character", "id"], if_not_exists=True)
+    actual = sa.Table(history.name, sa.MetaData(), autoload_with=db)
+    def signature(table):
+        return {c.name: (c.type.compile(dialect=db.dialect), c.nullable, c.primary_key) for c in table.c}
+    if signature(actual) != signature(history) or db.scalar(sa.select(actual.c.id).limit(1)) is not None:
+        raise RuntimeError("Unexpected existing publication history")
     teams = sa.table("workspace_teams", sa.column("team_id"), sa.column("lobby_id"),
                      sa.column("lineup", sa.JSON), sa.column("slots_json", sa.JSON),
                      sa.column("role_programs", sa.JSON))
