@@ -16,7 +16,7 @@
     {"words": ["b", "bases", "символ*", "обознач*", "дерев*", "расстоян*", "препятств*"], "chapters": ["Карта"]}
   ],
   "grid": {"name": "field", "shape": [33, 33]},
-  "imports": ["math", "collections", "heapq", "itertools", "copy", "dataclasses", "typing"],
+  "imports": ["math", "collections", "heapq", "itertools", "copy", "random", "dataclasses", "typing"],
   "state_keys": ["size", "tick", "turns_left", "bell", "event", "next_event", "event_left", "teams", "players", "bases", "drift_turns"],
   "local_check": {
     "symbols": ".#bHT*123DEG", "points": [-100, 100], "role_field": "role",

@@ -324,6 +324,14 @@ def test_catalogue_tutor_profiles_link_to_real_chapters():
             assert set(topic.chapters) <= guide.chapters.keys(), (path, topic)
 
 
+@pytest.mark.parametrize("slug", ["enchanted_forest_v1", "sleigh_chase_v1"])
+def test_tutor_accepts_random_in_winter_bots(slug):
+    guide = rules.guide_for(slug)
+    code = 'import random\nfrom random import choice\nprint(random.randint(1, 3), choice([1, 2]))'
+    assert inspect_python(code, guide, "elf", snippet=True) is None
+    assert "random.seed()" in guide.chapters["Ограничения Python"]
+
+
 def test_replay_can_extend_observations_but_cannot_select_another_actor(package):
     from arena_tutor.replay import project_turn
 

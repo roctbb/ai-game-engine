@@ -112,11 +112,13 @@ def player_main(channel, engine, sandbox):
         size = int.from_bytes(stream.read(4), "big")
         return marshal.loads(stream.read(size))
 
-    source, player = receive()
+    source, player, match_seed = receive()
     commands = commands_for(game, player)
     events = []
     game["Bot"].idle_command = game.get("IDLE_COMMAND", "stay")
-    bot = game["Bot"](source, player, events, load_code=checked_exec)
+    # Older frozen games do not take a seed in their bot constructor.
+    options = {} if match_seed is None else {"match_seed": match_seed}
+    bot = game["Bot"](source, player, events, load_code=checked_exec, **options)
     reply(
         sum(1 << i for i, key in enumerate(game["BOT_FLAGS"]) if getattr(bot, key, False)), events, bot.disabled
     )
@@ -217,13 +219,13 @@ def bot_factory(game, channels):
         choose = game["Bot"].choose
         idle_command = idle
 
-        def __init__(self, source, player, events):
+        def __init__(self, source, player, events, *, match_seed=None):
             super().__init__(player, events)
             self.channel = next(available)
             self.commands = commands_for(game, player)
             self.warnings = 0
             identity = {k: player[k] for k in ("team_id", "slot", "role") if k in player}
-            flags = self.exchange((source, identity), loading=True)
+            flags = self.exchange((source, identity, match_seed), loading=True)
             for i, key in enumerate(game["BOT_FLAGS"]):
                 setattr(self, key, bool(flags & (1 << i)))
 

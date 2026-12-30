@@ -12,12 +12,12 @@ from itertools import accumulate
 from types import ModuleType
 
 try:
-    from arena_bot_runtime import TeamBot
+    from arena_bot_runtime import TeamBot, bot_imports
 except ModuleNotFoundError:
     # Standalone simulations run from the source checkout, outside the worker archive.
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/worker/src/worker_service"))
-    from arena_bot_runtime import TeamBot
+    from arena_bot_runtime import TeamBot, bot_imports
 
 
 N = 33
@@ -175,7 +175,7 @@ BOT_FLAGS = ()
 
 
 class Bot(TeamBot):
-    def __init__(self, source, player, events, *, load_code=exec):
+    def __init__(self, source, player, events, *, load_code=exec, match_seed="check"):
         super().__init__(player, events)
         keys = (
             "abs all any bool dict enumerate float int len list max min range set str sum tuple zip sorted "
@@ -183,7 +183,8 @@ class Bot(TeamBot):
             "Exception ValueError TypeError IndexError KeyError"
         ).split()
         functions = {key: getattr(builtins, key) for key in keys}
-        functions.update(print=self.log, __import__=safe_import, __build_class__=builtins.__build_class__)
+        functions.update(print=self.log, __import__=bot_imports(safe_import, player, match_seed),
+                         __build_class__=builtins.__build_class__)
         env = {"__builtins__": functions, "__name__": BOT_MODULE}
         self.call(lambda: load_code(compile(source, "<bot>", "exec"), env), loading=True)
         self.move = env.get("make_move")
@@ -307,7 +308,8 @@ class Match:
                     immune=0,
                 )
                 self.players.append(player)
-                self.bots.append(bot_factory(part["codes_by_slot"].get(slot, ""), player, self.events))
+                code = part["codes_by_slot"].get(slot, "")
+                self.bots.append(bot_factory(code, player, self.events, match_seed=self.seed))
         # A team delivers anywhere in its own zone but can raid only beside another cabin.
         # Use the same cells for the bots' maps and the end-of-turn transactions.
         self.team_bases = {

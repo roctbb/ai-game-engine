@@ -59,6 +59,50 @@ def test_matches_reference_per_frame_and_per_event(tmp_path, slug, count):
 
 
 @pytest.mark.parametrize("slug", ["enchanted_forest", "sleigh_chase"])
+def test_random_is_repeatable_and_private_to_each_slot(tmp_path, slug):
+    ctx = context(slug)
+    ctx["debug_trace"] = False
+    code = """import random
+from random import randint, choice
+print(random.random(), randint(1, 1000000))
+def make_move(*args):
+    import random as again
+    if again is not random:
+        raise ValueError("random was reloaded")
+    moves = ["left", "right", "stay"]
+    random.shuffle(moves)
+    print(choice(moves), again.getrandbits(64))
+    return "stay"
+"""
+    for team in ctx["participants"]:
+        team["codes_by_slot"] = dict.fromkeys(SLOTS, code)
+
+    def streams(result):
+        logs = {}
+        for event in result["events"]:
+            assert event["type"] not in ("bot_error", "bot_timeout"), event
+            if event["type"] == "bot_print":
+                logs.setdefault((event["team_id"], event["slot_key"]), []).append(event["message"])
+        return logs
+
+    run = runpy.run_path(str(GAMES / slug / "engine.py"))["run"]
+    expected = streams(run(ctx))
+    assert len(expected) == 6 and len({seq[0] for seq in expected.values()}) == 6
+    assert all(len(set(seq[1:])) > 1 for seq in expected.values())
+    first = execute(ctx, tmp_path)
+    assert streams(first) == expected
+    assert streams(run({**ctx, "seed": "another-match"})) != expected
+
+    # Resetting one bot's generator cannot affect teammates, opponents or the board.
+    ctx["participants"][0]["codes_by_slot"]["p1"] = "import random\nrandom.seed(123)\n" + code
+    after_reset = execute(ctx, tmp_path)
+    assert after_reset["frames"] == first["frames"]
+    changed = streams(after_reset)
+    assert changed.pop(("0", "p1")) != expected.pop(("0", "p1"))
+    assert changed == expected
+
+
+@pytest.mark.parametrize("slug", ["enchanted_forest", "sleigh_chase"])
 def test_errors_and_logs_stay_with_their_slot(tmp_path, slug):
     ctx = context(slug)
     ctx["participants"][0]["codes_by_slot"] = {

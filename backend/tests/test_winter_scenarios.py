@@ -84,6 +84,33 @@ def frames(play, code, role, case):
     return results
 
 
+@pytest.mark.parametrize("game", SOLUTIONS)
+def test_browser_random_restarts_per_exercise_and_advances_between_turns(runner, game):
+    play = runner(game)
+    source = """import random
+from random import Random, choice
+initial = random.random()
+random.seed()
+if initial != random.random() or initial != Random().random():
+    raise ValueError("initial seed changed")
+def make_move(*args):
+    print(random.randint(1, 1000000), choice(["up", "down"]))
+    return "stay"
+"""
+    def logs():
+        results = frames(play, source, "elf", 0)
+        assert all("error" not in result for result in results)
+        return [result["logs"][0] for result in results]
+
+    first = logs()
+    assert len(set(first)) > 1 and logs() == first
+    check = sys.modules["turn_checks"].check_turn
+    single = check(source, "elf", 0)
+    assert not single.get("error") and single["logs"] == check(source, "elf", 0)["logs"]
+    for forbidden in ("from random import SystemRandom", "import os"):
+        assert check(forbidden + "\n" + source, "elf", 0)["error"]["line"] == 1
+
+
 def draft(sequence):
     return f"""commands = {sequence.split()!r}
 calls = 0

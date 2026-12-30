@@ -7,13 +7,13 @@ from types import FunctionType
 
 
 try:
-    from arena_bot_runtime import TeamBot
+    from arena_bot_runtime import TeamBot, bot_imports
 except ModuleNotFoundError:
     # Standalone simulations run from the source checkout, outside the worker archive.
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/worker/src/worker_service"))
-    from arena_bot_runtime import TeamBot
+    from arena_bot_runtime import TeamBot, bot_imports
 
 
 def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
@@ -27,7 +27,7 @@ BOT_FLAGS = ("board_only", "legacy", "old_ammo")
 
 
 class Bot(TeamBot):
-    def __init__(self, source, player, events, *, load_code=exec):
+    def __init__(self, source, player, events, *, load_code=exec, match_seed="check"):
         super().__init__(player, events)
         keys = (
             "abs all any bool dict enumerate float int len list max min range set str sum tuple zip sorted "
@@ -35,7 +35,7 @@ class Bot(TeamBot):
             "Exception ValueError TypeError IndexError KeyError"
         ).split()
         functions = {key: getattr(builtins, key) for key in keys}
-        functions.update(print=self.log, __import__=safe_import)
+        functions.update(print=self.log, __import__=bot_imports(safe_import, player, match_seed))
         env = {"__builtins__": functions}
         self.board_only = self.legacy = False
         self.old_ammo = False
@@ -358,7 +358,7 @@ class Match:
                 code = team.get("codes_by_slot", {}).get(
                     slot, "def make_move(*args): return 'stay'"
                 )
-                self.bots.append(bot_factory(code, p, self.events))
+                self.bots.append(bot_factory(code, p, self.events, match_seed=str(seed)))
 
     def index(self, offset=0):
         distance = WIDTH - 1
