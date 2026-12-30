@@ -84,11 +84,44 @@ def test_failed_container_creation_does_not_leave_a_missing_service(rollout):
     assert not rollout.needs_restore(rollout.API, "old")
 
 
-def test_failed_switch_restores_previous_route_before_stopping_candidate(rollout, tmp_path, monkeypatch):
+def test_only_the_reviewed_nullable_tutor_column_can_cross_schema_versions(rollout, monkeypatch):
+    a, b = rollout.TUTOR_BEFORE, rollout.TUTOR_AFTER
+    assert not rollout.schema_plan(a, a, a)
+    assert not rollout.schema_plan(b, b, b)
+    assert rollout.schema_plan(a, a, b)
+    for revisions in [(b, a, b), (a, b, b), (b, b, a), (b, b, 'other (head)')]:
+        with pytest.raises(RuntimeError):
+            rollout.schema_plan(*revisions)
+    monkeypatch.setattr(rollout, 'TUTOR_SHA256', 'changed')
+    with pytest.raises(RuntimeError, match='migration changed'):
+        rollout.schema_plan(a, a, b)
+
+
+def test_tutor_upgrade_checks_rollback_image_and_rechecks_live_schema(rollout):
+    old, new = rollout.TUTOR_BEFORE, rollout.TUTOR_AFTER
+    fallback = {'tag': 'previous-with-migration', 'id': 'checked'}
+    rollout.call = Mock(return_value='other')
+    with pytest.raises(RuntimeError, match='Rollback image changed'):
+        rollout.upgrade_tutor('candidate', fallback)
+    rollout.call = Mock(return_value='checked')
+    rollout.alembic = Mock(side_effect=[new, old, new, old, old, new])
+    with pytest.raises(RuntimeError, match='schema drift'):
+        rollout.upgrade_tutor('candidate', fallback)
+    assert rollout.call.call_count == 1
+    rollout.upgrade_tutor('candidate', fallback)
+    assert rollout.call.call_args.args[-4:] == ('candidate', 'alembic', 'upgrade', '0029_tutor_draft_mark')
+
+
+@pytest.mark.parametrize('migration', [False, True])
+def test_failed_switch_restores_previous_route_before_stopping_candidate(rollout, tmp_path, monkeypatch, migration):
     """Simulate a failed frontend restart after the proxy has switched."""
     previous = {s: "old-" + s for s in rollout.KINDS}
     tags = {s: "new-" + s for s in rollout.KINDS}
     staged = dict(previous=previous, index="digest", images=tags, before=previous)
+    if migration:
+        staged['tutor_fallback'] = {'tag': 'compatible', 'id': 'sha256:compatible'}
+        rollout.upgrade_tutor = Mock()
+        rollout.alembic = Mock(return_value=rollout.TUTOR_AFTER)
     active = [rollout.MAIN]
     candidate = "127.0.0.1:61000"
     actions = []
@@ -123,5 +156,10 @@ def test_failed_switch_restores_previous_route_before_stopping_candidate(rollout
     rollout.cleanup = lambda names: actions.append(("cleanup", active[0]))
     with pytest.raises(RuntimeError, match="failed restart"):
         rollout.deploy("revision", tags, staged)
-    assert actions == [("images", tags), ("switch", candidate), ("images", previous),
+    expected = previous.copy()
+    if migration:
+        expected.update({rollout.API: 'compatible', rollout.MATCH: 'compatible'})
+        rollout.upgrade_tutor.assert_called_once()
+        rollout.needs_restore.assert_any_call(rollout.API, 'sha256:compatible')
+    assert actions == [("images", tags), ("switch", candidate), ("images", expected),
                        ("switch", rollout.MAIN), ("cleanup", rollout.MAIN)]
