@@ -298,7 +298,9 @@ def test_expired_lease_is_fenced_and_reassigned(client, container, teacher_heade
 def test_distribution_is_a_real_build_context(client):
     result, _, _, _ = add_node(client)
     command = shlex.split(result["command"])
-    assert "EXECUTION_TIMEOUT_SECONDS=60" in command
+    assert "EXECUTION_TIMEOUT_SECONDS=180" in command
+    assert "ENGINE_TIMEOUT_CAP_SECONDS=180" in command
+    assert "SINGLE_TASK_TIMEOUT_SECONDS=60" in command
     context_url = next(item for item in command if item.endswith(".tar.gz"))
     from urllib.parse import urlparse
 

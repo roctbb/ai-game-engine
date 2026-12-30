@@ -116,6 +116,7 @@ def test_execute_manifest_game_uses_docker_runner_with_limits(
     assert kwargs["capture_output"] is True
     assert kwargs["check"] is False
     assert kwargs["timeout"] == settings.execution_timeout_seconds
+    assert float(command[-1]) == kwargs["timeout"]
     assert isinstance(kwargs["input"], bytes)
     assert len(kwargs["input"]) > 0
 
@@ -234,25 +235,19 @@ def test_parse_engine_payload_enforces_result_turn_limit() -> None:
         settings.result_max_turns = old_limit
 
 
-def test_engine_timeout_defaults_to_one_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("kind,expected", [
+    ("training_match", 180.0), ("competition_match", 180.0), ("single_task", 60.0),
+])
+def test_engine_timeout_by_run_kind(monkeypatch: pytest.MonkeyPatch, kind, expected) -> None:
     from worker_service.settings import Settings
 
-    monkeypatch.delenv("EXECUTION_TIMEOUT_SECONDS", raising=False)
-    monkeypatch.delenv("ENGINE_TIMEOUT_CAP_SECONDS", raising=False)
+    for key in ("EXECUTION_TIMEOUT_SECONDS", "ENGINE_TIMEOUT_CAP_SECONDS", "SINGLE_TASK_TIMEOUT_SECONDS"):
+        monkeypatch.delenv(key, raising=False)
     defaults = Settings(_env_file=None)
-    assert defaults.execution_timeout_seconds == defaults.engine_timeout_cap_seconds == 60.0
-
-
-def test_engine_timeout_is_capped_to_one_minute() -> None:
-    old_timeout = settings.execution_timeout_seconds
-    old_cap = settings.engine_timeout_cap_seconds
-    try:
-        settings.execution_timeout_seconds = 120.0
-        settings.engine_timeout_cap_seconds = 60.0
-        assert _engine_timeout_seconds() == 60.0
-
-        settings.execution_timeout_seconds = 20.0
-        assert _engine_timeout_seconds() == 20.0
-    finally:
-        settings.execution_timeout_seconds = old_timeout
-        settings.engine_timeout_cap_seconds = old_cap
+    monkeypatch.setattr("worker_service.main.settings", defaults)
+    context = {"run_kind": kind}
+    assert _engine_timeout_seconds(context) == expected
+    defaults.engine_timeout_cap_seconds = 45.0
+    assert _engine_timeout_seconds(context) == 45.0
+    defaults.execution_timeout_seconds = 20.0
+    assert _engine_timeout_seconds(context) == 20.0

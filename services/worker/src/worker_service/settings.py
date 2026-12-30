@@ -27,8 +27,9 @@ class Settings(BaseSettings):
     docker_memory_limit: str = "256m"
     docker_pids_limit: int = 128
     docker_tmpfs_size: str = "64m"
-    execution_timeout_seconds: float = 60.0
-    engine_timeout_cap_seconds: float = 60.0
+    execution_timeout_seconds: float = 180.0
+    engine_timeout_cap_seconds: float = 180.0
+    single_task_timeout_seconds: float = 60.0
     result_max_turns: int = 1200
     package_cache_memory_bytes: int = 16 * 1024 * 1024
     engine_output_limit_bytes: int = 64 * 1024 * 1024

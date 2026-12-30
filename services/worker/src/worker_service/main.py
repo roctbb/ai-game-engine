@@ -494,7 +494,7 @@ def _execute_manifest_game_locally(
             env=env,
             text=True,
             capture_output=True,
-            timeout=_engine_timeout_seconds(),
+            timeout=_engine_timeout_seconds(context),
             check=False,
         )
     if completed.returncode != 0:
@@ -516,7 +516,7 @@ def _execute_manifest_game_in_docker(
     container_name = str(
         context.get("runtime_container_name") or _docker_container_name(context)
     )
-    timeout_seconds = _engine_timeout_seconds()
+    timeout_seconds = _engine_timeout_seconds(context)
 
     command = [
         settings.docker_binary,
@@ -606,10 +606,11 @@ def _execute_manifest_game_in_docker(
     return _parse_engine_payload(stdout_text)
 
 
-def _engine_timeout_seconds() -> float:
-    configured_timeout = float(settings.execution_timeout_seconds)
-    hard_cap = float(settings.engine_timeout_cap_seconds)
-    return max(0.1, min(configured_timeout, hard_cap))
+def _engine_timeout_seconds(context: dict[str, object]) -> float:
+    limit = min(settings.execution_timeout_seconds, settings.engine_timeout_cap_seconds)
+    if context.get("run_kind") not in ("training_match", "competition_match"):
+        limit = min(limit, settings.single_task_timeout_seconds)
+    return max(0.1, limit)
 
 
 def _docker_container_name(context: dict[str, object]) -> str:
