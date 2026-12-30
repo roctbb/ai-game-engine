@@ -6,6 +6,7 @@ export interface Position {
   slot?: string;
   character?: string;
   published?: number;
+  draft_published?: boolean;
   revision?: number;
   code?: string;
   reserves?: Record<string, Position>;
@@ -18,12 +19,15 @@ export function publishLabel(role?: { title_accusative?: string | null }, seat?:
 
 export function programVersion(position: Position, reserve: boolean) {
   const { revision, published } = position;
-  const live = published ? (reserve ? 'В запасе v' : 'Играет v') + published : 'Не опубликовано';
-  if (revision && published === revision) return { label: live, detail: 'изменений нет' };
   return {
-    label: revision ? 'Черновик v' + revision : 'Стартовый шаблон',
-    detail: live.toLocaleLowerCase('ru'),
+    label: revision ? 'Сохранено' : 'Стартовый шаблон',
+    detail: published ? (reserve ? 'в запасе v' : 'играет v') + published : 'не опубликовано',
   };
+}
+
+export function versionLabel(p: Position) {
+  if (!p.published) return p.revision ? 'Черновик сохранён · не опубликован' : 'Код не опубликован';
+  return 'Играет версия ' + p.published + (p.revision && !p.draft_published ? ' · есть новый черновик' : '');
 }
 
 export interface Member extends Position {

@@ -19,7 +19,7 @@
             :aria-pressed="selected === part"
             @click="selected = part"
           >
-            {{ part === 'published' ? 'Опубликовано' : 'Черновик' }} · v{{ source[part]?.revision }}
+            {{ part === 'published' ? 'Опубликовано · v' + source.published?.revision : 'Черновик' }}
           </button>
         </div>
         <small class="text-muted">Только просмотр</small>

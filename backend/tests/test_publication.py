@@ -5,12 +5,14 @@ from time import monotonic, sleep
 import pytest
 
 from shared.kernel import ForbiddenError, InvariantViolationError
+from team_workspace.infrastructure.sqlalchemy_models import WorkspaceTeamOrm
 from team_workspace.infrastructure.sqlalchemy_repository import SqlAlchemyTeamRepository
+from test_captain_slots import player
 from test_closed_lineups import ROLES, add_team, create_lobby
 from test_postgres_execution_context import execution_sessions  # noqa: F401
 from training_lobby.api.router import update_roster
 from training_lobby.application.guard import request_admissions
-from training_lobby.application.roster import RosterAction
+from training_lobby.application.roster import RosterAction, is_published_draft
 from training_lobby.infrastructure.sqlalchemy_repository import SqlAlchemyLobbyRepository
 
 
@@ -55,6 +57,65 @@ def burst(container, editors, requests, stale=None):
 
 def edit(i, action="publish", revision=2, code=""):
     return RosterAction(action=action, character=ROLES[i], revision=revision, code=code)
+
+
+def test_existing_publication_numbers_continue_without_renumbering(editors, container, execution_sessions):
+    _, _, tid, _ = editors
+    with execution_sessions.begin() as session:
+        # Both kinds of publication predate the separate draft_revision field.
+        row = session.get(WorkspaceTeamOrm, tid)
+        old = {"code": "def make_move(*args): return 'stay'", "revision": 34}
+        row.slots_json = {**row.slots_json, "p1": old}
+        row.role_programs = {"p1": {"elf": old}}
+
+    team = container.team_workspace.get_team(tid)
+    for program in (team.slots["p1"], team.role_programs["p1"]["elf"]):
+        assert is_published_draft(program, 34)
+        assert not is_published_draft(program, 35)
+    team.publish("p1", old["code"], draft_revision=40)
+    team.publish_reserve("p1", "elf", old["code"], draft_revision=42)
+    assert team.slots["p1"].revision == team.role_programs["p1"]["elf"].revision == 35
+
+
+def test_autosaves_do_not_number_publications(client, container, teacher_headers, execution_sessions):
+    container.training_lobby._repository = SqlAlchemyLobbyRepository(execution_sessions)
+    container.team_workspace._team_repository = SqlAlchemyTeamRepository(execution_sessions)
+    url = create_lobby(client, container, teacher_headers)
+    _, uid, act = player(client, url, "author")
+    team_id = act("create", name="North")["members"][uid]["team_id"]
+    source = url + f"/roster/teams/{team_id}/code/p1"
+    act("choose", character="deer")
+    code = "def make_move(*args): return 'stay'"
+    for role, reserve in (("deer", False), ("elf", True)):
+        params = dict(character=role, reserve=reserve)
+        for i in range(3):
+            act("draft", revision=i, code=f"{code}  # {i}", **params)
+        act("publish", revision=2, denied=True, **params)
+        for _ in range(2):  # Retrying the same publication must not advance the version.
+            me = act("publish", revision=3, **params)["members"][uid]
+            position = me["reserves"][role] if reserve else me
+            assert position["published"] == 1 and position["draft_published"]
+            assert position["revision"] == 3
+    assert client.get(source, headers=teacher_headers).json()["draft"] is None
+
+    me = act("choose", character="elf")["members"][uid]
+    assert me["draft_published"] and me["reserves"]["deer"]["draft_published"]
+    for i in (3, 4):
+        me = act("draft", character="elf", revision=i, code=f"{code}  # {i}")["members"][uid]
+        assert me["published"] == 1 and not me["draft_published"]
+    assert client.get(source, headers=teacher_headers).json()["draft"]["revision"] == 5
+    me = act("publish", character="elf", revision=5)["members"][uid]
+    assert me["published"] == 2 and me["draft_published"]
+    assert client.get(source, headers=teacher_headers).json()["draft"] is None
+    me = act("choose", character="deer")["members"][uid]
+    assert me["published"] == 1 and me["reserves"]["elf"]["published"] == 2
+    act("draft", character="elf", reserve=True, revision=5, code=code)
+    elf = act("publish", character="elf", reserve=True, revision=6)["members"][uid]["reserves"]["elf"]
+    assert elf["published"] == 3 and elf["draft_published"]
+    team = container.team_workspace.get_team(team_id)
+    snapshot = team.create_snapshot("v1", ("p1",), include_reserves=True)
+    assert snapshot.revisions_by_slot == {"p1": 1}
+    assert snapshot.programs_for("p1")["elf"].revision == 3
 
 
 def test_same_team_stale_tabs_and_bad_code_are_independent(container, editors, monkeypatch):
