@@ -8,7 +8,7 @@ from functools import lru_cache
 from io import StringIO
 
 from arena_tutor.profile import Topic
-from arena_tutor.routing import wants_code_example
+from arena_tutor.routing import refers_to_code, wants_code_example
 from arena_tutor.rules import PYTHON_LIMITS, Guide
 
 _MAX_CHAPTERS = 3
@@ -152,6 +152,7 @@ def select_evidence(guide: Guide, payload: dict) -> tuple[dict[str, str], tuple[
         not turn.get("error")
         and (
             wants_code_example(question)
+            or refers_to_code(question)
             or re.search(
                 r"^(а |и |тогда|почему[? ]*$|что дальше|поясни|подробнее)|\b(там|тогда|это|их|ему|ней)\b",
                 question,

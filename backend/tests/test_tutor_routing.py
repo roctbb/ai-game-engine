@@ -63,6 +63,9 @@ def test_implicit_context_requires_same_slot_and_character_and_stops_at_reset():
     assert plan_chat(guide, use_it, "p1", "pilot", [last]) == "draft"
     assert plan_chat(guide, use_it, "p1", "pilot", [last | {"input_source": "question"}]) == "chat"
     assert plan_chat(guide, use_it, "p1", "other", [last]) == "chat"
+    assert plan_chat(guide, "Что она возвращает?", "p1", "pilot", [last]) == "draft"
+    assert plan_chat(guide, "Как её вызвать?", "p1", "pilot", [last]) == "draft"
+    assert plan_chat(guide, "Сколько у него очков?", "p1", "pilot", [last]) == "rules"
     assert plan_chat(guide, "Напиши в чат", "p1", "pilot", [last]) == "chat"
     assert plan_chat(guide, "Напиши функцию кратчайшего пути", "p1", "pilot", [last]) == "chat"
     assert follow([last | {"kind": "rules", "input_source": "reference"}]) == "rules"
@@ -157,3 +160,25 @@ def test_forest_role_and_home_questions_have_current_public_sources():
     assert "Подарки и очки" in home["chapters"]
     gifts = request("Как называется переменная с количеством подарков в инвентаре?")
     assert "gifts" in gifts["chapters"]["Словарь state"]
+
+
+def test_short_reference_recovers_the_same_examples_chapters_without_sharing_a_new_file():
+    guide = guide_for("enchanted_forest_v1")
+    previous = dict(
+        slot="p1", character="elf", kind="snippet", question="Как пойти домой с помощью этой функции?",
+        input_source="question", same_chat=True,
+    )
+    prompt = "Что он возвращает и как его использовать?"
+    for source, route in (("local_check", "draft"), ("draft", "draft"), ("question", "chat")):
+        history = [previous | {"input_source": source}]
+        assert plan_chat(guide, prompt, "p1", "elf", history) == route
+    data = dict(
+        mode="learn", intent="chat", question=prompt, slot="p1", character="elf",
+        turn=None, code=None, history=[previous],
+    )
+    result = prepare_request(guide, data)
+    assert "Подарки и очки" in result["chapters"]
+    assert result["code"] is None
+    for changes in ({"character": "other"}, {"slot": "p2"}, {"same_chat": False}, {"kind": "reset"}):
+        other = prepare_request(guide, data | {"history": [previous | changes]})
+        assert "Подарки и очки" not in other["chapters"]

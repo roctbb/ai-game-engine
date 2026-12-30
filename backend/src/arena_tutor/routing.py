@@ -59,6 +59,8 @@ _NEXT_EDIT = re.compile(
 _RELATED = re.compile(
     r"\b(?:этой|эта|этого|этим|этом|такой|той же) (?:функци\w*|код\w*|проверк\w*|услови\w*|алгоритм\w*)\b"
 )
+_PRONOUN = re.compile(r"\b(?:он[аои]?|его|ее|им|ей|их|него|ней|них|эту|это)\b")
+_OPERATION = re.compile(r"\b(?:вернет|возвраща\w*|вызыв\w*|вызва\w*|использ\w*|переда\w*|принима\w*)\b")
 _CODE_AGAIN = re.compile(
     r"(?:(?:ну|а|тогда) )?(?:напиши|покажи|дай) (?:мне )?(?:(?:код|пример|функцию)(?: в чат)?|в чат)"
 )
@@ -71,6 +73,12 @@ def _words(prompt: str) -> str:
 
 def wants_code_example(prompt: str) -> bool:
     return bool(_CODE_AGAIN.fullmatch(_words(prompt)))
+
+
+def refers_to_code(prompt: str) -> bool:
+    """A reference to a prior example may need its sources, even without an identifier."""
+    text = _words(prompt)
+    return bool(_RELATED.search(text) or (_PRONOUN.search(text) and _OPERATION.search(text)))
 
 
 def _condition_calls(test: ast.expr):
@@ -172,7 +180,7 @@ def route_question(guide: Guide, prompt: str, previous: dict | None = None) -> R
     if previous and previous.get("kind") in {"reset", "off_topic"}:
         previous = None
     was_draft = previous and previous.get("input_source") in {"draft", "local_check"}
-    if was_draft and (_NEXT_EDIT.fullmatch(text) or _RELATED.search(text)):
+    if was_draft and (_NEXT_EDIT.fullmatch(text) or refers_to_code(prompt)):
         return "draft"
     if writing or _TECHNICAL.search(text):
         return "chat"
