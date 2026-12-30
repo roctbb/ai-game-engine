@@ -50,10 +50,7 @@ bash scripts/verify_v2.sh --with-compose-smoke
 bash scripts/run_compose_e2e_smoke.sh
 ```
 
-Регулярный автоматический smoke:
-- GitHub Actions workflow: `.github/workflows/compose-smoke-v2.yml`
-- расписание: каждые 6 часов;
-- дополнительные триггеры: `workflow_dispatch` и `push` в `main`.
+Для проверки в GitHub откройте Actions → CI v2 → Run workflow и выберите ветку. Запуск ручной. Для проверки с Docker Compose используйте одну из команд выше.
 
 ## 3) Базовые операционные действия
 

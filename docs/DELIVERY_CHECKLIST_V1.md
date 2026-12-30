@@ -81,13 +81,11 @@
 - [x] Frontend build проходит.
 - [x] Distributed smoke script актуализирован под RBAC и current API:
   - `scripts/e2e_distributed_smoke.py`.
-- [x] Базовый CI workflow добавлен (`.github/workflows/ci-v2.yml`) и использует `scripts/verify_v2.sh`.
+- [x] Ручная проверка в GitHub Actions (`.github/workflows/ci-v2.yml`) использует `scripts/verify_v2.sh`.
 - [x] Полный локальный `verify_v2 --with-compose-smoke` подтвержден после очистки Docker cache (24.04.2026).
 
 ## 8. Операционный контур
 
-- [x] Регулярный distributed compose-smoke автоматизирован workflow `compose-smoke-v2`:
-  - файл: `.github/workflows/compose-smoke-v2.yml`;
-  - триггеры: `schedule` (каждые 6 часов), `workflow_dispatch`, `push` в `main`.
+- [x] Для ручной проверки Docker Compose есть сценарий `scripts/run_compose_e2e_smoke.sh`.
 - [x] Runbook для deployment/rollback опубликован: `docs/OPERATIONS_RUNBOOK_V1.md`.
 - [x] Runbook дополнен быстрым разбором `canceled/timeout` (reason-code + stream/replay checklist).

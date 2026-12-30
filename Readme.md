@@ -30,7 +30,7 @@
 - distributed smoke check: `python scripts/e2e_distributed_smoke.py`
 - full compose smoke orchestration: `bash scripts/run_compose_e2e_smoke.sh`
 - единый verify script: `bash scripts/verify_v2.sh` (или `--with-smoke` / `--with-compose-smoke`)
-- регулярный CI smoke: `.github/workflows/compose-smoke-v2.yml`
+- Проверки в GitHub Actions запускаются вручную через «CI v2» → «Run workflow».
 
 ## Основное ТЗ для кодогенерации
 - См. `docs/SYSTEM_SPEC_V2.md`

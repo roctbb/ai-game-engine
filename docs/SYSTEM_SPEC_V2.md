@@ -24,8 +24,7 @@ Runbook эксплуатации:
 
 Пользовательские сценарии, зафиксированные в разделе `3.4`, являются обязательным входом для дальнейшей реструктуризации frontend. Wireframes и визуальный brief должны трактоваться как реализация этих сценариев, а не как самостоятельный источник навигационной логики.
 
-Регулярный compose smoke в CI:
-- `.github/workflows/compose-smoke-v2.yml` (schedule + manual + main push).
+Проверки в GitHub Actions запускаются вручную через `.github/workflows/ci-v2.yml`. Проверку Docker Compose можно запустить локально командой `bash scripts/run_compose_e2e_smoke.sh`.
 
 ## 2. Цель продукта
 Платформа предназначена для:
