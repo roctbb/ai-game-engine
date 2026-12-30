@@ -185,3 +185,62 @@ def test_network_admission_is_request_specific_even_if_leader_is_stale(container
     assert isinstance(responses[stale], ForbiddenError)
     assert responses[1-stale]["me"] == users[1-stale].subject
     assert service._repository.draft(lid, users[stale].subject, ROLES[stale])[0] == 1
+
+
+def test_private_history_restore_and_conflicts(client, container, teacher_headers, execution_sessions, monkeypatch):
+    container.training_lobby._repository = SqlAlchemyLobbyRepository(execution_sessions)
+    container.team_workspace._team_repository = SqlAlchemyTeamRepository(execution_sessions)
+    url = create_lobby(client, container, teacher_headers)
+    headers, uid, act = player(client, url, "author")
+    other, ally, teammate = player(client, url, "ally")
+    tid = act("create", name="North")["members"][uid]["team_id"]
+    teammate("accept", target=next(iter(act("invite", target=ally)["invites"])))
+    path = url + f"/roster/teams/{tid}/published"
+    act("choose", character="deer")
+    base = "def make_move(*args): return 'stay'"
+    for i in range(2):
+        act("draft", character="deer", revision=i, code=f"{base}  # {i}")
+        act("publish", character="deer", revision=i+1)
+        act("publish", character="deer", revision=i+1)
+    act("draft", character="deer", revision=2, code="# work")
+    personal = path + "/p1/deer"
+    response = client.get(personal, headers=headers)
+    assert response.headers["cache-control"] == "private, no-store"
+    data = response.json()
+    assert [v["revision"] for v in data["versions"]] == [2, 1]
+    latest, first = (v["id"] for v in data["versions"])
+    assert data["current_id"] == data["selected_id"] == latest
+    assert data["code"] == base + "  # 1\n"
+    assert client.get(personal, headers=other).status_code == 403
+    assert client.get(personal, headers=headers, params={"publication_id": first}).json()["code"] == base + "  # 0\n"
+    params = dict(team_id=tid, character="deer", slot="p1", published_revision=2)
+    teammate("restore", **params, publication_id=first, revision=3, denied=True)
+    act("restore", **params, publication_id=first, revision=2, denied=True)
+    act("restore", **(params | {"published_revision": 1}), publication_id=latest, revision=3, denied=True)
+    with monkeypatch.context() as patch:
+        patch.setattr("training_lobby.api.router._has_lobby_locking_competition", lambda *_: True)
+        assert client.get(personal, headers=headers).is_success
+        act("restore", **params, publication_id=first, revision=3, denied=True)
+    me = act("restore", **params, publication_id=first, revision=3)["members"][uid]
+    assert me["code"] == base + "  # 0\n" and me["revision"] == 4
+    assert not me["draft_published"] and me["published"] == 2
+    assert client.get(personal, headers=headers).json() == data
+    me = act("restore", **params, publication_id=latest, revision=4)["members"][uid]
+    assert me["code"] == data["code"] and me["revision"] == 5 and me["draft_published"]
+    assert act("publish", character="deer", revision=5)["members"][uid]["published"] == 2
+    assert client.get(personal, headers=headers).json() == data
+
+    act("choose", slot="p3", character="deer")
+    reserve = dict(character="elf", reserve=True, slot="p3")
+    act("draft", **reserve, code=base)
+    act("publish", **reserve, revision=1)
+    act("draft", **reserve, revision=1, code="# draft")
+    saved = client.get(path + "/p3/elf", headers=headers).json()
+    assert client.get(path + "/p3/elf", headers=headers, params={"publication_id": first}).status_code == 404
+    assert client.get(path + "/p3/elf", headers=other).status_code == 403
+    restore = dict(**reserve, team_id=tid, published_revision=1, revision=2)
+    act("restore", **restore, publication_id=first, denied=True)
+    me = act("restore", **restore, publication_id=saved["current_id"])["members"][uid]
+    assert me["covers"]["p3"]["reserves"]["elf"]["code"] == base + "\n"
+    assert me["covers"]["p3"]["reserves"]["elf"]["draft_published"]
+    assert me["code"] == data["code"]

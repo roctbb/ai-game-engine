@@ -84,11 +84,14 @@ def test_failed_container_creation_does_not_leave_a_missing_service(rollout):
     assert not rollout.needs_restore(rollout.API, "old")
 
 
-def test_only_the_reviewed_nullable_tutor_column_can_cross_schema_versions(rollout, monkeypatch):
+def test_only_reviewed_additive_migrations_can_cross_schema_versions(rollout, monkeypatch):
     a, b = rollout.TUTOR_BEFORE, rollout.TUTOR_AFTER
     assert not rollout.schema_plan(a, a, a)
     assert not rollout.schema_plan(b, b, b)
-    assert rollout.schema_plan(a, a, b)
+    assert rollout.schema_plan(a, a, b) == rollout.TUTOR_MIGRATION
+    assert rollout.schema_plan(b, b, rollout.HISTORY_AFTER) == rollout.HISTORY_MIGRATION
+    with pytest.raises(RuntimeError):
+        rollout.schema_plan(a, a, rollout.HISTORY_AFTER)
     for revisions in [(b, a, b), (a, b, b), (b, b, a), (b, b, 'other (head)')]:
         with pytest.raises(RuntimeError):
             rollout.schema_plan(*revisions)
@@ -102,13 +105,13 @@ def test_tutor_upgrade_checks_rollback_image_and_rechecks_live_schema(rollout):
     fallback = {'tag': 'previous-with-migration', 'id': 'checked'}
     rollout.call = Mock(return_value='other')
     with pytest.raises(RuntimeError, match='Rollback image changed'):
-        rollout.upgrade_tutor('candidate', fallback)
+        rollout.upgrade_schema('candidate', fallback)
     rollout.call = Mock(return_value='checked')
     rollout.alembic = Mock(side_effect=[new, old, new, old, old, new])
     with pytest.raises(RuntimeError, match='schema drift'):
-        rollout.upgrade_tutor('candidate', fallback)
+        rollout.upgrade_schema('candidate', fallback)
     assert rollout.call.call_count == 1
-    rollout.upgrade_tutor('candidate', fallback)
+    rollout.upgrade_schema('candidate', fallback)
     assert rollout.call.call_args.args[-4:] == ('candidate', 'alembic', 'upgrade', '0029_tutor_draft_mark')
 
 
@@ -119,8 +122,8 @@ def test_failed_switch_restores_previous_route_before_stopping_candidate(rollout
     tags = {s: "new-" + s for s in rollout.KINDS}
     staged = dict(previous=previous, index="digest", images=tags, before=previous)
     if migration:
-        staged['tutor_fallback'] = {'tag': 'compatible', 'id': 'sha256:compatible'}
-        rollout.upgrade_tutor = Mock()
+        staged['schema_fallback'] = {'tag': 'compatible', 'id': 'sha256:compatible'}
+        rollout.upgrade_schema = Mock()
         rollout.alembic = Mock(return_value=rollout.TUTOR_AFTER)
     active = [rollout.MAIN]
     candidate = "127.0.0.1:61000"
@@ -159,7 +162,7 @@ def test_failed_switch_restores_previous_route_before_stopping_candidate(rollout
     expected = previous.copy()
     if migration:
         expected.update({rollout.API: 'compatible', rollout.MATCH: 'compatible'})
-        rollout.upgrade_tutor.assert_called_once()
+        rollout.upgrade_schema.assert_called_once()
         rollout.needs_restore.assert_any_call(rollout.API, 'sha256:compatible')
     assert actions == [("images", tags), ("switch", candidate), ("images", expected),
                        ("switch", rollout.MAIN), ("cleanup", rollout.MAIN)]

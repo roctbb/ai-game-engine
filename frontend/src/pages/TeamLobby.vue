@@ -3,7 +3,7 @@
   <section v-else class="team-room" :class="{ coding: tab === 'code' }">
     <ArenaTutor ref="tutor" v-if="data && !data.locked && me?.slot" :game-id="lobby.game_id" :lobby-id="id"
       :policy="lobby.tutor_mode" :slot="me.character ? me.slot : 'rules'" :character="me.character" :code="me.character ? code : ''"
-      :outside-editor="tab !== 'code'" :selection="tutorEditor?.selectedLines" @line="showTutorLine" />
+      :outside-editor="tab !== 'code' || previewing" :selection="tutorEditor?.selectedLines" @line="showTutorLine" />
     <LobbyHero ref="hero" :title="lobby.title" :slug="gameSlug" :compact="tab === 'code' || tab === 'rules' || viewingCode">
       {{ gameTitle }} · {{ occupied }} {{ countWord(occupied, 'команда', 'команды', 'команд') }} из
       {{ lobby.max_teams }} · {{ data?.captain_fills_vacancies && data.size > 1 ? 'от 1 до ' + data.size + ' игроков в команде' : data?.size + ' чел. в команде' }}
@@ -348,20 +348,21 @@
           </div>
           <template v-if="me?.character">
             <div class="save-state" role="status">
-              <button v-if="conflict" class="btn btn-sm btn-outline-danger" @click="comparing = true">Сравнить версии</button>
+              <span v-if="previewing">Только просмотр</span>
+              <button v-else-if="conflict" class="btn btn-sm btn-outline-danger" @click="comparing = true">Сравнить версии</button>
               <strong v-else-if="saveFailed || (dirty && data.locked)" class="text-danger">Не сохранено</strong>
               <span v-else-if="saving || dirty">Сохранение…</span>
               <span v-else-if="version" class="version-label" :class="{ template: !me.revision && !me.published }">
                 <span><AppIcon v-if="me.revision" name="check" /> {{ version.label }}</span>
                 <span>{{ version.detail }}</span>
               </span>
-              <small v-if="copyFailed && dirty" class="text-danger">Нет копии в браузере</small>
-              <small v-else-if="(saveFailed || saving || dirty) && me.published">
+              <small v-if="!previewing && copyFailed && dirty" class="text-danger">Нет копии в браузере</small>
+              <small v-else-if="!previewing && (saveFailed || saving || dirty) && me.published">
                 {{ editingReserve ? 'В запасе' : 'Играет' }} v{{ me.published }}
               </small>
             </div>
             <EditorFocus v-model="writing" />
-            <div v-if="!data.locked" class="actions editor-actions">
+            <div v-if="!data.locked && !previewing" class="actions editor-actions">
               <button v-if="saveFailed && !conflict" class="btn btn-outline-danger" :disabled="busy" @click="saveNow">
                 Повторить сохранение
               </button>
@@ -391,19 +392,25 @@
         </div>
         <article v-if="me?.character" class="stack work">
           <h2 class="visually-hidden">{{ roleName(me.character) }} · Python</h2>
-          <CodeEditor ref="tutorEditor" :error-line="checkLine"
+          <PublicationHistory v-if="me.slot" v-model="previewing"
+            :path="path + '/teams/' + encodeURIComponent(own.id) + '/published/' + encodeURIComponent(me.slot) + '/' + encodeURIComponent(me.character)"
+            :role="roleName(me.character)" :seat="showSeatProgress ? seatNumber : undefined"
+            :published="me.published" :revision="me.revision" :locked="data.locked" :busy="busy"
+            :draft="code" :draft-published="published" :unsaved="dirty || saving || !!conflict"
+            @restore="restorePublication" />
+          <CodeEditor v-show="!previewing" ref="tutorEditor" :error-line="checkLine"
             :key="(me.slot || '') + ':' + me.character"
             :model-value="code"
             :readonly="data.locked"
             @update:model-value="change"
             @run="publish"
           />
-          <details v-if="me.revision && !data.locked" class="small">
+          <details v-if="!previewing && me.revision && !data.locked" class="small">
             <summary>Стартовый шаблон</summary>
             <pre class="mt-2">{{ starter(me) }}</pre>
           </details>
           <small v-if="data.locked">Редактор откроется для изменений после возобновления тренировки.</small>
-          <div v-else class="version-info small">
+          <div v-else-if="!previewing" class="version-info small">
             <details>
               <summary>
                 <template v-if="editingReserve">В матче · {{ roleName(primary?.character) }}{{ primary?.published ? ' · v' + primary.published : ' после публикации' }}</template>
@@ -570,6 +577,7 @@ import ArenaTutor from '../components/ArenaTutor.vue';
 import turnCatalog from 'virtual:arena-turn-catalog';
 import TurnCheck from '../components/TurnCheck.vue';
 import CodeEditor from '../components/CodeEditor.vue';
+import PublicationHistory from '../components/PublicationHistory.vue';
 import DraftComparison from '../components/DraftComparison.vue';
 import { readCopy, storeCopy, type Draft } from '../lib/draftRecovery';
 import DeletedLobbyNotice from '../components/DeletedLobbyNotice.vue';
@@ -881,7 +889,10 @@ const openedEditor = ref(false);
 watch(tab, value => { if (value === 'code') openedEditor.value = true; }, { immediate: true });
 const checkLine = ref<number>();
 const checkScope = computed(() => [id, data.value?.me, me.value?.slot, me.value?.character].join(':'));
+const previewing = ref(false);
+watch([checkScope, () => own.value?.id, editingReserve, conflict, tab], () => { previewing.value = false; });
 async function showTutorLine(line: number) {
+  previewing.value = false;
   const scope = checkScope.value;
   if (tab.value !== 'code') await router.push(tabTarget('code'));
   await nextTick();
@@ -1140,8 +1151,29 @@ function act(action: string, extra: object = {}) {
     if (action === 'disband' || action === 'leave') await router.replace(tabTarget('teams'));
   });
 }
+function restorePublication(publicationId: number, version: number) {
+  const position = me.value;
+  if (!previewing.value || !position?.character || !own.value || data.value?.locked ||
+      dirty.value || saving.value || conflict.value) return;
+  const params = {
+    team_id: own.value.id, slot: position.slot, character: position.character, reserve: editingReserve.value,
+    revision: baseRevision, published_revision: position.published, publication_id: publicationId,
+  };
+  return perform(async () => {
+    try {
+      display(await send('restore', params));
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'stale_draft')) throw e;
+      display(await request<Roster>(path));
+      throw new Error('Черновик изменился в другой вкладке. Проверьте его перед восстановлением.');
+    } finally {
+      previewing.value = false;
+    }
+    note.value = 'Версия v' + version + ' восстановлена в черновик. Публикация не изменилась.';
+  });
+}
 function publish() {
-  if (data.value?.locked || published.value) return;
+  if (previewing.value || data.value?.locked || published.value) return;
   return perform(async () => {
     await flush(true);
     if (dirty.value) throw new Error('Во время сохранения код изменился. Проверьте его перед публикацией.');
@@ -1835,7 +1867,7 @@ h2 {
   max-width: 84ch;
   margin-top: .25rem;
 }
-.work .agp-code-editor {
+.work :deep(.agp-code-editor) {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   flex: 1 0 21rem;

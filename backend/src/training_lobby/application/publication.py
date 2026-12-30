@@ -87,6 +87,7 @@ class _Changes:
         self.revisions, self.drafts = self.repository.editor_drafts(lobby.lobby_id, subjects)
         self.changed_teams = {}
         self.changed_drafts = {}
+        self.publications_to_save = []
         self.catalog = service._game_catalog
         self.template = None
 
@@ -125,7 +126,13 @@ class _Changes:
         self.lobby = lobby
         self.changed_teams[team.team_id] = self.teams[team.team_id] = team
 
+    def save_publication(self, row):
+        self.publications_to_save.append(row)
+
+    def publication(self, scope, publication_id):
+        return self.repository.publication(scope, publication_id)
+
     def flush(self):
         if self.changed_teams or self.changed_drafts:
             drafts = {key: (old, *self.drafts[key]) for key, old in self.changed_drafts.items()}
-            self.repository.save_edits(self.lobby, self.changed_teams.values(), drafts)
+            self.repository.save_edits(self.lobby, self.changed_teams.values(), drafts, self.publications_to_save)

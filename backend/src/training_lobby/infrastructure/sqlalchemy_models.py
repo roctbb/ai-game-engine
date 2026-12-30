@@ -2,11 +2,28 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import DateTime, Index, String, Text
 from sqlalchemy import JSON as SqlJson
 from sqlalchemy.orm import Mapped, mapped_column
 
 from shared.db.base import Base
+
+
+class LobbyPublicationOrm(Base):
+    __tablename__ = "lobby_code_publications"
+    __table_args__ = (
+        Index("ix_lobby_publication_history", "lobby_id", "team_id", "subject", "slot", "character", "id"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lobby_id: Mapped[str] = mapped_column(String(64))
+    team_id: Mapped[str] = mapped_column(String(64))
+    subject: Mapped[str] = mapped_column(String(280))
+    slot: Mapped[str] = mapped_column(String(64))
+    character: Mapped[str] = mapped_column(String(32))
+    revision: Mapped[int]
+    code: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(16))
+    recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class LobbyDraftOrm(Base):

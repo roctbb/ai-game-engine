@@ -1133,6 +1133,22 @@ def get_roster(lobby_id: str, session: AppSession = Depends(get_current_session)
                        or roster.lobby.status not in (LobbyStatus.DRAFT, LobbyStatus.OPEN, LobbyStatus.RUNNING))
 
 
+@router.get("/{lobby_id}/roster/teams/{team_id}/published/{slot}/{character}")
+def get_my_publication(
+    lobby_id: str,
+    team_id: str,
+    slot: str,
+    character: str,
+    response: Response,
+    publication_id: int | None = None,
+    session: AppSession = Depends(get_current_session),
+    container: ServiceContainer = Depends(get_container),
+):
+    _ensure_lobby_detail_access(container=container, session=session, lobby_id=lobby_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return container.training_lobby.roster(lobby_id, session).read_publication(team_id, slot, character, publication_id)
+
+
 @router.get("/{lobby_id}/roster/teams/{team_id}/code/{slot}")
 def get_team_character_code(
     lobby_id: str,
@@ -1152,7 +1168,7 @@ def update_roster(lobby_id: str, request: RosterAction,
                   session: AppSession = Depends(get_current_session),
                   container: ServiceContainer = Depends(get_container)):
     service = container.training_lobby
-    if request.action in ("draft", "publish"):
+    if request.action in ("draft", "publish", "restore"):
         return service.code_edits.submit(
             service, lobby_id, session, request,
             lambda actor, lobby: _has_lobby_detail_access(

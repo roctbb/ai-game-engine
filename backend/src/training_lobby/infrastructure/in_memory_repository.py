@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import count
+
 from training_lobby.domain.model import Lobby
 
 
@@ -8,6 +10,8 @@ class InMemoryLobbyRepository:
         self.teams = teams
         self._items: dict[str, Lobby] = {}
         self._drafts = {}
+        self._publications = {}
+        self._ids = count(1)
 
     def save_roster(self, lobby, team=None):
         self.save(lobby)
@@ -18,7 +22,22 @@ class InMemoryLobbyRepository:
         revisions = self.draft_revisions(lobby_id)
         return revisions, {key: self.draft(lobby_id, *key) for key in revisions if key[0] in subjects}
 
-    def save_edits(self, lobby, teams, drafts):
+    def publications(self, scope):
+        return [
+            dict(id=pid, revision=row["revision"], origin=row["origin"], recorded_at=row["recorded_at"])
+            for pid, row in reversed(self._publications.copy().items())
+            if scope.items() <= row.items()
+        ]
+
+    def publication(self, scope, publication_id):
+        row = self._publications.get(publication_id)
+        if row and scope.items() <= row.items():
+            return dict(revision=row["revision"], code=row["code"])
+        return None
+
+    def save_edits(self, lobby, teams, drafts, publications):
+        for row in publications:
+            self._publications[next(self._ids)] = row
         for (uid, role, slot), (_, revision, code) in drafts.items():
             self.save_draft(lobby.lobby_id, uid, role, revision, code, slot)
         for team in teams:
@@ -47,4 +66,5 @@ class InMemoryLobbyRepository:
 
     def delete(self, lobby_id: str) -> None:
         self._items.pop(lobby_id, None)
+        self._publications = {k: v for k, v in self._publications.items() if v["lobby_id"] != lobby_id}
         self._drafts = {k:v for k,v in self._drafts.items() if k[0] != lobby_id}

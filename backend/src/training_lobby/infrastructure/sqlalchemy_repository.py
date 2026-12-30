@@ -12,7 +12,7 @@ from team_workspace.domain.model import Team, TeamSnapshot
 from team_workspace.infrastructure.sqlalchemy_models import WorkspaceTeamOrm
 from team_workspace.infrastructure.sqlalchemy_repository import _map_snapshot_to_orm, _map_team_to_orm
 from training_lobby.domain.model import Lobby, LobbyAccess, LobbyKind, LobbyStatus, LobbyTeamState
-from training_lobby.infrastructure.sqlalchemy_models import LobbyOrm, LobbyDraftOrm
+from training_lobby.infrastructure.sqlalchemy_models import LobbyOrm, LobbyDraftOrm, LobbyPublicationOrm
 
 
 class SqlAlchemyDuelQueue:
@@ -71,10 +71,25 @@ class SqlAlchemyLobbyRepository:
                     drafts[uid, role, slot] = revision, code
         return revisions, drafts
 
-    def save_edits(self, lobby, teams, drafts):
+    def publications(self, scope):
+        p = LobbyPublicationOrm
+        query = select(p.id, p.revision, p.origin, p.recorded_at).filter_by(**scope).order_by(p.id.desc())
+        with self._session_factory() as session:
+            return [dict(row) for row in session.execute(query).mappings()]
+
+    def publication(self, scope, publication_id):
+        p = LobbyPublicationOrm
+        query = select(p.revision, p.code).filter_by(**scope, id=publication_id)
+        with self._session_factory() as session:
+            row = session.execute(query).mappings().one_or_none()
+            return dict(row) if row else None
+
+    def save_edits(self, lobby, teams, drafts, publications):
         # The lobby lock spans the read and commit. Only touch fields changed by
         # publication, and commit all slot revisions and the roster together.
         with self._session_factory.begin() as session:
+            if publications:
+                session.execute(insert(LobbyPublicationOrm), publications)
             new, changed = [], []
             for (uid, role, slot), (previous, revision, code) in drafts.items():
                 target = changed if previous else new
@@ -130,6 +145,7 @@ class SqlAlchemyLobbyRepository:
             row = session.get(LobbyOrm, lobby_id)
             if row is not None:
                 session.query(LobbyDraftOrm).filter_by(lobby_id=lobby_id).delete()
+                session.query(LobbyPublicationOrm).filter_by(lobby_id=lobby_id).delete()
                 session.delete(row)
 
 

@@ -2,12 +2,13 @@
 
 import ast
 from copy import copy, deepcopy
+from dataclasses import replace
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from identity.domain.model import UserRole
-from shared.kernel import ForbiddenError, InvariantViolationError, NotFoundError, StaleDraftError, new_id
+from shared.kernel import ForbiddenError, InvariantViolationError, NotFoundError, StaleDraftError, new_id, utc_now
 from team_workspace.domain.model import RoleProgram, Team, TeamSlotCode
 from training_lobby.domain.model import CrestId, LobbyAccess, LobbyStatus
 
@@ -30,6 +31,7 @@ class RosterAction(BaseModel):
         "disband",
         "choose",
         "draft",
+        "restore",
         "publish",
         "queue",
         "stop",
@@ -43,6 +45,8 @@ class RosterAction(BaseModel):
     reserve: bool = False
     crest: CrestId | None = None
     revision: int = Field(default=0, ge=0)
+    published_revision: int | None = Field(default=None, ge=1)
+    publication_id: int | None = Field(default=None, ge=0)
     code: str = Field(default="", max_length=50000)
     team_id: str | None = None
 
@@ -218,6 +222,82 @@ class Roster:
                 draft_published=is_published_draft(program, revision),
             )
 
+    def _scope(self, team_id: str, slot: str, character: str) -> dict:
+        return dict(lobby_id=self.lobby.lobby_id, team_id=team_id, subject=self.actor,
+                    slot=slot, character=character)
+
+    def _own_publication(self, team_id: str | None, slot: str, character: str):
+        if not team_id or self.lobby.member_team(self.actor) != team_id:
+            raise ForbiddenError("Можно открыть только свою публикацию")
+        team = self.workspace.get_team(team_id)
+        if team.lineup["authors"].get(slot) != self.actor:
+            raise ForbiddenError("Можно открыть только свою публикацию")
+        current_role = team.lineup["characters"].get(slot)
+        primary = current_role == character
+        require(current_role and (primary or (
+            self.config.get("closed_lineups") and not self.lobby.teams[team_id].training_only
+            and any(r["key"] == character for r in self.config["character_types"])
+        )), "Роль изменилась, обновите страницу")
+        program = team.slots.get(slot) if primary else team.role_programs.get(slot, {}).get(character)
+        return team, program, primary, self._scope(team_id, slot, character)
+
+    def _version(self, scope, program, publication_id):
+        if publication_id == 0 and program:
+            return dict(revision=program.revision, code=program.code)
+        if publication_id and (saved := self.repo.publication(scope, publication_id)):
+            return saved
+        raise NotFoundError("Публикация не найдена")
+
+    def read_publication(self, team_id: str, slot: str, character: str, publication_id: int | None) -> dict:
+        _, program, _, scope = self._own_publication(team_id, slot, character)
+        versions = self.repo.publications(scope)
+        current_id = None
+        if program:
+            # Also show a live publication created by a pre-history server during rollout.
+            if (versions and versions[0]["revision"] == program.revision
+                    and self._version(scope, program, versions[0]["id"])["code"] == program.code):
+                current_id = versions[0]["id"]
+            else:
+                current_id = 0
+                versions.insert(0, dict(id=0, revision=program.revision, origin="legacy", recorded_at=None))
+        if not versions:
+            return dict(versions=[], current_id=None, selected_id=None, code=None)
+        selected_id = versions[0]["id"] if publication_id is None else publication_id
+        selected = self._version(scope, program, selected_id)
+        return dict(versions=versions, current_id=current_id, selected_id=selected_id, code=selected["code"])
+
+    def _restore(self, request: RosterAction):
+        slot, role = request.slot, request.character
+        team, program, primary, scope = self._own_publication(request.team_id, slot, role)
+        require((program.revision if program else None) == request.published_revision and primary != request.reserve,
+                "Публикация изменилась. Откройте её заново.")
+        member = self.members[self.actor]
+        if self.lobby.teams[team.team_id].training_only:
+            key = slot
+        elif slot == member.get("slot"):
+            key = ""
+        else:
+            require(slot in member.get("covers", {}), "Место в команде изменилось")
+            key = cover_draft_key(slot)
+        revision, _ = self.repo.draft(self.lobby.lobby_id, self.actor, role, key)
+        if revision != request.revision:
+            raise StaleDraftError()
+        source = self._version(scope, program, request.publication_id)
+        same = program is not None and program.code == source["code"]
+        if same and is_published_draft(program, revision):
+            return
+        self.repo.save_draft(self.lobby.lobby_id, self.actor, role, revision + 1, source["code"], key)
+        if not same:
+            return
+        # Link the new draft to the same publication without publishing another version.
+        team = deepcopy(team)
+        linked = replace(program, draft_revision=revision + 1)
+        if primary:
+            team.slots[slot] = linked
+        else:
+            team.role_programs[slot][role] = linked
+        self.repo.save_roster(self.lobby, team)
+
     def read_slot(self, team_id: str, slot: str) -> dict:
         """Read the selected character's current work without exposing it in roster updates."""
         if not self.staff:
@@ -295,6 +375,8 @@ class Roster:
         me = self.members.get(self.actor)
         if me is None and not self.staff:
             raise ForbiddenError("Войдите в лобби")
+        if action == "restore":
+            return self._restore(request)
         own = lobby.member_team(self.actor)
         tid = request.team_id if self.staff and request.team_id else own
         if action == "observe":
@@ -488,8 +570,14 @@ class Roster:
                 validate_role_source(code, self.config, request.character, slot)
                 if request.reserve:
                     team.publish_reserve(slot, request.character, code, revision)
+                    program = team.role_programs[slot][request.character]
                 else:
-                    me["published"] = team.publish(slot, code, draft_revision=revision).revision
+                    program = team.publish(slot, code, draft_revision=revision)
+                    me["published"] = program.revision
+                self.repo.save_publication(dict(
+                    **self._scope(tid, slot, request.character), revision=program.revision,
+                    code=program.code, origin="published", recorded_at=utc_now(),
+                ))
         if action in ("accept", "leave", "remove", "choose", "transfer"):
             lobby.mark_ready(tid, False)
         if action == "queue":

@@ -29,6 +29,9 @@ MAIN = '127.0.0.1:5151'
 SOCKET = '/run/caddy-admin.sock'
 PORT = re.compile(r'127\.0\.0\.1:[0-9]{2,5}')
 IMAGES = re.compile(r'^(  (' + '|'.join(KINDS) + r'):\n    image: )(\S+)$', re.M)
+HISTORY_AFTER = '0030_lobby_publications (head)'
+HISTORY_MIGRATION = 'backend/alembic/versions/0030_lobby_publications.py'
+HISTORY_SHA256 = 'ef74ebcf00fce90a185753b2dba328c59ce632159fc89be0327f11b04495f772'
 TUTOR_BEFORE = '0028_lobby_tutor_model (head)'
 TUTOR_AFTER = '0029_tutor_draft_mark (head)'
 TUTOR_MIGRATION = 'backend/alembic/versions/0029_tutor_draft_mark.py'
@@ -238,23 +241,26 @@ def schema_plan(current, running, target):
     check(current == running, 'Production schema drift')
     if running == target:
         return False
-    # Only this reviewed, nullable column is safe with the previous code.
-    check((running, target) == (TUTOR_BEFORE, TUTOR_AFTER),
-          'Schema changes need a separately reviewed migration')
-    check(hashlib.sha256((SOURCE / TUTOR_MIGRATION).read_bytes()).hexdigest() == TUTOR_SHA256,
-          'The reviewed tutor migration changed')
-    return True
+    plan = {
+        (TUTOR_BEFORE, TUTOR_AFTER): (TUTOR_MIGRATION, TUTOR_SHA256),
+        (TUTOR_AFTER, HISTORY_AFTER): (HISTORY_MIGRATION, HISTORY_SHA256),
+    }.get((running, target))
+    check(plan, 'Schema changes need a separately reviewed migration')
+    migration, digest = plan
+    check(hashlib.sha256((SOURCE / migration).read_bytes()).hexdigest() == digest,
+          'The reviewed migration changed')
+    return migration
 
 
 def alembic(name, command):
     return call('docker', 'exec', name, 'alembic', command)
 
 
-def tutor_fallback(previous_api, target_api, network):
+def schema_fallback(previous_api, target_api, network, migration, heads):
     # An unmodified old entrypoint cannot resolve a newer alembic_version.
     # Keep the old application with just the extra migration for rollback.
     name = target_api + '-rollback'
-    recipe = f'FROM {previous_api}\nCOPY {TUTOR_MIGRATION} /app/alembic/versions/\n'
+    recipe = f'FROM {previous_api}\nCOPY {migration} /app/alembic/versions/\n'
     with open('build-rollback.log', 'wb') as log:
         sp.run(['docker', 'build', '--network', 'none', '-f', '-', '-t', name, SOURCE],
                input=recipe.encode(), stdout=log, stderr=sp.STDOUT, check=True)
@@ -262,7 +268,7 @@ def tutor_fallback(previous_api, target_api, network):
             '-e', 'DB_NAME=arena_check', '-e', 'DB_USER=postgres', '-e', 'DB_PASSWORD',
             '--entrypoint', 'alembic', name]
     call(*test, 'upgrade', 'head')
-    check(call(*test, 'current') == TUTOR_AFTER, 'Rollback image cannot read the upgraded schema')
+    check(call(*test, 'current') == heads, 'Rollback image cannot read the upgraded schema')
     return {'tag': name, 'id': call('docker', 'image', 'inspect', '-f', '{{.Id}}', name)}
 
 
@@ -296,7 +302,7 @@ def isolated_checks(tags, previous_script, previous_api):
         heads = alembic(api, 'heads')
         check(alembic(api, 'current') == heads, 'Isolated schema drift')
         migrate = schema_plan(alembic(live(API), 'current'), alembic(live(API), 'heads'), heads)
-        fallback = tutor_fallback(previous_api, tags[API], network) if migrate else None
+        fallback = schema_fallback(previous_api, tags[API], network, migrate, heads) if migrate else None
         call('docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python', tags[next(iter(WORKERS))],
              '-c', 'import worker_service.main, worker_service.isolated_runtime')
         digest = call('docker', 'exec', web, 'sha256sum', '/usr/share/nginx/html/index.html').split()[0]
@@ -372,14 +378,15 @@ def idle():
     execute(live(API), 'idle.py')
 
 
-def upgrade_tutor(candidate, fallback):
+def upgrade_schema(candidate, fallback):
     check(call('docker', 'image', 'inspect', '-f', '{{.Id}}', fallback['tag']) == fallback['id'],
           'Rollback image changed')
-    check(schema_plan(alembic(live(API), 'current'), alembic(live(API), 'heads'),
-                      alembic(candidate, 'heads')), 'Unexpected tutor migration state')
-    print('Adding nullable draft_mark before switching traffic')
+    current, running = alembic(live(API), 'current'), alembic(live(API), 'heads')
+    target = alembic(candidate, 'heads')
+    check(schema_plan(current, running, target), 'Unexpected migration state')
+    print('Applying reviewed migration before switching traffic', target)
     call('docker', 'exec', '-e', 'PGOPTIONS=-c lock_timeout=3s -c statement_timeout=20s',
-         candidate, 'alembic', 'upgrade', '0029_tutor_draft_mark')
+         candidate, 'alembic', 'upgrade', target.split()[0])
 
 
 def deploy(revision, tags, staged):
@@ -405,13 +412,13 @@ def deploy(revision, tags, staged):
         confirm_source(revision)
         check(values(COMPOSE.read_text()) == tags, 'Compose changed during rollout')
         probe(temporary, expected)
-        if staged.get('tutor_fallback'):
-            fallback = staged['tutor_fallback']
-            upgrade_tutor(names[0], fallback)
-            # Never drop a column that may already contain new turn metadata.
+        if staged.get('schema_fallback'):
+            fallback = staged['schema_fallback']
+            upgrade_schema(names[0], fallback)
+            # Keep the additional schema and data even on rollback.
             previous = {**previous, API: fallback['tag'], MATCH: fallback['tag']}
             before.update({API: fallback['id'], MATCH: fallback['id']})
-            check(alembic(names[0], 'current') == TUTOR_AFTER, 'Tutor migration incomplete')
+            check(alembic(names[0], 'current') == alembic(names[0], 'heads'), 'Migration incomplete')
         route_to(MAIN, temporary)
         probe(expected=expected, public=True)
         idle()
@@ -476,7 +483,7 @@ def main(action):
         confirm_source(revision)
         check(before == validate_services(previous), 'Live service changed during staging')
         manifest.write_text(json.dumps(dict(revision=revision, previous=previous, before=before, index=digest,
-                                            images=image_ids(tags, revision), tutor_fallback=fallback), indent=2))
+                                            images=image_ids(tags, revision), schema_fallback=fallback), indent=2))
         print('Ready to deploy', revision)
         return
     staged = json.loads(manifest.read_text())
