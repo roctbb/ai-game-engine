@@ -56,6 +56,9 @@ _CONTINUE = re.compile(
 _NEXT_EDIT = re.compile(
     r"(?:(?:скажи|покажи|а) )?что (?:(?:мне|еще|надо|нужно) )*(?:добавить|поменять|изменить)"
 )
+_RELATED = re.compile(
+    r"\b(?:этой|эта|этого|этим|этом|такой|той же) (?:функци\w*|код\w*|проверк\w*|услови\w*|алгоритм\w*)\b"
+)
 _CODE_AGAIN = re.compile(
     r"(?:(?:ну|а|тогда) )?(?:напиши|покажи|дай) (?:мне )?(?:(?:код|пример|функцию)(?: в чат)?|в чат)"
 )
@@ -169,7 +172,7 @@ def route_question(guide: Guide, prompt: str, previous: dict | None = None) -> R
     if previous and previous.get("kind") in {"reset", "off_topic"}:
         previous = None
     was_draft = previous and previous.get("input_source") in {"draft", "local_check"}
-    if was_draft and _NEXT_EDIT.fullmatch(text):
+    if was_draft and (_NEXT_EDIT.fullmatch(text) or _RELATED.search(text)):
         return "draft"
     if writing or _TECHNICAL.search(text):
         return "chat"

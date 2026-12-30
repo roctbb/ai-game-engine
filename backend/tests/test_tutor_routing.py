@@ -59,6 +59,10 @@ def test_implicit_context_requires_same_slot_and_character_and_stops_at_reset():
     assert plan_chat(guide, "Не понимаю, объясни проще", "p1", "pilot", [last]) == "draft"
     assert plan_chat(guide, "Скажи, что надо добавить", "p1", "pilot", [last]) == "draft"
     assert plan_chat(guide, "Скажи, что надо добавить", "p1", "pilot", []) == "chat"
+    use_it = "Как дойти до цели с помощью этой функции?"
+    assert plan_chat(guide, use_it, "p1", "pilot", [last]) == "draft"
+    assert plan_chat(guide, use_it, "p1", "pilot", [last | {"input_source": "question"}]) == "chat"
+    assert plan_chat(guide, use_it, "p1", "other", [last]) == "chat"
     assert plan_chat(guide, "Напиши в чат", "p1", "pilot", [last]) == "chat"
     assert plan_chat(guide, "Напиши функцию кратчайшего пути", "p1", "pilot", [last]) == "chat"
     assert follow([last | {"kind": "rules", "input_source": "reference"}]) == "rules"
@@ -149,5 +153,7 @@ def test_forest_role_and_home_questions_have_current_public_sources():
     assert "Сдавать подарки" in result["chapters"]["Подарки и очки"]
     assert sum(map(len, result["chapters"].values())) <= 7500
     assert any("bases" in check for check in result["turn"]["rule_checks"])
+    home = request("А теперь как домой пойти с помощью этой функции?")
+    assert "Подарки и очки" in home["chapters"]
     gifts = request("Как называется переменная с количеством подарков в инвентаре?")
     assert "gifts" in gifts["chapters"]["Словарь state"]
