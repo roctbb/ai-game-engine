@@ -15,6 +15,7 @@ from arena_tutor.history import prompt_history
 from arena_tutor.replay import project_turn
 from arena_tutor.rules import guide_for
 from arena_tutor.turn_check import CheckResult, check_model
+from arena_tutor.versions import draft_version
 from execution.api.router import get_run_code
 from execution.domain.model import RunKind
 from identity.domain.model import AppSession, AuthProvider, UserRole
@@ -321,7 +322,6 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
         raise InvariantViolationError(
             "Код длиннее 16 000 символов. Сократите черновик для разбора."
         )
-    history = container.tutor_history.recent(subject=session.subject, game_id=game.game_id)
     # Prior lobbies matter for cumulative solution checks, never for conversational continuity.
     local = container.tutor_history.recent(
         subject=session.subject, game_id=game.game_id, lobby_id=lobby.lobby_id if lobby else None
@@ -352,6 +352,14 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
             ),
             "",
         )
+    draft = draft_version(
+        code, source=(turn or {}).get("source"), secret=settings.arena_tutor_secret,
+        subject=session.subject, game_id=game.game_id, lobby_id=lobby.lobby_id if lobby else None,
+        slot=question.slot, character=character,
+    )
+    history = container.tutor_history.recent(
+        subject=session.subject, game_id=game.game_id, compare_to=draft
+    )
     started = monotonic()
     payload = dict(
         model=lobby.tutor_model if lobby else None,
@@ -367,7 +375,7 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
         goal=goal,
         mode=mode,
         intent=intent,
-        history=prompt_history(history, local),
+        history=prompt_history(history, local, editor=(question.slot, character) if draft else None),
     )
     payload = prepare_request(guide, payload)
     reply = check_reply(guide, payload, geekclass.ask(payload))
@@ -394,8 +402,12 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
         name=session.nickname,
         created_at=utc_now().isoformat(),
     )
+    mark = None
+    if draft and reply.get("kind") not in {"reset", "off_topic"}:
+        mark = draft.record(payload["turn"].get("inspection"))
     container.tutor_history.add(
-        session.subject, game.game_id, lobby.lobby_id if lobby else None, result
+        session.subject, game.game_id, lobby.lobby_id if lobby else None, result,
+        draft_mark=mark,
     )
     response.headers["Cache-Control"] = "no-store"
     return result

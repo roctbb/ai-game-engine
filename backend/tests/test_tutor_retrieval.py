@@ -119,6 +119,34 @@ def test_topic_switch_and_followup_only_use_current_dialogue():
         assert not select(guide, followup, history=[prior | change])
 
 
+def test_short_followup_finds_a_unique_literal_action_when_no_rule_was_selected():
+    guide = Guide(
+        "API",
+        {PYTHON_LIMITS: "Python", "Свет": "Включить фонарь — `light`.", "Вода": "Команда `sail`."},
+        entrypoints=("play",),
+    )
+    previous = {"same_chat": True, "slot": "p1", "question": "а сейчас?", "draft_relation": "changed"}
+    code = "def helper(): return 'sail'\ndef play():\n    # return 'sail'\n    return 'light'"
+
+    def chapters(program=code, prior=previous, **turn):
+        return list(select(
+            guide, "а сейчас?", intent="chat", code=program,
+            turn={"source": "draft", **turn}, history=[prior],
+        ))
+
+    assert chapters() == [PYTHON_LIMITS, "Свет"]
+    assert chapters(prior={**previous, "question": "Вода"}) == [PYTHON_LIMITS, "Вода"]
+    assert chapters(prior={**previous, "slot": "p2"}) == [PYTHON_LIMITS]
+    assert chapters(inspection={"line": 1}) == [PYTHON_LIMITS]
+    assert chapters(last_check={"title": "Проверка"}) == [PYTHON_LIMITS]
+    assert chapters(code.replace("'light'", "'light' + suffix")) == [PYTHON_LIMITS]
+    assert chapters(code.replace("# return", "if ok: return")) == [PYTHON_LIMITS]
+    assert chapters("def play():\n    def helper(): return 'light'") == [PYTHON_LIMITS]
+    assert chapters("def play():") == [PYTHON_LIMITS]
+    guide.chapters["Ещё"] = "Другая команда `light`."
+    assert chapters() == [PYTHON_LIMITS]
+
+
 def test_code_uses_selected_access_and_ignores_comments_logs_and_errors():
     guide = Guide("API", {"Заряд": "power_left", "Дальность": "max_range", "Туман": "fog"})
     code = "x = data['max_range']\ny = data['power_left'] # data['fog']\nprint('fog')"

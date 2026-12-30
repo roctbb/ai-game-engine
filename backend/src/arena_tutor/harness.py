@@ -89,7 +89,9 @@ def prepare_request(guide: Guide, payload: dict) -> dict:
     if turn and code and payload["mode"] != "reference":
         issue = inspect_draft(code, guide, payload.get("character"))
         if issue and (not turn.get("error") or issue.line == turn["error"].get("line")):
-            turn["inspection"] = {"line": issue.line, "issue": issue.message}
+            turn["inspection"] = {"line": issue.line, "issue": issue.message, "reason": issue.reason}
+            if issue.given is not None:
+                turn["inspection"]["given"] = issue.given
     if turn:
         data["turn"] = turn
     data["chapters"], checks = select_evidence(guide, data)

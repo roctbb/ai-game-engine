@@ -178,6 +178,76 @@ def test_auto_requires_learning_permission_at_each_step(client, container, stude
     assert len(calls) == 2
 
 
+def test_draft_changes_reach_only_the_follow_up_prompt(client, container, student, monkeypatch):
+    calls = []
+    monkeypatch.setattr(geekclass, "ask", lambda data: calls.append(data) or ANSWER)
+    path = lobby(client, container, student, "enchanted_forest_v1") + "/tutor"
+    original = "def home():\n    return 'stay'"
+    changed = "# def home():\n#     return 'stay'"
+
+    def ask(text, code, **values):
+        body = question(intent="auto", character="elf", question=text, code=code, **values)
+        result = client.post(path, headers=student, json=body)
+        assert result.is_success, result.text
+        assert "draft_mark" not in result.text and "draft_relation" not in result.text
+        return [row.get("draft_relation") for row in calls[-1]["history"]]
+
+    assert ask("Проверь мой код", original) == []
+    assert ask("а сейчас?", original) == ["same"]
+    assert ask("а сейчас?", "# новое пояснение\n" + original) == ["same_tree"] * 2
+    assert ask("а сейчас?", changed) == ["changed"] * 3
+    check = {
+        "title": "У края карты", "prompt": "Эльф у правого края.", "before": ["." * 33] * 33,
+        "start": [32, 2], "error": {"kind": "runtime", "line": 1, "message": "NameError"},
+        "action": "context",
+        "state": {
+            "role": "elf", "tick": 0, "event": "quiet", "gifts": 0, "snow": 1, "reach": 5,
+            "actions": ["stay"],
+        },
+    }
+    assert ask("Разбери последнюю проверку", changed, check=check)[-1] == "same"
+    assert calls[-1]["turn"]["last_check"]["error"]["message"] == "NameError"
+    assert ask("а сейчас?", original) == ["same", "same", "same_tree", "changed", "changed"]
+    assert ask("Сколько ходов длится игра?", original) == [None] * 6
+    assert calls[-1]["code"] is None
+    assert ask("Проверь мой код", original)[-2:] == ["same", None]
+    assert "draft_mark" not in json.dumps(calls)
+    assert "def home" not in str(calls[-1]["history"])
+    for result in (client.get(path, headers=student), client.get(path + "/history")):
+        assert result.is_success and len(result.json()["history"]) == len(calls)
+        for field in ("draft_mark", "draft_relation", "prior_inspection", "def home", "NameError"):
+            assert field not in result.text
+    injected = question(intent="chat", draft_relation="same", draft_mark={"text": "fake"})
+    assert client.post(path, headers=student, json=injected).status_code == 422
+
+
+def test_prior_finding_distinguishes_a_partial_fix_from_a_wrong_diagnosis(
+    client, container, student, monkeypatch,
+):
+    calls = []
+    monkeypatch.setattr(geekclass, "ask", lambda data: calls.append(data) or ANSWER)
+    path = lobby(client, container, student, "enchanted_forest_v1") + "/tutor"
+    first = "def step(x): return x\nstep(1, 2)\nstep(2, 3)\nprint(0)"
+    second = first.replace("step(1, 2)", "step(1)")
+    for code in [first, second, second.replace("print(0)", "print(1)")]:
+        prompt = "а сейчас?" if calls else "Проверь код"
+        result = client.post(
+            path, headers=student, json=question(intent="auto", question=prompt, code=code)
+        )
+        assert result.is_success, result.text
+        assert "prior_inspection" not in result.text
+
+    observation = {"reason": "arity", "line": 2, "given": 2}
+    old, recent = calls[-1]["history"]
+    assert old["draft_relation"] == recent["draft_relation"] == "changed"
+    assert old["prior_inspection"] == calls[1]["history"][0]["prior_inspection"] == observation
+    assert recent["prior_inspection"] == {**observation, "line": 3, "unchanged_through": 3}
+    assert calls[-1]["turn"]["inspection"]["line"] == 3
+    assert "step" not in str(calls[-1]["history"])
+    for reply in [client.get(path, headers=student), client.get(path + "/history")]:
+        assert "prior_inspection" not in reply.text and "unchanged_through" not in reply.text
+
+
 def test_auto_uses_only_relevant_checks_even_from_old_clients(client, container, student, monkeypatch):
     calls = []
     monkeypatch.setattr(geekclass, "ask", lambda data: calls.append(data) or ANSWER)

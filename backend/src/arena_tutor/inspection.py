@@ -13,6 +13,7 @@ class Finding:
     reason: str
     line: int
     message: str
+    given: int | None = None
 
 
 def _fragment(source: str) -> str:
@@ -159,7 +160,8 @@ def _call_issue(node, functions, profile):
         len(node.args) > len(names) and not spec.vararg
     ):
         return Finding(
-            "arity", node.lineno, f"Проверь число аргументов при вызове {function.name}."
+            "arity", node.lineno, f"Проверь число аргументов при вызове {function.name}.",
+            given=len(node.args),
         )
     # Swapping two ordinary values can be intentional (e.g. comparing coordinates).
     # Only flag an exact transposition of the game's distinct input objects.

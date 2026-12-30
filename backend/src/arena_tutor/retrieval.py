@@ -1,5 +1,6 @@
 """Rank whole public guide chapters locally, preserving citation titles and text."""
 
+import ast
 import math
 import re
 import tokenize
@@ -91,6 +92,32 @@ def _accesses(code: str, turn: dict) -> set[str]:
     except (tokenize.TokenError, SyntaxError):
         pass  # An unfinished draft can still have useful identifiers.
     return terms
+
+
+def _action_chapter(guide: Guide, code: str) -> str | None:
+    """A fixed return value can identify a rule after a short follow-up."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, OverflowError):
+        return None
+    actions = set()
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name not in guide.entrypoints:
+            continue
+        for node in ast.walk(fn):
+            if node is not fn and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                return None  # Do not mistake a nested helper's result for a command.
+            if not isinstance(node, ast.Return):
+                continue
+            value = node.value.value if isinstance(node.value, ast.Constant) else None
+            if not isinstance(value, str) or not value.isidentifier():
+                return None
+            actions.add(value)
+    if len(actions) != 1:
+        return None
+    literal = f"`{actions.pop()}`"
+    matches = [title for title, body in guide.chapters.items() if literal in body]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _topic(
@@ -256,6 +283,16 @@ def select_evidence(guide: Guide, payload: dict) -> tuple[dict[str, str], tuple[
         if title not in selected and len(chapters[title]) <= remaining:
             selected[title] = chapters[title]
             remaining -= len(chapters[title])
+    # "And now?" after a fix may have no relevant game chapter at all.
+    # Never displace an explicit topic, selection or check with a code literal.
+    if (
+        followup and payload.get("code") and turn.get("source") == "draft"
+        and not (selected.keys() - {PYTHON_LIMITS})
+        and not any(turn.get(k) for k in ("inspection", "last_check", "focus_lines"))
+        and (title := _action_chapter(guide, payload["code"]))
+        and len(chapters[title]) <= remaining
+    ):
+        selected[title] = chapters[title]
     if not selected and (
         payload.get("intent") in {"reference", "rules"} or (not query and not turn.get("error"))
     ):
