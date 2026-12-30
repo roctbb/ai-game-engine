@@ -2,6 +2,7 @@ import gc
 import importlib.util
 import json
 import re
+from itertools import zip_longest
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
@@ -276,7 +277,7 @@ def test_all_teammates_can_cross_but_cannot_rebuild_on_the_drift(game, index):
     assert hero["pos"] == (6, 2) and game.drifts[5, 2] == 3
 
 
-def test_friendly_drift_allows_diagonal_steps_but_not_diagonal_shots(game):
+def test_drift_beside_a_diagonal_blocks_shots_but_neither_deer(game):
     game.gifts.clear()
     deer, _, builder, enemy = game.players[:4]
     game.place_drift((5, 2), "A")
@@ -290,7 +291,37 @@ def test_friendly_drift_allows_diagonal_steps_but_not_diagonal_shots(game):
     deer["pos"] = (6, 3)
     enemy["pos"] = (4, 2)
     step(game, "stay", "stay", "stay", "down_right")
-    assert enemy["pos"] == (4, 2)
+    assert enemy["pos"] == (5, 3)
+
+
+@pytest.mark.parametrize("command", ["up_left", "up_right", "down_left", "down_right"])
+def test_deer_can_cut_a_corner_with_both_sides_blocked(game, command):
+    deer = game.players[0]
+    deer["pos"] = (7, 2)
+    dx, dy = forest.DIRECTIONS[command]
+    game.place_drift((7 + dx, 2), "B")
+    game.place_drift((7, 2 + dy), "B")
+    step(game, command)
+    assert deer["pos"] == (7 + dx, 2 + dy)
+
+
+@pytest.mark.parametrize("blocker", ["drift", "hero"])
+def test_deer_still_needs_a_passable_diagonal_destination(game, blocker):
+    deer, elf = game.players[:2]
+    deer["pos"] = (4, 2)
+    if blocker == "drift":
+        game.place_drift((5, 3), "B")
+    else:
+        elf["pos"] = (5, 3)
+    step(game, "down_right")
+    assert deer["pos"] == (4, 2)
+
+
+def test_crossing_deer_diagonals_only_allow_the_first_move(game):
+    deer, rival = game.players[0], game.players[3]
+    deer["pos"], rival["pos"] = (4, 2), (5, 2)
+    game.move(["down_right", "stay", "stay", "down_left"], [0, 3])
+    assert deer["pos"] == (5, 3) and rival["pos"] == (5, 2)
 
 
 def test_drift_stops_friendly_shots_but_does_not_protect_the_occupant(game):
@@ -1015,6 +1046,7 @@ def test_downloaded_turn_can_be_used_to_run_a_bot_locally(monkeypatch, tmp_path)
     assert state["bases"][3, 2] == "A" and state["bases"][29, 31] == "B"
     assert (2, 2) not in state["bases"] and len(state["bases"]) == 16
     assert state["drift_turns"][8, 5] == 44 and env["turn"]["field"][8][5] == "."
+    assert state["drift_turns"][6, 4] == 44 and env["turn"]["field"][6][4] == "3"
 
 
 def test_documented_example_and_preview():
@@ -1030,10 +1062,15 @@ def test_documented_example_and_preview():
     assert preview["tick"] + preview["turns_left"] == forest.LIMIT
     assert all(p == forest.player_view(p, preview["event"]) for p in preview["players"])
     game = forest.Match([dict(team_id=t, codes_by_slot={"p1": template}) for t in "AB"], "guide-15")
-    build = ["right"] * 5 + ["down"] + ["collect"] * 3 + ["build_down"]
-    deliver = ["left"] * 4 + ["right"] * 4 + ["stay"] * 2
-    for action, courier in zip(build, deliver, strict=True):
-        step(game, "stay", "stay", action, courier)
+    # Bring the opposing Grinch into the same 10 × 7 fragment as our gate.
+    gate = ["right"] * 5 + ["down"]
+    deliver = ["left"] * 4 + ["right"] * 4
+    approach = ["up"] * 26 + ["left"] * 23
+    for own, courier, rival in zip_longest(gate, deliver, approach, fillvalue="stay"):
+        step(game, "stay", "stay", own, courier, "stay", rival)
+    for action in ["collect"] * 3 + ["build_down"]:
+        step(game, "stay", "stay", action, "stay", "stay", action)
+    assert game.tick == 53 and game.drift_owners == {(8, 5): "A", (6, 4): "B"}
     field, players = game.map_view("A")
     assert diagram == "\n".join("".join(row) for row in zip(*field))
     assert len(field) == 33 and all(len(column) == 33 for column in field)
@@ -1041,6 +1078,9 @@ def test_documented_example_and_preview():
     assert field[31][31] == "*" and game.teams["B"]["loose"] == 1
     assert (31, 31) not in game.gifts and game.bases_for("A")[31, 31] == "B"
     assert field[7][5] == "#" and field[8][5] == "." and field[5][8] == "#"
+    assert field[6][4] == "3"
+    opposing, _ = game.bot_view("B")
+    assert opposing[24][27] == "3" and opposing[26][28] == "."
     sample = json.loads(re.search(r"```json\n(.*?)\n```", guide, re.S)[1])
     captured = {}
 
@@ -1057,7 +1097,7 @@ def test_documented_example_and_preview():
     assert players[3, 2]["under"] == "b"
     lines = checks.splitlines()
     assert lines.pop(1).split(maxsplit=1) == ["DEG", '{pos} in state["players"]']
-    for line, symbols in zip(lines, ("DEG", "*", "#123", "#HT123"), strict=True):
+    for line, symbols in zip(lines, ("DEG", "*", "123", "#123", "#HT123"), strict=True):
         check, expression = line.split(maxsplit=1)
         operator = "==" if symbols == "*" else "in"
         assert check == symbols and expression == f'field[{{x}}][{{y}}] {operator} "{symbols}"'

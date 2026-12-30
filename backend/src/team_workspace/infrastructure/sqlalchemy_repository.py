@@ -113,6 +113,7 @@ def _map_team_to_orm(team: Team) -> WorkspaceTeamOrm:
             "code": slot.code,
             "revision": slot.revision,
             "updated_at": slot.updated_at.isoformat(),
+            "draft_revision": slot.draft_revision,
         }
     return WorkspaceTeamOrm(
         team_id=team.team_id,
@@ -139,6 +140,7 @@ def _map_team_from_orm(row: WorkspaceTeamOrm) -> Team:
             code=str(raw.get("code", "")),
             revision=int(raw.get("revision", 1)),
             updated_at=updated_at,
+            draft_revision=raw.get("draft_revision"),
         )
 
     return Team(

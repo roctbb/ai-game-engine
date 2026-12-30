@@ -13,7 +13,7 @@
     {"words": ["направлен*", "столб*", "строк*", "координат*"], "chapters": ["Поле и движение"]}
   ],
   "grid": {"name": "field", "shape": [21, 17]},
-  "imports": ["math", "collections", "heapq", "itertools", "copy"],
+  "imports": ["math", "collections", "heapq", "itertools", "copy", "random"],
   "state_keys": ["turn", "actions", "has_gift", "enemy_has_gift", "gift_turns_left", "weather", "wind", "frozen", "covered"],
   "role_keys": {
     "elf": ["moves", "bank", "next_x", "priority", "enemy_ready"],

@@ -3,6 +3,7 @@ import type { CompetitionDto, CompetitionMatchDto, LobbyDto, LobbyMatchGroupDto 
 import {
   activePosition,
   programVersion,
+  versionLabel,
   publishLabel,
   readiness,
   firstRoundMatches, seriesEstimate,
@@ -215,10 +216,17 @@ describe('командное лобби', () => {
 it('names the publishing target and distinguishes draft, reserve and playing versions', () => {
   expect(publishLabel({ title_accusative: 'Оленя' }, 1)).toBe('Опубликовать Оленя · место 1');
   expect(publishLabel({})).toBe('Опубликовать код');
-  expect(programVersion({ revision: 1, published: 1 }, false)).toEqual({ label: 'Играет v1', detail: 'изменений нет' });
-  expect(programVersion({ revision: 3, published: 1 }, true)).toEqual({ label: 'Черновик v3', detail: 'в запасе v1' });
-  expect(programVersion({ revision: 2 }, false)).toEqual({ label: 'Черновик v2', detail: 'не опубликовано' });
+  expect(programVersion({ revision: 34, published: 1 }, false)).toEqual({ label: 'Сохранено', detail: 'играет v1' });
+  expect(programVersion({ revision: 35, published: 1 }, true)).toEqual({ label: 'Сохранено', detail: 'в запасе v1' });
+  expect(programVersion({ revision: 34 }, false)).toEqual({ label: 'Сохранено', detail: 'не опубликовано' });
   expect(programVersion({ revision: 0 }, true)).toEqual({ label: 'Стартовый шаблон', detail: 'не опубликовано' });
+});
+
+it('only displays publication numbers and uses the publication status for new drafts', () => {
+  expect(versionLabel({ revision: 34 })).toBe('Черновик сохранён · не опубликован');
+  expect(versionLabel({ revision: 34, published: 1, draft_published: true })).toBe('Играет версия 1');
+  expect(versionLabel({ revision: 35, published: 1, draft_published: false })).toBe('Играет версия 1 · есть новый черновик');
+  expect(versionLabel({ published: 1 })).toBe('Играет версия 1');
 });
 
 describe('roster and presentation for a new game', () => {

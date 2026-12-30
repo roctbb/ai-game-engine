@@ -58,7 +58,7 @@
               <option v-for="file in sourceFiles" :key="file.slot" :value="file.slot">{{ file.label }}</option>
             </select>
             <strong v-else-if="sourceFiles[0]">{{ sourceFiles[0].label }}</strong>
-            <span v-if="sourceRevisions[sourceSlot] != null" class="small text-muted">Версия {{ sourceRevisions[sourceSlot] }}</span>
+            <span v-if="!run?.execution_options?.practice && sourceRevisions[sourceSlot] != null" class="small text-muted">Версия {{ sourceRevisions[sourceSlot] }}</span>
           </template>
           <span class="arena-match-code-time">
             <span class="agp-pill agp-pill--neutral">Только чтение</span>

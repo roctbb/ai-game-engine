@@ -16,12 +16,14 @@ class TeamSlotCode:
     code: str
     revision: int
     updated_at: object
+    draft_revision: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class RoleProgram:
     code: str
     revision: int
+    draft_revision: int | None = None
 
 
 RolePrograms = dict[str, dict[str, RoleProgram]]
@@ -112,8 +114,9 @@ class Team:
             )
         return code.rstrip() + "\n"
 
-    def publish_reserve(self, slot: str, role: str, code: str, revision: int) -> None:
-        program = RoleProgram(self._normalize(code), revision)
+    def publish_reserve(self, slot: str, role: str, code: str, draft_revision: int) -> None:
+        previous = self.role_programs.get(slot, {}).get(role)
+        program = RoleProgram(self._normalize(code), previous.revision + 1 if previous else 1, draft_revision)
         self.role_programs.setdefault(slot, {})[role] = program
 
     def switch_character(self, slot: str, role: str, *, keep_programs: bool) -> None:
@@ -122,9 +125,9 @@ class Team:
         if keep_programs:
             reserves = self.role_programs.setdefault(slot, {})
             if old and slot in characters:
-                reserves[characters[slot]] = RoleProgram(old.code, old.revision)
+                reserves[characters[slot]] = RoleProgram(old.code, old.revision, old.draft_revision)
             if program := reserves.pop(role, None):
-                self.slots[slot] = TeamSlotCode(slot, program.code, program.revision, utc_now())
+                self.slots[slot] = TeamSlotCode(slot, program.code, program.revision, utc_now(), program.draft_revision)
         characters[slot] = role
 
     @staticmethod
@@ -133,7 +136,9 @@ class Team:
         # Only packaged strategies are shared. Never cache a student's draft.
         return Team._normalize(code)
 
-    def publish(self, slot_key: str, code: str, *, builtin: bool = False) -> TeamSlotCode:
+    def publish(
+        self, slot_key: str, code: str, *, builtin: bool = False, draft_revision: int | None = None,
+    ) -> TeamSlotCode:
         normalized = self._normalize_builtin(code) if builtin else self._normalize(code)
         previous = self.slots.get(slot_key)
         revision = 1 if previous is None else previous.revision + 1
@@ -142,6 +147,7 @@ class Team:
             code=normalized,
             revision=revision,
             updated_at=utc_now(),
+            draft_revision=draft_revision,
         )
         self.slots[slot_key] = slot
         return slot

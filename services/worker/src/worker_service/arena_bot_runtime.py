@@ -1,12 +1,45 @@
-"""Per-program CPU limits. This module is shipped with each isolated worker run."""
+"""Per-program runtime shared by isolated workers and browser checks."""
 import gc
+import random
 import signal
 import threading
 import time
+from types import ModuleType
 
 LOAD_CPU_SECONDS = 0.5
 TURN_CPU_SECONDS = 0.5
 MAX_TIMEOUTS = 3
+
+
+def _random_module(initial_seed):
+    """Provide the standard generator methods without process-wide or OS randomness."""
+    class Random(random.Random):
+        def seed(self, a=None, version=2):
+            super().seed(initial_seed if a is None else a, version)
+
+    generator = Random()
+    module = ModuleType("random")
+    module.Random = Random
+    for name in random.__all__:
+        if hasattr(generator, name):
+            setattr(module, name, getattr(generator, name))
+    return module
+
+
+def bot_imports(fallback, player, match_seed):
+    """One lazy module per program, including imports inside make_move."""
+    seed = repr((str(match_seed), player["team_id"], player["slot"]))
+    module = None
+
+    def load(name, globals=None, locals=None, fromlist=(), level=0):
+        nonlocal module
+        if name == "random" and not level:
+            if module is None:
+                module = _random_module(seed)
+            return module
+        return fallback(name, globals, locals, fromlist, level)
+
+    return load
 
 
 class BudgetExceeded(BaseException):

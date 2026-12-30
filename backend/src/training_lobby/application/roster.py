@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from identity.domain.model import UserRole
 from shared.kernel import ForbiddenError, InvariantViolationError, NotFoundError, StaleDraftError, new_id
-from team_workspace.domain.model import Team
+from team_workspace.domain.model import RoleProgram, Team, TeamSlotCode
 from training_lobby.domain.model import CrestId, LobbyAccess, LobbyStatus
 
 
@@ -76,6 +76,11 @@ def cover_draft_key(slot: str) -> str:
     return f"cover:{slot}"
 
 
+def is_published_draft(program: TeamSlotCode | RoleProgram | None, revision: int) -> bool:
+    # Older publications used the draft revision as their public version.
+    return program is not None and revision == (program.draft_revision or program.revision)
+
+
 class Roster:
     def __init__(self, lobby, session, catalog, workspace, repository):
         self._bind(lobby, session)
@@ -121,10 +126,11 @@ class Roster:
         }
         return [slot for slot in self.slots if slot not in occupied]
 
-    def _member_view(self, uid, member, own, revisions):
+    def _member_view(self, uid, member, own, revisions, lineups):
         result = deepcopy(member)
         if not self.staff and own != member.get("team_id"):
             return result
+        team = lineups.get(member.get("team_id"))
         # The individual draft follows its author between teams. A single author
         # controlling the entire lineup has a distinct draft for every position.
         positions = dict(result.get("positions", {"": result}))
@@ -137,6 +143,10 @@ class Roster:
                     position["revision"], position["code"] = self.repo.draft(
                         self.lobby.lobby_id, uid, role, key
                     )
+                if team and position.get("published"):
+                    position["draft_published"] = is_published_draft(
+                        team.slots.get(position["slot"]), position["revision"]
+                    )
         return result
 
     def view(self, locked):
@@ -145,8 +155,8 @@ class Roster:
         own = self.lobby.member_team(self.actor)
         teams = []
         revisions = self.repo.draft_revisions(self.lobby.lobby_id)
-        people = {uid: self._member_view(uid, member, own, revisions) for uid, member in self.members.items()}
         lineups = self.workspace.lobby_teams(self.lobby)
+        people = {uid: self._member_view(uid, member, own, revisions, lineups) for uid, member in self.members.items()}
         me = people.get(self.actor)
         if own and me and me.get("slot"):
             team = lineups[own]
@@ -205,6 +215,7 @@ class Roster:
             position["reserves"][key] = dict(
                 slot=slot, character=key, revision=revision, code=code,
                 published=program.revision if program else None,
+                draft_published=is_published_draft(program, revision),
             )
 
     def read_slot(self, team_id: str, slot: str) -> dict:
@@ -226,7 +237,7 @@ class Roster:
             if slot in self.members[author].get("covers", {}):
                 key = cover_draft_key(slot)
             revision, code = self.repo.draft(self.lobby.lobby_id, author, role, key)
-            if revision and (not published or revision != published.revision):
+            if revision and not is_published_draft(published, revision):
                 draft = {"revision": revision, "code": code}
         return {
             "slot": slot,
@@ -469,12 +480,16 @@ class Roster:
                         draft_key,
                     )
                     return
-                validate_role_source(code, self.config, request.character, me["slot"])
+                slot = me["slot"]
+                current = (team.role_programs.get(slot, {}).get(request.character)
+                           if request.reserve else team.slots.get(slot))
+                if is_published_draft(current, revision):
+                    return
+                validate_role_source(code, self.config, request.character, slot)
                 if request.reserve:
-                    team.publish_reserve(me["slot"], request.character, code, revision)
+                    team.publish_reserve(slot, request.character, code, revision)
                 else:
-                    team.publish(me["slot"], code).revision = revision
-                    me["published"] = revision
+                    me["published"] = team.publish(slot, code, draft_revision=revision).revision
         if action in ("accept", "leave", "remove", "choose", "transfer"):
             lobby.mark_ready(tid, False)
         if action == "queue":

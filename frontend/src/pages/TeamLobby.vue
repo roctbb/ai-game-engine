@@ -350,10 +350,10 @@
             <div class="save-state" role="status">
               <button v-if="conflict" class="btn btn-sm btn-outline-danger" @click="comparing = true">Сравнить версии</button>
               <strong v-else-if="saveFailed || (dirty && data.locked)" class="text-danger">Не сохранено</strong>
-              <span v-else-if="saving || dirty">Сохраняем…</span>
+              <span v-else-if="saving || dirty">Сохранение…</span>
               <span v-else-if="version" class="version-label" :class="{ template: !me.revision && !me.published }">
                 <span><AppIcon v-if="me.revision" name="check" /> {{ version.label }}</span>
-                <span v-if="!published">{{ version.detail }}</span>
+                <span>{{ version.detail }}</span>
               </span>
               <small v-if="copyFailed && dirty" class="text-danger">Нет копии в браузере</small>
               <small v-else-if="(saveFailed || saving || dirty) && me.published">
@@ -600,7 +600,7 @@ import {
   type CompetitionPresentationMode,
 } from '../lib/api';
 
-import type { Roster, Player, Position, Team } from '../lib/teamLobby';
+import type { Roster, Position, Team } from '../lib/teamLobby';
 import {
   activePosition,
   fullRoles,
@@ -611,6 +611,7 @@ import {
   teamTournaments,
   statusText, readiness, seriesEstimate,
   programVersion,
+  versionLabel,
   publishLabel,
   tournamentTeams,
   tournamentDate,
@@ -844,8 +845,7 @@ const name = ref(''),
   gameTitle = ref(''),
   gameSlug = ref(''),
   rules = ref('');
-const published = computed(() => !dirty.value && !saving.value && !!me.value?.published &&
-  me.value.revision === me.value.published);
+const published = computed(() => !dirty.value && !saving.value && !!me.value?.draft_published);
 const conflict = ref<Draft>();
 const comparing = ref(false);
 const copyFailed = ref(false);
@@ -901,13 +901,6 @@ let templates: Record<string, string> = {},
   auto = 0,
   serial = 0,
   refreshing = false;
-function versionLabel(p: Player) {
-  if (!p.published)
-    return p.revision ? 'Черновик v' + p.revision + ' · не опубликован' : 'Код не опубликован';
-  return (
-    'Играет версия ' + p.published + (p.revision && p.revision > p.published ? ' · есть новый черновик' : '')
-  );
-}
 function starter(position?: Position) {
   return templates[templateSlot(position, slots.value, demoLineup.value)] ?? '';
 }

@@ -1,6 +1,6 @@
 """One real forest turn with a fresh draft and five stationary heroes."""
 
-from engine import CARDINAL, DIRECTIONS, PERIOD_TURNS, ROLES, Bot, Match, inside, offset
+from engine import CARDINAL, DIRECTIONS, PERIOD_TURNS, ROLES, Bot, Match, inside
 
 CASE_COUNT = 5
 
@@ -22,11 +22,11 @@ def setup(game, player, case):
         if case == 2:
             player["pos"] = (7, 3)
             game.gifts.add((8, 4))
-            return "Диагональ", "Подарок в (8, 4). Обе клетки по сторонам диагонали свободны."
+            return "Диагональ", "Подарок в (8, 4). Подберите его за один шаг по диагонали."
         if case == 3:
             player["pos"] = (8, 5)
             game.gifts.add((9, 6))
-            return "Угол леса", "Подарок в (9, 6). В (9, 5) дерево. Можно ли срезать угол?"
+            return "Угол леса", "В (9, 5) дерево. Срежьте угол и подберите подарок в (9, 6) за один шаг."
         player["pos"] = (28, 31)
         game.teams["B"]["loose"] = 1
         return "Чужая база", "В запасе соперника один подарок. Ближайшая клетка чужой базы в (29, 31)."
@@ -138,9 +138,6 @@ def outcome(game, player, command, start, actions):
     if start != end:
         return end, "Герой сделал шаг.", True
     if command in DIRECTIONS:
-        target = offset(start, DIRECTIONS[command])
-        if command not in CARDINAL and game.walkable(target, player["team_id"]):
-            return target, "Для диагонали нужны свободные клетки с обеих сторон угла.", False
         return start, "Путь закрыт. Герой остался на месте.", False
     if command.startswith("shoot_"):
         return start, "В запасе нет снежков.", False

@@ -2,7 +2,7 @@
   <LobbyDialog title="Две версии черновика" wide :busy="busy" @close="emit('close')">
     <p class="mb-2">{{ title }}. Выберите, какую версию оставить.<template v-if="separatePublication"> Публикация не изменится.</template></p>
     <div class="legend">
-      <span class="removed">− На сервере · v{{ remote.revision }}</span>
+      <span class="removed">− На сервере<template v-if="!separatePublication"> · v{{ remote.revision }}</template></span>
       <span class="added">+ В этой вкладке</span>
     </div>
     <pre ref="view" tabindex="0" aria-label="Различия в программах"><code><span
