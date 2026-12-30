@@ -37,23 +37,17 @@ class Exercise(Match):
 
 
 def shortest(game, start, goal):
-    """Only for static one-parcel maps. The deer cannot cut a blocked corner."""
+    """Shortest deer route on a static one-parcel map, including corner cuts."""
     occupied = {p["pos"] for p in game.players} - {start}
-
-    def free(q):
-        return game.clear(q) and q not in occupied
-
     queue = deque([(start, 0)])
     seen = {start}
     while queue:
         pos, steps = queue.popleft()
         if pos == goal:
             return steps
-        for dx, dy in DIRECTIONS.values():
-            q = offset(pos, (dx, dy))
-            if q in seen or not free(q):
-                continue
-            if dx and dy and not (free(offset(pos, (dx, 0))) and free(offset(pos, (0, dy)))):
+        for delta in DIRECTIONS.values():
+            q = offset(pos, delta)
+            if q in seen or q in occupied or not game.clear(q):
                 continue
             queue.append((q, steps + 1))
             seen.add(q)

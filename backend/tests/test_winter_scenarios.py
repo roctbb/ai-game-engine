@@ -167,11 +167,11 @@ def test_goals_starters_and_memory(runner, game, role, case):
 def test_corner_rules_and_alternate_route(runner):
     play = runner("enchanted_forest")
     for case, route in enumerate([
-        "up_right up_right up right right down_right down_right down",
-        "right right down_right down down left left left",
+        "up_right up_right up_right down_right down_right down_right",
+        "right down_right down_right down_left left left",
     ]):
         turns = frames(play, draft(route), "deer", case)
-        assert turns[-1]["won"] and len(turns) == turns[0]["scenario"]["shortest"] == 8
+        assert turns[-1]["won"] and len(turns) == turns[0]["scenario"]["shortest"] == 6
     # The elf can take a longer way around instead of removing the snow.
     detour = "right right right right down down down left left left left"
     assert frames(play, draft(detour), "elf", 1)[-1]["won"]

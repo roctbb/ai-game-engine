@@ -44,7 +44,7 @@ def as_tutor_check(turn):
         ("deer", 0, "right", (7, 2), 1, True, "подобран"),
         ("deer", 1, "left", (3, 1), 39, True, "гирлянда"),
         ("deer", 2, "down_right", (8, 4), 1, True, "подобран"),
-        ("deer", 3, "down_right", (9, 6), 0, False, "диагонали"),
+        ("deer", 3, "down_right", (9, 6), 1, True, "подобран"),
         ("deer", 4, "right", (29, 31), 1, True, "чужой базы"),
         ("elf", 0, "right", (7, 2), 1, True, "подобран"),
         ("elf", 1, "dig_down", (8, 5), 0, True, "последний слой"),

@@ -158,14 +158,13 @@ def test_diagonal_rule_checks_agree_with_real_walk_and_corner(monkeypatch):
     clear = checks.check_turn(snippet, "deer", 2)
     corner = checks.check_turn(snippet, "deer", 3)
     assert tuple(clear["end"]) == (8, 4)
-    assert tuple(corner["end"]) == (8, 5)
-    # A hero blocking either side at the start still prevents cutting the corner when leaving.
-    for side, direction in [((8, 3), "right"), ((7, 4), "left")]:
+    assert corner["before"][9][5] == "#"
+    assert tuple(corner["end"]) == (9, 6)
+    for side, direction in [((8, 3), "right"), ((7, 4), "stay")]:
         game, index, _ = checks.prepare_turn("deer", 2)
         other = (index + 1) % len(game.players)
         game.players[other]["pos"] = side
         commands = ["stay"] * len(game.players)
         commands[index], commands[other] = "down_right", direction
         game.move(commands, [other, index])
-        assert game.players[index]["pos"] == (7, 3)
-        assert game.players[other]["pos"] != side
+        assert game.players[index]["pos"] == (8, 4)

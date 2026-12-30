@@ -614,14 +614,10 @@ class Match:
             if name not in DIRECTIONS:
                 continue
             dx, dy = DIRECTIONS[name]
+            if dx and dy and self.players[i]["role"] != "deer":
+                continue
             target = offset(old[i], (dx, dy))
             team_id = self.players[i]["team_id"]
-            if dx and dy:
-                if self.players[i]["role"] != "deer" or not all(
-                    self.walkable(q, team_id) and q not in old
-                    for q in (offset(old[i], (dx, 0)), offset(old[i], (0, dy)))
-                ):
-                    continue
             mid = offset(old[i], target)
             if self.walkable(target, team_id) and target not in claimed and mid not in midpoints:
                 new[i] = target

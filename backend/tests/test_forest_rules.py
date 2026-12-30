@@ -277,7 +277,7 @@ def test_all_teammates_can_cross_but_cannot_rebuild_on_the_drift(game, index):
     assert hero["pos"] == (6, 2) and game.drifts[5, 2] == 3
 
 
-def test_friendly_drift_allows_diagonal_steps_but_not_diagonal_shots(game):
+def test_drift_beside_a_diagonal_blocks_shots_but_neither_deer(game):
     game.gifts.clear()
     deer, _, builder, enemy = game.players[:4]
     game.place_drift((5, 2), "A")
@@ -291,7 +291,37 @@ def test_friendly_drift_allows_diagonal_steps_but_not_diagonal_shots(game):
     deer["pos"] = (6, 3)
     enemy["pos"] = (4, 2)
     step(game, "stay", "stay", "stay", "down_right")
-    assert enemy["pos"] == (4, 2)
+    assert enemy["pos"] == (5, 3)
+
+
+@pytest.mark.parametrize("command", ["up_left", "up_right", "down_left", "down_right"])
+def test_deer_can_cut_a_corner_with_both_sides_blocked(game, command):
+    deer = game.players[0]
+    deer["pos"] = (7, 2)
+    dx, dy = forest.DIRECTIONS[command]
+    game.place_drift((7 + dx, 2), "B")
+    game.place_drift((7, 2 + dy), "B")
+    step(game, command)
+    assert deer["pos"] == (7 + dx, 2 + dy)
+
+
+@pytest.mark.parametrize("blocker", ["drift", "hero"])
+def test_deer_still_needs_a_passable_diagonal_destination(game, blocker):
+    deer, elf = game.players[:2]
+    deer["pos"] = (4, 2)
+    if blocker == "drift":
+        game.place_drift((5, 3), "B")
+    else:
+        elf["pos"] = (5, 3)
+    step(game, "down_right")
+    assert deer["pos"] == (4, 2)
+
+
+def test_crossing_deer_diagonals_only_allow_the_first_move(game):
+    deer, rival = game.players[0], game.players[3]
+    deer["pos"], rival["pos"] = (4, 2), (5, 2)
+    game.move(["down_right", "stay", "stay", "down_left"], [0, 3])
+    assert deer["pos"] == (5, 3) and rival["pos"] == (5, 2)
 
 
 def test_drift_stops_friendly_shots_but_does_not_protect_the_occupant(game):
