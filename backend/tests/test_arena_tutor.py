@@ -118,6 +118,97 @@ def test_training_access_and_modes(client, container, student, slug, slot, monke
     assert client.get(path, headers=student).json() == {"history": [], "mode": "off"}
 
 
+def test_auto_routes_without_conveying_a_tab_or_disclosing_a_draft(client, container, student, monkeypatch):
+    calls = []
+    monkeypatch.setattr(geekclass, "ask", lambda data: calls.append(data) or ANSWER)
+    path = lobby(client, container, student, "enchanted_forest_v1") + "/tutor"
+    who = dict(slot="p1", character="elf")
+
+    def ask(prompt, *, draft=False, **changes):
+        body = dict(who, question=prompt)
+        before = len(calls)
+        preview = client.post(path + "/context", headers=student, json=body)
+        assert preview.json() == {"draft": draft}
+        assert len(calls) == before
+        assert len(client.get(path, headers=student).json()["history"]) == before
+        # A stale client could send code in every job. The full request must
+        # make its own decision before the external call.
+        result = client.post(path, headers=student, json=question(intent="auto", **body) | changes)
+        assert result.is_success, result.text
+        assert result.json()["intent"] == calls[-1]["intent"]
+        return result.json()
+
+    assert ask("сделай краткий пересказ кода из правил")["intent"] == "rules"
+    assert calls[-1]["turn"] is calls[-1]["code"] is None
+    for prompt in ("напиши поиск в ширину", "напиши код", "Помоги мне написать путь к подарку по лесу"):
+        row = ask(prompt)
+        assert row["input_source"] == "question" and row["intent"] == "chat"
+        assert calls[-1]["code"] is None and calls[-1]["character"] == "elf"
+        assert {"Олень", "Карта"} <= calls[-1]["chapters"].keys()
+        assert calls[-1]["question"] == prompt
+        assert not {"before", "state", "last_check", "inspection"} & calls[-1]["turn"].keys()
+    assert ask("Почему мой бот стоит?", draft=True)["input_source"] == "draft"
+    assert calls[-1]["code"] == "print(x)"
+    assert ask("А почему?", draft=True)["input_source"] == "draft"
+    assert ask("Как ходит олень?", focus_lines=[1, 1])["input_source"] == "draft"
+    assert calls[-1]["turn"]["focus_lines"] == [1, 1]
+    assert ask("Как ходит олень?")["input_source"] == "reference"
+    assert calls[-1]["code"] is calls[-1]["turn"] is None
+    assert client.post(path + "/context", headers=student, json={**who, "question": "?", "code": "x"}).status_code == 422
+    assert client.post(path, headers=student, json=question(intent="auto", slot="p2")).status_code == 403
+
+
+def test_auto_requires_learning_permission_at_each_step(client, container, student, monkeypatch):
+    calls = []
+    monkeypatch.setattr(geekclass, "ask", lambda data: calls.append(data) or ANSWER)
+    base = lobby(client, container, student, "sleigh_chase_v1")
+    path = base + "/tutor"
+    msg = dict(question="Напиши поиск в ширину", slot="rules")
+    body = question(intent="auto", code=None, **msg)
+    assert client.post(path, headers=student, json=body).is_success
+    assert calls[-1]["intent"] == "chat" and calls[-1]["code"] is None
+    for extra in ({"character": "elf"}, {"code": "x"}, {"run_id": "x"}, {"focus_lines": [1, 1]}):
+        assert client.post(path, headers=student, json=body | extra).status_code == 422
+    assert client.post(path, headers=student, json=body | {"intent": "rules"}).is_success
+    assert calls[-1]["intent"] == "rules"
+    for mode in ("debug", "reference", "off"):
+        assert client.patch(base, json={"tutor_mode": mode}).is_success
+        for suffix, payload in (("/context", msg), ("/jobs", body), ("", body)):
+            assert client.post(path + suffix, headers=student, json=payload).status_code == 403
+    assert len(calls) == 2
+
+
+def test_auto_uses_only_relevant_checks_even_from_old_clients(client, container, student, monkeypatch):
+    calls = []
+    monkeypatch.setattr(geekclass, "ask", lambda data: calls.append(data) or ANSWER)
+    path = lobby(client, container, student, "sleigh_chase_v1") + "/tutor"
+    check = dict(
+        title="Доставка", prompt="Ячейка базы свободна.", before=["." * 17] * 21, start=[13, 14],
+        state=dict(
+            turn=1, actions=["stay", "down"], has_gift=True, enemy_has_gift=False,
+            weather="calm", wind=None, frozen=[], covered={},
+        ),
+        error=dict(kind="runtime", line=1, message="NameError"), logs=["не отправлять"],
+    )
+
+    def ask(text, **extra):
+        body = question(intent="auto", character="elf", question=text, check=check | extra)
+        return client.post(path, headers=student, json=body)
+
+    assert ask("Как работает ветер?", action="context").is_success
+    assert calls[-1]["intent"] == "rules" and calls[-1]["turn"] is calls[-1]["code"] is None
+    assert ask("Напиши BFS", action="context").is_success
+    assert calls[-1]["intent"] == "chat" and calls[-1]["code"] is None
+    assert "last_check" not in (calls[-1]["turn"] or {})
+    assert ask("Разбери последнюю проверку", action="context").is_success
+    assert calls[-1]["turn"]["last_check"]["error"]["line"] == 1
+    assert "logs" not in calls[-1]["turn"]["last_check"]
+    assert ask("Как работает ветер?").is_success
+    assert calls[-1]["intent"] == "chat" and calls[-1]["turn"]["source"] == "local_check"
+    assert ask("Напиши BFS", action="context", state=check["state"] | {"extra": "x"}).status_code == 422
+    assert len(calls) == 4
+
+
 def test_local_check_is_draft_only_and_not_persisted(client, container, student, monkeypatch):
     calls = []
     monkeypatch.setattr(geekclass, "ask", lambda data: calls.append(data) or ANSWER)

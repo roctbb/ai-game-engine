@@ -5,7 +5,19 @@ import re
 from arena_tutor.edits import inspect_draft, inspect_edit
 from arena_tutor.inspection import inspect_python
 from arena_tutor.retrieval import select_evidence
+from arena_tutor.routing import Route, code_follow_up, route_question
 from arena_tutor.rules import Guide
+
+
+def plan_chat(
+    guide: Guide, prompt: str, slot: str, character: str | None, local: list[dict],
+) -> Route:
+    """Only the immediately preceding turn of this conversation can supply an implied subject."""
+    previous = local[-1] if local else None
+    if previous and (previous.get("slot"), previous.get("character")) != (slot, character):
+        previous = None
+    return route_question(guide, prompt, previous)
+
 
 # Compatibility with older clients and saved questions from before structured reviews.
 _RESULT = re.compile(
@@ -81,8 +93,11 @@ def prepare_request(guide: Guide, payload: dict) -> dict:
     if turn:
         data["turn"] = turn
     data["chapters"], checks = select_evidence(guide, data)
-    if checks and turn and payload["mode"] == "learn":
-        turn["rule_checks"] = list(checks)
+    if checks and payload["mode"] == "learn" and (turn or payload.get("intent") == "chat"):
+        data["turn"] = {**turn, "rule_checks": list(checks)}
+    if not turn and not code and payload["mode"] == "learn" and payload.get("intent") == "chat":
+        if follow_up := code_follow_up(payload):
+            data["turn"] = {**(data.get("turn") or {}), "follow_up": follow_up}
     # Signed, server-built metadata for validation and FAQ caching. Never sent to a model.
     spec = guide.profile.local_check
     data["controls"] = {

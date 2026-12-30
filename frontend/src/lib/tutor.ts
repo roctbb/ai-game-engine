@@ -1,6 +1,30 @@
 import turnCatalog from 'virtual:arena-turn-catalog';
 import { pythonLanguage } from '@codemirror/lang-python';
 import { classHighlighter, highlightTree } from '@lezer/highlight';
+import type { TutorMode } from './api';
+
+type Workspace = {
+  lobbyId?: string; runId?: string; slot: string; character?: string;
+  rulesOnly?: boolean; outsideEditor?: boolean;
+};
+
+// The browser knows which evidence is available. Only the server interprets the question.
+export function tutorScope(mode: TutorMode, workspace: Workspace) {
+  const { lobbyId, runId, slot, character, rulesOnly, outsideEditor } = workspace;
+  const noEditor = rulesOnly || outsideEditor || slot === 'rules';
+  const standalone = rulesOnly || slot === 'rules' || mode === 'reference';
+  const automatic = mode === 'learn' && !!lobbyId && !runId && !rulesOnly;
+  return {
+    automatic, noEditor, standalone,
+    plan(question: string, explicit: boolean) {
+      const auto = automatic && !explicit;
+      const intent = auto ? 'auto' : rulesOnly || (noEditor && !explicit) ? 'rules' : 'chat';
+      const hasDraft = !runId && !standalone;
+      const preview = auto && hasDraft ? { question, slot, character } : undefined;
+      return { intent, hasDraft, preview };
+    },
+  };
+}
 
 export type Edit = { start: number; end: number };
 export function editLabel({ start, end }: Edit) {

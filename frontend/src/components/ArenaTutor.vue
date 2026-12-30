@@ -30,11 +30,14 @@
           <AppIcon name="close" />
         </button>
         <small v-if="showInfo" class="chat-info">
-          {{ modes[mode] }}. {{ standalone ? 'Без кода и данных хода.' : runId
+          {{ modes[mode] }}. {{ automatic ? (standalone
+            ? 'Можно спрашивать о правилах и просить примеры Python. Черновик не подключён.'
+            : 'На любой вкладке можно спросить о правилах и коде. Для разбора твоей программы Арена приложит к вопросу текущий файл, включая несохранённые правки.')
+            : standalone ? 'Без кода и данных хода.' : runId
             ? 'В GeekClass уйдёт код выбранного запуска.'
             : 'С вопросом в GeekClass уйдёт весь открытый файл, включая несохранённые правки.' }}
           <template v-if="attached">
-            К вопросу добавятся итоги последней проверки. По кнопке из проверки отправятся и карта хода, и до четырёх сообщений print.
+            К разбору кода добавятся итоги последней проверки. По кнопке из проверки отправятся и карта хода, и до четырёх сообщений print.
           </template>
           {{ lobbyId ? 'Преподаватель видит переписку.' : '' }}
           <span v-if="selected">Выделены строки {{ selected.join('–') }}</span>
@@ -107,7 +110,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { ApiError, request, type TutorMode } from '../lib/api';
 import { useSessionStore } from '../stores/session';
 import { useTutorDrawer } from '../lib/useTutorDrawer';
-import { codeLines, editLabel, type Turn } from '../lib/tutor';
+import { codeLines, editLabel, tutorScope, type Turn } from '../lib/tutor';
 import { chatCheck, type CheckContext } from '../lib/turnChecks/checkContext';
 import CheckTrial from './CheckTrial.vue';
 import { renderMarkdown } from '../lib/markdown';
@@ -116,7 +119,7 @@ import AppIcon from './AppIcon.vue';
 const props = defineProps<{
   gameId: string; lobbyId?: string; slot: string; character?: string; code: string;
   runId?: string; tick?: number; policy?: string | null; selection?: () => [number, number] | undefined;
-  rulesOnly?: boolean; prompt?: { question: string };
+  rulesOnly?: boolean; outsideEditor?: boolean; prompt?: { question: string };
 }>();
 const emit = defineEmits<{ line: [number]; pause: []; seek: [number]; prepared: []; mode: [TutorMode] }>();
 const tutorName = 'Нейрослав';
@@ -139,17 +142,25 @@ const recent = shallowRef<CheckContext>();
 const submitted = shallowRef<{ id: string; code: string; context?: CheckContext; action?: 'ask' | 'fix' }>();
 const chapters = ref<Record<string,string>>({});
 const limits = ref<{reason?: string | null}>();
-const available = computed(() => mode.value !== 'off' && !(props.rulesOnly && mode.value === 'debug'));
-const standalone = computed(() => props.rulesOnly || mode.value === 'reference');
+const scope = computed(() => tutorScope(mode.value, props));
+const automatic = computed(() => scope.value.automatic);
+const noEditor = computed(() => scope.value.noEditor);
+const available = computed(() => mode.value !== 'off' && !(noEditor.value && mode.value === 'debug'));
+const standalone = computed(() => scope.value.standalone);
 const context = computed(() => {
+  if (automatic.value) {
+    const role = props.character && roleLabel(props.character);
+    return role ? 'Правила и код · ' + role : 'Правила и Python';
+  }
   if (standalone.value) return props.rulesOnly ? 'Правила · без кода' : 'Справка · без кода';
   const role = roleLabel(props.character || props.slot);
   if (props.runId) return 'Код запуска · ' + role + (props.tick != null ? ' · кадр ' + props.tick : '');
   return (props.code.trim() ? 'Текущий код' : 'Пустой файл') + ' · ' + role;
 });
-const selected = computed(() => !standalone.value ? props.selection?.() : undefined);
+const selected = computed(() => !standalone.value && !props.outsideEditor ? props.selection?.() : undefined);
 const greeting = computed(() => {
   if (mode.value === 'debug') return 'Что должно было произойти и что получилось? Давай найдём, где проверить код.';
+  if (automatic.value && standalone.value) return 'Спроси о правилах игры или опиши, какую функцию на Python хочешь написать.';
   if (standalone.value) return 'Спрашивай о правилах своими словами. Могу разобрать ситуацию по шагам и объяснить на примере.';
   return 'Привет! Спроси о правилах или опиши, что должен делать бот. Я помогу написать функцию, исправить условие и проверить результат.';
 });
@@ -301,8 +312,8 @@ watch([path, () => props.policy, () => session.sessionId, availableContext], () 
   unread.value = false;
   if (availableContext() && session.role === 'student' && session.provider === 'geekclass') void refresh(token, true);
 }, { immediate: true });
-function availableContext() { return !!props.slot && !(props.rulesOnly && props.policy === 'debug'); }
-watch(() => props.rulesOnly, () => {
+function availableContext() { return !!props.slot && !(noEditor.value && props.policy === 'debug'); }
+watch(noEditor, () => {
   if (mode.value === 'debug') void refresh(++revision, true);
 });
 watch([available, () => props.prompt], async ([ready, prompt]) => {
@@ -397,28 +408,51 @@ defineExpose({ canAskCheck, waiting, rememberCheck, askCheck });
 async function send(action?: 'ask' | 'fix') {
   if (sending || pending.value) return;
   const focus = action ? undefined : selected.value;
-  const context = !action ? attached.value : canAskCheck.value
+  let context = !action ? attached.value : canAskCheck.value
     ? (action === 'fix' ? submitted.value?.context : recent.value) : undefined;
   const prompt = action === 'fix' ? context?.fixQuestion : action ? context?.question : question.value.trim();
   if (!prompt) return;
-  const source = !props.runId && !standalone.value ? props.code : undefined;
-  if (source && source.length > 16000 && Array.from(source).length > 16000) {
-    error.value = 'Для разбора доступно до 16 000 символов кода.'; return;
-  }
+  const { slot, character } = props;
+  const { intent, hasDraft, preview } = scope.value.plan(prompt, !!action || !!focus);
+  let source = hasDraft ? props.code : undefined;
   emit('pause');
   const token = revision;
   sending = true;
-  waitingId = crypto.randomUUID();
+  waitingId = '';
   pending.value = prompt;
-  if (source !== undefined) submitted.value = { id: waitingId, code: source, context, action };
-  if (!action) question.value = '';
   error.value = '';
-  remember();
   void scroll();
   try {
+    if (preview) {
+      // Only a question about the current program needs its contents. This
+      // request runs locally in Arena and never creates a paid tutor job.
+      const plan = await request<{ draft: boolean }>(path.value + '/context', {
+        method: 'POST', body: JSON.stringify(preview),
+      });
+      if (token !== revision) return;
+      if (slot !== props.slot || character !== props.character || !automatic.value ||
+        (plan.draft && source !== props.code)) {
+        pending.value = '';
+        error.value = 'Контекст изменился. Проверь вопрос и отправь его снова.';
+        return;
+      }
+      if (!plan.draft) {
+        source = undefined;
+        context = undefined;
+      } else if (context !== recent.value) context = undefined;
+    }
+    if (source && source.length > 16000 && Array.from(source).length > 16000) {
+      pending.value = '';
+      error.value = 'Для разбора доступно до 16 000 символов кода.';
+      return;
+    }
+    waitingId = crypto.randomUUID();
+    submitted.value = source !== undefined ? { id: waitingId, code: source, context, action } : undefined;
+    if (!action && question.value.trim() === prompt) question.value = '';
+    remember();
     await request(path.value + '/jobs', { method: 'POST', body: JSON.stringify({
-      request_id: waitingId, question: pending.value, intent: props.rulesOnly ? 'rules' : 'chat',
-      focus_lines: focus, slot: props.slot, character: props.character,
+      request_id: waitingId, question: prompt, intent,
+      focus_lines: focus, slot, character,
       check: context ? chatCheck(context, action ?? 'context') : undefined,
       run_id: standalone.value ? undefined : props.runId, tick: !standalone.value && props.runId ? props.tick : undefined,
       code: source,
@@ -428,7 +462,7 @@ async function send(action?: 'ask' | 'fix') {
     if (token !== revision) return;
     error.value = e instanceof ApiError && e.status < 500 && e.details && !e.details.includes('[object Object]')
       ? e.details : 'Нейрослав временно недоступен. Попробуй позже.';
-    if (!action) {
+    if (!action && question.value.trim() !== prompt) {
       if (!question.value) question.value = pending.value;
       else error.value += ' Вопрос — ' + pending.value;
     }

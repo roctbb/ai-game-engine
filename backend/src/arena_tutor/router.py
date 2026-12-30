@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.auth import get_current_session, require_roles
 from app.dependencies import ServiceContainer, get_container
 from arena_tutor import geekclass
-from arena_tutor.harness import check_reply, prepare_request
+from arena_tutor.harness import check_reply, plan_chat, prepare_request
 from arena_tutor.history import prompt_history
 from arena_tutor.replay import project_turn
 from arena_tutor.rules import guide_for
@@ -40,13 +40,16 @@ _AUTOMATIC_REVIEWS = (
 )
 
 
-class Question(BaseModel):
+class ChatPrompt(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
-    request_id: UUID
     question: str = Field(min_length=1, max_length=1200)
-    intent: Literal["chat", "debug", "idea", "turn", "reference", "rules"] = "chat"
     slot: str = Field(min_length=1, max_length=64)
     character: str | None = Field(default=None, max_length=64)
+
+
+class Question(ChatPrompt):
+    request_id: UUID
+    intent: Literal["auto", "chat", "debug", "idea", "turn", "reference", "rules"] = "chat"
     code: str | None = Field(default=None, max_length=16000)
     check: CheckResult | None = None
     focus_lines: tuple[int, int] | None = None
@@ -167,6 +170,26 @@ def limits(
     return geekclass.limits(int(session.external_user_id))
 
 
+@router.post("/lobbies/{lobby_id}/tutor/context")
+def chat_context(
+    prompt: ChatPrompt,
+    request: Request,
+    response: Response,
+    session: AppSession = Depends(get_current_session),
+    container: ServiceContainer = Depends(get_container),
+):
+    """Local, stateless preflight. Never request a file just to decide whether to use it."""
+    game, lobby, _, mode, guide = context(request, session, container)
+    if mode != "learn" or guide is None:
+        raise ForbiddenError("Этот вид помощи сейчас недоступен")
+    local = container.tutor_history.recent(
+        limit=1, subject=session.subject, game_id=game.game_id, lobby_id=lobby.lobby_id
+    )
+    response.headers["Cache-Control"] = "no-store"
+    route = plan_chat(guide, prompt.question, prompt.slot, prompt.character, local)
+    return {"draft": route == "draft" and prompt.slot != "rules"}
+
+
 def snapshot_context(question, session, container, game, lobby, team_id, profile):
     run = container.execution.get_run(question.run_id, include_result_payload=False)
     if (
@@ -220,6 +243,7 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
     game, lobby, team_id, mode, guide = context(request, session, container)
     if (
         guide is None
+        or (question.intent == "auto" and (not lobby or mode != "learn"))
         or (mode == "debug" and question.intent not in {"chat", "debug", "turn"})
         or (mode == "reference" and question.intent not in {"chat", "rules", "reference"})
     ):
@@ -230,7 +254,18 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
         game.game_id, lobby.game_version_id if lobby else None
     )
     standalone = mode == "reference" or question.intent in {"rules", "reference"}
-    if question.slot not in version.slots_by_key and not (standalone and question.slot == "rules"):
+    auto = question.intent == "auto"
+    # A documentation page has no workspace. It may ask for an algorithm, but
+    # cannot supply a draft, a role, a selection, a check or a recording.
+    public = auto and question.slot == "rules"
+    if public and any(value is not None for value in (
+        question.character, question.code, question.check, question.focus_lines,
+        question.run_id, question.tick,
+    )):
+        raise InvariantViolationError("Выберите файл бота")
+    if question.slot not in version.slots_by_key and not (
+        public or (standalone and question.slot == "rules")
+    ):
         raise InvariantViolationError("Выберите файл бота")
     code, character, turn = question.code, None, {"source": "draft"}
     if question.check and (
@@ -238,14 +273,14 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
         or not lobby
         or lobby.roster is None
         or standalone
-        or question.intent != "chat"
+        or question.intent not in {"chat", "auto"}
         or question.run_id is not None
         or question.tick is not None
         or question.focus_lines is not None
         or code is None
     ):
         raise InvariantViolationError("Проверку хода можно разобрать только со своим черновиком")
-    if standalone:
+    if standalone or public:
         code = turn = None
     elif question.run_id:
         if question.code is not None:
@@ -291,6 +326,19 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
     local = container.tutor_history.recent(
         subject=session.subject, game_id=game.game_id, lobby_id=lobby.lobby_id if lobby else None
     )
+    prompt = question.question.strip()
+    intent = question.intent
+    if auto:
+        # Re-evaluate after authorization, even if a stale client included a
+        # file. The preflight is advisory, never permission to send extra data.
+        explicit = question.run_id or question.focus_lines or (
+            question.check and question.check.action != "context"
+        )
+        route = "draft" if explicit else plan_chat(guide, prompt, question.slot, character, local)
+        intent = "rules" if route == "rules" else "chat"
+        standalone = intent == "rules"
+        if route != "draft" or code is None:
+            code = turn = None
     goal = ""
     if mode == "learn" and not standalone:
         goal = next(
@@ -299,11 +347,11 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
                 for row in reversed(local)
                 if row.get("slot") == question.slot
                 and row.get("character") == character
+                and row.get("intent") not in {"rules", "reference"}
                 and "goal" in row
             ),
             "",
         )
-    prompt = question.question.strip()
     started = monotonic()
     payload = dict(
         model=lobby.tutor_model if lobby else None,
@@ -318,7 +366,7 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
         question=prompt,
         goal=goal,
         mode=mode,
-        intent=question.intent,
+        intent=intent,
         history=prompt_history(history, local),
     )
     payload = prepare_request(guide, payload)
@@ -333,11 +381,11 @@ def _ask(question, request, response, session, container, *, queue_ms: int):
         reply,
         latency_ms=round((monotonic() - started) * 1000),
         queue_ms=queue_ms,
-        input_source=(turn or {}).get("source", "reference"),
+        input_source=(turn or {}).get("source", "reference" if standalone else "question"),
         request_id=str(question.request_id),
         question=prompt,
         goal=goal,
-        intent=question.intent,
+        intent=intent,
         focus_lines=question.focus_lines if not standalone else None,
         slot=question.slot,
         character=character,
@@ -372,7 +420,7 @@ def enqueue(
     container: ServiceContainer = Depends(get_container),
 ):
     game, lobby, _, mode, guide = context(request, session, container)
-    if mode == "off":
+    if mode == "off" or (question.intent == "auto" and (not lobby or mode != "learn")):
         raise ForbiddenError("Помощник недоступен")
     question.require_manual_request()
     if question.check:

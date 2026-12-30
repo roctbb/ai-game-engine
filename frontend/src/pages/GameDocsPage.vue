@@ -1,7 +1,7 @@
 <template>
   <section class="agp-grid game-docs-page">
     <ArenaTutor v-if="game && (game.mode === 'single_task' || docsLobby)" :game-id="game.game_id"
-      :lobby-id="docsLobby" rules-only slot="rules" code="" />
+      :lobby-id="docsLobby" :rules-only="!docsLobby" outside-editor slot="rules" code="" />
     <header class="game-docs-head">
       <RouterLink v-if="!gameSlug" class="btn btn-outline-secondary" :to="backTarget">← Назад</RouterLink>
       <h1>{{ title || 'Условие и API' }}</h1>

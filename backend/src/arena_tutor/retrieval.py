@@ -8,6 +8,7 @@ from functools import lru_cache
 from io import StringIO
 
 from arena_tutor.profile import Topic
+from arena_tutor.routing import wants_code_example
 from arena_tutor.rules import PYTHON_LIMITS, Guide
 
 _MAX_CHAPTERS = 3
@@ -149,10 +150,13 @@ def select_evidence(guide: Guide, payload: dict) -> tuple[dict[str, str], tuple[
     followup = ""
     if (
         not turn.get("error")
-        and re.search(
-            r"^(а |и |тогда|почему[? ]*$|что дальше|поясни|подробнее)|\b(там|тогда|это|их|ему|ней)\b",
-            question,
-            re.I,
+        and (
+            wants_code_example(question)
+            or re.search(
+                r"^(а |и |тогда|почему[? ]*$|что дальше|поясни|подробнее)|\b(там|тогда|это|их|ему|ней)\b",
+                question,
+                re.I,
+            )
         )
         and len(query & weights.keys()) < 3
         and not any(query & heading for _, heading, _, _ in entries)

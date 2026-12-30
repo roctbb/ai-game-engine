@@ -2,8 +2,8 @@
   <DeletedLobbyNotice v-if="deleted" :title="lobby.title" :code="(tab === 'code' || dirty) && me?.character ? code : ''" />
   <section v-else class="team-room" :class="{ coding: tab === 'code' }">
     <ArenaTutor ref="tutor" v-if="data && !data.locked && me?.slot" :game-id="lobby.game_id" :lobby-id="id"
-      :policy="lobby.tutor_mode" :slot="me.slot" :character="me.character" :code="code" :rules-only="tab !== 'code' || !me.character"
-      :selection="tutorEditor?.selectedLines" @line="tutorEditor?.focusLine($event)" />
+      :policy="lobby.tutor_mode" :slot="me.character ? me.slot : 'rules'" :character="me.character" :code="me.character ? code : ''"
+      :outside-editor="tab !== 'code'" :selection="tutorEditor?.selectedLines" @line="showTutorLine" />
     <LobbyHero ref="hero" :title="lobby.title" :slug="gameSlug" :compact="tab === 'code' || tab === 'rules' || viewingCode">
       {{ gameTitle }} · {{ occupied }} {{ countWord(occupied, 'команда', 'команды', 'команд') }} из
       {{ lobby.max_teams }} · {{ data?.captain_fills_vacancies && data.size > 1 ? 'от 1 до ' + data.size + ' игроков в команде' : data?.size + ' чел. в команде' }}
@@ -564,7 +564,7 @@ import { gameProfile } from '../lib/gameProfile';
 import { locksLobby, teamActions } from '../lib/lobbyActions';
 import CompetitionPresentationPicker from '../components/CompetitionPresentationPicker.vue';
 import CompetitionShowLink from '../components/CompetitionShowLink.vue';
-import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
+import { computed, nextTick, ref, onMounted, onUnmounted, watch } from 'vue';
 import { onBeforeRouteLeave, useRouter, useRoute } from 'vue-router';
 import ArenaTutor from '../components/ArenaTutor.vue';
 import turnCatalog from 'virtual:arena-turn-catalog';
@@ -881,6 +881,12 @@ const openedEditor = ref(false);
 watch(tab, value => { if (value === 'code') openedEditor.value = true; }, { immediate: true });
 const checkLine = ref<number>();
 const checkScope = computed(() => [id, data.value?.me, me.value?.slot, me.value?.character].join(':'));
+async function showTutorLine(line: number) {
+  const scope = checkScope.value;
+  if (tab.value !== 'code') await router.push(tabTarget('code'));
+  await nextTick();
+  if (scope === checkScope.value && tab.value === 'code') tutorEditor.value?.focusLine(line);
+}
 function showCheckLine(line: number) {
   checkLine.value = line;
   tutorEditor.value?.focusLine(line);

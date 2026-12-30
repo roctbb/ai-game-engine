@@ -7,9 +7,8 @@
   <TeamLobby v-else-if="lobby?.team_play" :key="lobby.lobby_id" :initial="lobby" />
   <section v-else class="agp-grid lobby-page" :class="{ 'lobby-page--game': activeTab === 'game', 'lobby-page--workspace': activeTab === 'code', 'lobby-page--field': lobbyMobilePane === 'field' }">
     <ArenaTutor v-if="lobby?.my_team_id" :lobby-id="lobby.lobby_id" :game-id="lobby.game_id"
-      :slot="activeSlotKey || 'rules'" :policy="lobby.tutor_mode" :code="editorCode"
-      :rules-only="activeTab !== 'code' || !canEditSelectedCode || !activeSlotKey"
-      :selection="tutorEditor?.selectedLines" @line="tutorEditor?.focusLine($event)" />
+      :slot="tutorSlot" :policy="lobby.tutor_mode" :code="tutorSlot === 'rules' ? '' : editorCode"
+      :outside-editor="activeTab !== 'code'" :selection="tutorEditor?.selectedLines" @line="showTutorLine" />
     <DraftComparison v-if="conflict && comparing && activeTab === 'code' && !showPlayerCodeDialog"
       :remote="conflict" :local="editorCode" :title="activeSlotKey" :busy="isSavingCode"
       :locked="!canEditSelectedCode" @close="comparing = false" @remote="takeServerCode" @local="keepLocalCode" />
@@ -1223,6 +1222,15 @@ const canEditSelectedCode = computed(() =>
       (!codeLockedByCompetition.value || canManage.value),
   ),
 );
+const tutorSlot = computed(() => canEditSelectedCode.value && workspace.value?.team_id === lobby.value?.my_team_id
+  ? activeSlotKey.value : 'rules');
+async function showTutorLine(line: number) {
+  const slot = tutorSlot.value;
+  activeTab.value = 'code';
+  lobbyMobilePane.value = 'code';
+  await nextTick();
+  if (slot !== 'rules' && tutorSlot.value === slot) tutorEditor.value?.focusLine(line);
+}
 const trainingRunsById = computed(() => {
   const result: Record<string, RunDto> = {};
   for (const run of trainingRuns.value) result[run.run_id] = run;
